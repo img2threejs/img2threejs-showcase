@@ -1,0 +1,43 @@
+Phoenix in Flight · img2threejs
+
+The phoenix and the four falling feather models were generated with Tripo.
+The runtime meshes have been adapted for this exhibit with fitted skin weights,
+articulated shafts and real-time feather animation. The formula view is a
+Three.js interpretation of the mathematical motion in a Processing sketch
+by @yuruyurau. The image in the gallery is a render of the exhibit.
+
+The panel, stylesheet and camera controls adapt the Living Room viewer
+from https://github.com/img2threejs/img2threejs-showcase
+revision 1bbd40e1bcb61521a07ebf86b1f2b3b78856ed4e.
+These adaptations are covered by the Apache License, Version 2.0
+(see apache-2.0.txt). This notice does not license the models.
+
+Volumetric fire, smoke, compositing and postprocessing adapt Ultra Elements
+by Humpalumps, with changes for orthographic projection, depth-aware smoke
+and this exhibit's quality settings. See ultra-elements-license.txt and
+ultra-elements-notices.txt for the MIT license and upstream notices.
+
+Three.js and its meshoptimizer decoder
+
+Copyright (C) 2016-2026 Arseny Kapoulkine
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

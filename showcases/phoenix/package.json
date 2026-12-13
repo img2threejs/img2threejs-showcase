@@ -1,0 +1,16 @@
+{
+  "name": "@img2threejs/phoenix",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

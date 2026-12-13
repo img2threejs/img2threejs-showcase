@@ -31,3 +31,6 @@ public/mesh/
 
 # Generated GitHub Release attachments; never part of Pages or Git.
 /.release/
+
+# Generated standalone Phoenix viewer
+/public/phoenix/
