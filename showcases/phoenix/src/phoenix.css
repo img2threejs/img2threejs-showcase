@@ -1,0 +1,133 @@
+/* Standalone exhibit styling adapted from img2threejs-showcase; modified for Phoenix in Flight, see credits.txt. */
+:root {
+  color-scheme: light;
+  font-family: Arial, Helvetica, sans-serif;
+  font-synthesis: none;
+  --paper: #f5f2eb;
+  --ink: #282722;
+  --muted: #686259;
+  --line: #d8d2c6;
+  --accent: #a23f2e;
+  --soft-accent: #ede1d8;
+  --panel-width: 380px;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scrollbar-color: #9d9384 var(--paper); }
+body, p, h1, h2 { margin: 0; }
+::selection { color: #fffaf2; background: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+button, .mode-options span {
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px 12px;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button:hover:not(:disabled), .mode-options input:hover:not(:disabled) + span { background: var(--soft-accent); border-color: var(--accent); }
+button[aria-pressed="true"], .mode-options input:checked + span { color: #fffaf2; background: var(--ink); border-color: var(--ink); }
+button[aria-pressed="true"]:hover:not(:disabled), .mode-options input:checked:hover:not(:disabled) + span { background: #443c32; border-color: #443c32; }
+button:disabled, .mode-options input:disabled + span { opacity: .48; cursor: not-allowed; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip-link { position: fixed; left: 16px; top: -100px; z-index: 10; color: var(--ink); background: var(--paper); padding: 14px; }
+.skip-link:focus { top: 16px; }
+
+/* Scene first, compact panel on the right. */
+.app { display: grid; grid-template-columns: minmax(0, 1fr) var(--panel-width); height: 100vh; height: 100dvh; }
+.study { min-width: 0; min-height: 0; }
+.viewport { position: relative; width: 100%; height: 100%; background: #0a1625; overflow: hidden; }
+.canvas-host { position: absolute; inset: 0; }
+.canvas-host canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.canvas-host canvas:active { cursor: grabbing; }
+.canvas-host canvas:focus-visible { outline-color: #ffba9e; outline-offset: -5px; }
+.viewer-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: var(--paper); text-align: center; }
+.loader-title { font: clamp(24px, 2.4vw, 32px)/1.2 Georgia, 'Times New Roman', serif; }
+
+.panel {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--paper);
+  border-left: 1px solid var(--line);
+  padding: 22px 22px 28px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.panel-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+h1, h2 { font-weight: 400; font-family: Georgia, 'Times New Roman', serif; text-wrap: balance; }
+h1 { font-size: 30px; line-height: 1.12; letter-spacing: -.025em; }
+h1 em { display: block; color: var(--accent); }
+h2 { margin-bottom: 10px; font-size: 17px; line-height: 1.3; }
+.panel-lead { margin-top: 10px; color: var(--muted); }
+#panel-toggle { flex: 0 0 auto; font-size: 12px; background: var(--paper); }
+#panel-toggle:hover { background: var(--soft-accent); }
+.load-status { margin-top: 14px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.load-status[data-error] { color: #922e21; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 8px 0 0; list-style: none; }
+.badges li { padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; background: #faf8f3; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.group { min-width: 0; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.note { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.camera-actions, .tool-row, .mode-options { display: grid; gap: 6px; }
+.camera-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mode-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.effects { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 6px; }
+.camera-actions button, .tool-row button, .mode-options span { font-size: 12px; padding-inline: 6px; }
+.mode-options label { position: relative; }
+.mode-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mode-options input:disabled { cursor: not-allowed; }
+.mode-options input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 3px; }
+.mode-options span { display: grid; place-content: center; text-align: center; }
+@media (forced-colors: active) {
+  .mode-options input:checked + span { outline: 2px solid Highlight; outline-offset: -3px; }
+  .mode-options input:focus-visible + span { box-shadow: none; outline: 3px solid Highlight; outline-offset: 2px; }
+}
+.timeline-label { display: flex; justify-content: space-between; gap: 16px; color: var(--muted); }
+#phase { color: var(--ink); font-variant-numeric: tabular-nums; }
+.timeline input { display: block; width: 100%; height: 44px; margin: 0; accent-color: var(--accent); cursor: ew-resize; }
+.timeline input:disabled { opacity: .48; cursor: not-allowed; }
+.noscript { position: fixed; z-index: 3; inset: auto 16px 16px; padding: 16px; background: var(--paper); border: 1px solid var(--accent); }
+
+/* Narrow: keep the phoenix in view as the exhibit panel scrolls. */
+@media (max-width: 900px) {
+  .app { display: block; height: auto; }
+  .study { position: sticky; top: 0; z-index: 2; height: 58vh; height: 58dvh; min-height: 260px; }
+  .panel { overflow: visible; border-left: 0; border-top: 1px solid var(--line); padding: 18px 16px 28px; }
+  .panel :is(button, input) { scroll-margin-top: max(260px, 58vh); scroll-margin-top: max(260px, 58dvh); }
+  h1 { font-size: 26px; }
+}
+
+/* A folded panel leaves only its reopen button over the full-window scene. */
+.app[data-panel-collapsed] { display: block; height: 100vh; height: 100dvh; }
+.app[data-panel-collapsed] .study { position: relative; height: 100%; }
+.app[data-panel-collapsed] .panel { position: fixed; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); z-index: 4; padding: 0; border: 0; background: transparent; overflow: visible; }
+.app[data-panel-collapsed] .panel-head > div,
+.app[data-panel-collapsed] #panel-body { display: none; }
+
+a { color: var(--accent); text-underline-offset: 3px; }
+.brand { display: inline-block; margin-bottom: 14px; }
+#quality { display: inline-block; }
+#play { width: 100%; }
+@media (max-width: 375px) {
+  .mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 560px) {
+  .app { display: grid; grid-template-columns: 1fr min(46vw, 334px); height: 100dvh; }
+  .study { position: relative; height: 100%; min-height: 0; }
+  .panel { overflow-y: auto; padding: 14px; }
+  .panel :is(button, input) { scroll-margin-top: 8px; }
+  .mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 340px), (max-width: 660px) and (orientation: landscape) {
+  .panel-head { flex-wrap: wrap; gap: 6px; }
+  .camera-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

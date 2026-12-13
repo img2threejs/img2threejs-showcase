@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "check:donate": "node scripts/check-donate-integrity.mjs",
-    "prebuild": "npm run check:donate && npm run check:iphone-duo && npm run check:tropical-island && npm run build:living-room && npm run build:modern-bedroom && npm run build:warm-modern-house",
+    "prebuild": "npm run check:donate && npm run check:iphone-duo && npm run check:tropical-island && npm run build:living-room && npm run build:modern-bedroom && npm run build:warm-modern-house && npm run build:phoenix",
     "dev": "vite",
     "build": "tsc --noEmit && node --max-old-space-size=8192 node_modules/vite/bin/vite.js build",
     "postbuild": "npm run check:tropical-island -- --dist && npm run test:source && node scripts/check-pages-size.mjs && npm run build:demos-json",
@@ -17,6 +17,7 @@
     "dev:iphone-duo": "vite --config vite.iphone-duo.config.ts",
     "build:iphone-duo": "npm run check:iphone-duo && tsc --noEmit -p tsconfig.iphone-duo.json && vite build --config vite.iphone-duo.config.ts",
     "preview:iphone-duo": "vite preview --config vite.iphone-duo.config.ts",
+    "build:phoenix": "npm run build --workspace @img2threejs/phoenix -- --base=/phoenix/ --outDir ../../public/phoenix --emptyOutDir",
     "build:living-room": "npm run build --workspace @img2threejs/living-room -- --mode showcase --base=/living-room/ --outDir ../../public/living-room --emptyOutDir",
     "dev:living-room": "npm run dev --workspace @img2threejs/living-room",
     "preview:living-room": "npm run preview --workspace @img2threejs/living-room -- --mode showcase --base=/living-room/ --outDir ../../public/living-room",
@@ -49,6 +50,7 @@
   "workspaces": [
     "showcases/living-room",
     "showcases/modern-bedroom",
-    "showcases/warm-modern-house"
+    "showcases/warm-modern-house",
+    "showcases/phoenix"
   ]
 }

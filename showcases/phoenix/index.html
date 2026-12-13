@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- Standalone exhibit layout adapted from img2threejs-showcase; modified for Phoenix in Flight, see credits.txt. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Phoenix in Flight · img2threejs</title>
+  <meta name="description" content="Explore a phoenix in flight in interactive 3D. Orbit its fiery plumage, scrub the four-second flight cycle and inspect the moving rig." />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./src/phoenix.css" />
+</head>
+<body>
+  <a class="skip-link" href="#comparison">Skip to the 3D view</a>
+  <div id="app" class="app">
+    <main id="stage" class="study" aria-label="Phoenix in 3D" aria-busy="true">
+      <div class="render-plane viewport">
+        <div class="canvas-host">
+          <canvas id="comparison" tabindex="0" aria-label="Phoenix camera controls" aria-describedby="camera-keys"></canvas>
+        </div>
+        <div id="viewer-message" class="viewer-message" role="status">
+          <p class="loader-title">Opening Phoenix in Flight…</p>
+        </div>
+      </div>
+    </main>
+    <aside class="panel" aria-label="Phoenix controls">
+      <header class="panel-head">
+        <div>
+          <a class="brand" href="/">← img2threejs gallery</a>
+          <h1>Phoenix <em>in Flight</em></h1>
+          <p class="panel-lead">Pause mid-flight to explore the wings, feathers and rig.</p>
+        </div>
+        <button id="panel-toggle" type="button" aria-expanded="true" aria-controls="panel-body">Hide panel</button>
+      </header>
+      <div id="panel-body">
+        <p id="status" class="load-status" role="status">Loading the flight model…</p>
+        <ul class="badges" aria-label="Model details">
+          <li id="model-detail" hidden></li>
+        </ul>
+        <a id="quality" class="note" hidden></a>
+        <fieldset id="controls" disabled>
+          <legend class="sr-only">Exhibit controls</legend>
+          <section class="group" aria-labelledby="view-title">
+            <h2 id="view-title">Camera</h2>
+            <div class="camera-actions">
+              <button type="button" data-view="three-quarter" aria-pressed="true" aria-label="Three-quarter view">3/4</button>
+              <button type="button" data-view="front" aria-pressed="false">Front</button>
+              <button type="button" data-view="right" aria-pressed="false">Side</button>
+              <button type="button" data-view="back" aria-pressed="false">Back</button>
+              <button type="button" data-view="top" aria-pressed="false">Top</button>
+              <button type="button" data-view="below" aria-pressed="false">Below</button>
+            </div>
+            <p class="note">Drag to orbit. Scroll or drag the middle button to zoom up to 16×. Right-drag to pan. On touchscreens, drag with one finger to orbit, pinch to zoom or drag with two fingers to pan.</p>
+            <p id="camera-keys" class="note">Focus the 3D view. Use the arrow keys to orbit, +/− to zoom and Home to reset the camera.</p>
+          </section>
+          <section class="group" aria-labelledby="display-title">
+            <h2 id="display-title">Display mode</h2>
+            <div id="display-mode" class="mode-options" role="radiogroup" aria-labelledby="display-title">
+              <label><input type="radio" name="mode" value="model" checked /><span>Model</span></label>
+              <label><input type="radio" name="mode" value="wireframe" /><span>Wireframe</span></label>
+              <label><input type="radio" name="mode" value="rigging" /><span>Rigging</span></label>
+              <label><input type="radio" name="mode" value="formula" /><span>Formula</span></label>
+            </div>
+            <div class="tool-row effects">
+              <button type="button" id="feathers" aria-pressed="true">Feathers</button>
+              <button type="button" id="fire" aria-pressed="true" title="Flames, smoke, embers and burning feathers">Fire</button>
+            </div>
+            <p class="note">Feathers and Fire are available in Model only.</p>
+          </section>
+          <section class="group timeline" aria-labelledby="timeline-title">
+            <h2 id="timeline-title">Flight</h2>
+            <div class="timeline-label">
+              <label for="time">Time</label>
+              <output id="phase" for="time" aria-live="off">0.000 s</output>
+            </div>
+            <input id="time" type="range" min="0" max="4" step="0.001" value="0" />
+            <button type="button" id="play">Play</button>
+          </section>
+        </fieldset>
+        <p class="note">3D models by Tripo · Effects adapted from Ultra Elements. <a href="./credits.txt">Credits and licenses</a></p>
+      </div>
+    </aside>
+  </div>
+  <noscript><p class="noscript">Enable JavaScript to explore the 3D phoenix.</p></noscript>
+  <script type="module" src="./src/phoenix.js"></script>
+</body>
+</html>
