@@ -1,5 +1,7 @@
 import { disposeBoundsTree } from 'three-mesh-bvh';
 import * as T from 'three';
+import { doorPivot } from './sole';
+import { micHinge, hdmiHinge, flashPivot, legLength } from './mechanisms';
 import type { Component } from './archive';
 import type { StudioLight } from './light';
 import {
@@ -11,8 +13,10 @@ import {
   optics,
   clamp,
   smooth,
+  mix,
   ease,
   between,
+  keys,
   modePivot,
   evPivot,
   hinge,
@@ -34,12 +38,35 @@ export const neutralPose = () => ({
   mode: 0,
   ev: 0,
   press: 0,
+  dioptre: 0,
+  door: 0,
+  latch: 0,
+  cell: 0,
+  card: 0,
+  audio: 0,
+  remote: 0,
+  flash: 0,
+  power: 1,
+  wheel: 0,
+  keypad: -1,
+  stroke: 0,
+  af: 1,
+  limiter: 0,
+  lock: 0,
+  iris: 0,
+  release: 0,
+  readout: -1,
+  playback: 0,
+  curtain: 0,
   tilt: 0,
   focus: 0.38,
   focal: 15,
   split: 0,
   opacity: 1,
   detail: 0,
+  service: 0,
+  access: 0,
+  ef: 0,
   gate: 0,
 });
 export type Pose = ReturnType<typeof neutralPose>;
@@ -58,6 +85,11 @@ export const allJointOffsets: Partial<Record<Joint, number>> = {
   sensor: 40,
   socket: 72,
   adapter: 107,
+  lensKey: 107,
+  release: 72,
+  releaseRing: 72,
+  afSwitch: 137,
+  limiter: 137,
   tail: 137,
   ring: 174,
   window: 206,
@@ -72,6 +104,7 @@ function explode(assembly: Assembly, j: Joint) {
   const native: Partial<Record<Joint, number>> = {
     barrel: 105,
     zoom: 128,
+    zoomLock: 128,
     ring: 151,
     crown: 172,
     core: 197,
@@ -82,7 +115,7 @@ function explode(assembly: Assembly, j: Joint) {
   return native[j] ?? 0;
 }
 const origin = new T.Vector3();
-function pivot(mesh: T.Object3D, p: Point, angle: number, axis: 'x' | 'y') {
+function pivot(mesh: T.Object3D, p: Point, angle: number, axis: 'x' | 'y' | 'z') {
   mesh.rotation[axis] = angle;
   origin.set(...p);
   mesh.position.add(origin).sub(origin.applyQuaternion(mesh.quaternion));
@@ -90,17 +123,18 @@ function pivot(mesh: T.Object3D, p: Point, angle: number, axis: 'x' | 'y') {
 /** The metal, glass and leather shader is expensive inside nested lens tubes.
  * Resolve visibility first, sharing the original buffers and clipping uniforms.
  * The depth pass follows its parent through every pivot and is never picked. */
-function installDepthPass(mesh: Component['mesh']) {
+export function installDepthPass(mesh: Component['mesh']) {
   const finish = mesh.material;
   const depth = new T.ShaderMaterial({
     vertexShader: finish.vertexShader,
     fragmentShader: finish.fragmentShader,
-    defines: { EOS_DEPTH_ONLY: 1 },
+    defines: { ...finish.defines, EOS_DEPTH_ONLY: 1 },
     uniforms: finish.uniforms,
     side: finish.side,
     colorWrite: false,
   });
   const mask = new T.Mesh(mesh.geometry, depth);
+  mask.frustumCulled = mesh.frustumCulled;
   mask.name = 'Depth · ' + mesh.name;
   mask.renderOrder = -1;
   finish.depthFunc = T.EqualDepth;
@@ -165,10 +199,90 @@ export class Rig {
       mesh.rotation.set(0, 0, 0);
       let visibility = body ? 1 : 1 - p.handoff;
       const extension = explode(a, j) * s;
+      const push = keys[p.keypad] === j ? p.stroke : 0;
       if (body) {
         switch (j) {
+          case 'door':
+          case 'latch': {
+            // Unlock first. On the return journey re-seat the pack and card
+            // before either hinge or catch is allowed to move.
+            const open = Math.max(p.door, p.cell > 0 || p.card > 0 ? 1 : 0);
+            const lifted = ease(between(open, 0.31, 1));
+            const travel = Math.max(p.latch, ease(between(open, 0, 0.22)));
+            pivot(mesh, [...doorPivot], lifted * 103 * DEG, 'z');
+            mesh.translateX(
+              -0.86 * ease(between(open, 0.18, 0.31)) * (1 - lifted) - (j === 'latch' ? travel * 2.64 : 0),
+            );
+            mesh.position.y -= s * 18;
+            break;
+          }
+          case 'sole':
+          case 'bay':
+            mesh.position.y -= s * 9;
+            break;
+          case 'cell':
+            mesh.position.y -= 49.6 * ease(between(p.cell, 0.1, 1)) + s * 23;
+            break;
+          case 'card':
+            mesh.position.y -= 36.46 * p.card + s * 31;
+            break;
+          case 'catch':
+            mesh.position.set(1.86 * ease(between(p.cell, 0, 0.105)), -s * 9, 0);
+            break;
+          case 'audioCap':
+            pivot(mesh, micHinge, 109 * DEG * p.audio, 'y');
+            mesh.position.x += s * 16;
+            break;
+          case 'remoteCap':
+            pivot(mesh, hdmiHinge, -113 * DEG * p.remote, 'y');
+            mesh.position.x -= s * 16;
+            break;
+          case 'wifi':
+            mesh.position.x += 0.74 * push;
+            break;
+          case 'flashKey':
+            mesh.position.z = 1.82 * Math.max(push, Math.sin(Math.PI * ease(between(p.flash, 0, 0.42))));
+            break;
+          case 'flashLeg':
+          case 'flashArm':
+          case 'flashHead': {
+            const angle = 1.11 * ease(between(p.flash, 0.19, 1)),
+              rise = legLength * Math.sin(angle);
+            if (j === 'flashLeg') pivot(mesh, flashPivot, -angle, 'x');
+            if (j === 'flashArm') {
+              const [x, y, z] = flashPivot;
+              pivot(mesh, [x, y + 0.4, z + legLength], angle, 'x');
+              mesh.position.add(new T.Vector3(0, rise, legLength * (Math.cos(angle) - 1)));
+            }
+            if (j === 'flashHead') mesh.position.y = 2 * rise;
+            mesh.position.y += s * (j === 'flashHead' ? 22 : 10);
+            break;
+          }
+          case 'flashBase':
+            mesh.position.y += s * 5.2;
+            break;
+          case 'power':
+            mesh.position.set(4.89 * p.power, 7 * s, 0);
+            break;
+          case 'function':
+            mesh.position.y = 8 * s - 0.73 * push;
+            break;
+          case 'release':
+            mesh.position.z = -1.46 * Math.max(push, p.release);
+            break;
+          case 'curtain':
+            mesh.position.set(0, -21.11 * p.curtain, -s * 9);
+            break;
+          case 'board':
+            mesh.position.set(0, 0, -s * 33);
+            break;
+          case 'dioptre':
+          case 'eject':
           case 'finder': {
             const amount = 1 - p.finder;
+            if (j === 'dioptre') pivot(mesh, [-0.205, 54.059, 0], p.dioptre * DEG, 'z');
+            if (j === 'eject')
+              mesh.position.x = -0.79 * Math.max(push, Math.sin(Math.PI * ease(between(amount, 0, 0.65))));
             mesh.position.z = -27 * ease(between(amount, 0, 0.6));
             mesh.position.y = 18 * ease(between(amount, 0.46, 1)) + 31 * s;
             visibility *= 1 - smooth(between(amount, 0.61, 1));
@@ -198,31 +312,60 @@ export class Rig {
             pivot(mesh, hinge, p.tilt * DEG, 'x');
             mesh.position.z -= s * 43 + 0.85 * ease(between(p.tilt, 0, 17));
             break;
+          case 'wheel':
+            pivot(mesh, [-43.09, -10.21, 0], -p.wheel * DEG, 'z');
+            mesh.position.z += 0.43 * push - 16 * s;
+            break;
+          case 'menu':
+          case 'info':
+          case 'play':
+          case 'set':
+          case 'record':
+          case 'ae':
+          case 'af':
           case 'buttons':
-            mesh.position.z -= s * 16;
+            mesh.position.z += (0.48 + (j === 'ae' || j === 'af' ? 0.21 : 0)) * push - s * 16;
             break;
           case 'deck':
             mesh.position.y = 5.2 * s;
             break;
         }
+        if (j === 'rearPlate' || j === 'screen' || c.part === 'controls') {
+          mesh.position.x -= 114 * p.access;
+          mesh.position.z -= 51 * p.access;
+        }
+        if (j === 'board') {
+          mesh.position.x += 37 * p.access;
+          mesh.position.z -= 59 * p.access;
+        }
         mesh.position.z += extension;
       } else {
         mesh.position.z = transform.space + extension;
         mesh.rotation.z = transform.angle;
+        if (a === 'macro' && j !== 'adapter' && j !== 'lensKey') {
+          mesh.position.z += 77 * ease(between(p.ef, 0.29, 1));
+          mesh.rotation.z += 0.914 * ease(between(p.ef, 0, 0.36));
+        }
+        visibility *= 1 - smooth(between(p.service, 0.05, 0.55));
         if (j === 'ring') mesh.rotation.z += 2.88 * (p.focus - 0.38);
-        if (j === 'zoom') mesh.rotation.z -= (1.08 * (p.focal - 15)) / 30;
+        if (j === 'zoom' || j === 'zoomLock')
+          mesh.rotation.z -= (1.08 * (p.focal - 15)) / 30 - 0.42 * p.lock;
+        if (j === 'zoomLock') mesh.position.z -= 2.12 * Math.sin(Math.PI * p.lock);
+        if (j === 'lensKey') mesh.position.z -= 1.85 * push;
+        if (j === 'limiter') mesh.position.z -= 2.02 * p.limiter;
+        if (j === 'afSwitch') mesh.position.z -= 2.02 * (1 - p.af);
         if (j === 'hood') {
           mesh.rotation.z -= (1 - p.hood) * 0.44;
           mesh.position.z += 32 * smooth(between(1 - p.hood, 0.2, 1));
           visibility *= smooth(between(p.hood, 0, 0.48));
         }
         if (j === 'crown' || j === 'front' || j === 'glass' || j === 'core' || j === 'hood')
-          mesh.position.z += transform.extension;
+          mesh.position.z += mix(transform.extension, -optics[lens].extension, p.lock);
         if (j === 'core') mesh.position.z += (p.focus - 0.38) * 1.66;
       }
-      mesh.visible = visibility > 0.004 || (!body && j !== 'hood');
+      mesh.visible = visibility > 0.004 || (!body && j !== 'hood' && p.service < 1);
       mesh.material.uniforms.uFade.value = clamp(visibility);
-      if (mesh.visible && visibility > 0.15) this.active.push(mesh);
+      if (mesh.visible && visibility > 0.14) this.active.push(mesh);
     }
     this.scene.updateMatrixWorld(true);
   }
@@ -233,6 +376,24 @@ export class Rig {
     const o = optics[this.lens];
     const P = this.point.bind(this);
     switch (part) {
+      case 'base':
+        return P('sole', [5, -31.62, -16.85]);
+      case 'battery':
+        return P('bay', [-37, -31.6 - 16 * Math.max(this.pose.cell, this.pose.card), -15]);
+      case 'microphone':
+        return P('audio', [48.3, -0.46, -16]);
+      case 'terminals':
+        return P('remote', [-62, 4, -17]);
+      case 'power':
+        return P('power', [-28.22, 35.9, -26.74]);
+      case 'flash':
+        return P('flashHead', [26.45, 30.58, -12]);
+      case 'release':
+        return P('release', [36.98, -0.16, -0.45]);
+      case 'electronics':
+        return P('board', [12, -0.4, -24]);
+      case 'switches':
+        return P('afSwitch', [36.1, 16.84, 84.8]);
       case 'finder':
         return P('finder', marker ? [-13.15, 58, -19.8] : [-0.4, 54, -22]);
       case 'dial':
@@ -284,10 +445,13 @@ export class Rig {
     const hit = this.cast.intersectObjects(this.active, false)[0];
     return !!hit && hit.object.userData.part === part && point.distanceTo(hit.point) < 3.7;
   }
-  pick(camera: T.Camera, ndc: T.Vector2) {
+  hit(camera: T.Camera, ndc: T.Vector2) {
     this.cast.setFromCamera(ndc, camera);
     const hit = this.cast.intersectObjects(this.active, false)[0];
     if (!hit) return null;
-    return hit.object.userData.part as Part;
+    return hit.object.userData as { part: Part; joint: Joint; assembly: Assembly };
+  }
+  pick(camera: T.Camera, ndc: T.Vector2) {
+    return this.hit(camera, ndc)?.part ?? null;
   }
 }

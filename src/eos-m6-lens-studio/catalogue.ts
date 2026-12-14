@@ -33,6 +33,48 @@ export function detail(part: Part, lens: Lens, p: Pose): Detail {
   const large = lens === 'macro';
   const side = angle(-71, 22);
   switch (part) {
+    case 'base':
+      return entry(angle(173, -72), angle(181, -87), 66, 'Tripod', '¼″', 'Base screws', '6');
+    case 'battery':
+      return entry(
+        angle(169, -63),
+        angle(179, p.door > 0.4 ? -58 : -78),
+        p.cell || p.card ? 66 : 40,
+        'Battery',
+        'LP-E17',
+        'Storage',
+        'SD card',
+      );
+    case 'microphone':
+      return entry(angle(73, 4), angle(84, 0), 38, 'Microphone', '3.5 mm', 'Digital', 'USB');
+    case 'terminals':
+      return entry(angle(-87, 6), angle(-85, 3), 38, 'Output', 'HDMI', 'Control', 'Remote');
+    case 'power':
+      return entry(
+        angle(-167, 48),
+        angle(-174, 69),
+        30,
+        'Switch',
+        p.power > 0.5 ? 'On' : 'Off',
+        'Button',
+        'M-Fn',
+      );
+    case 'flash':
+      return entry(angle(53, 23), angle(37, 14), 41, 'Flash', 'Built-in', 'Mechanism', 'Pop-up');
+    case 'release':
+      return entry(angle(57, 12), angle(34, 8), 27, 'Release', 'Push', 'Mount', 'EF-M');
+    case 'electronics':
+      return entry(angle(204, 14), angle(174, 8), 56, 'Internal', 'Illustrative', 'Circuit', 'Main board');
+    case 'switches':
+      return entry(
+        angle(64, 23),
+        angle(88, 22),
+        42,
+        'Focus',
+        p.af > 0.5 ? 'AF' : 'MF',
+        'Limiter',
+        p.limiter > 0.5 ? '1.5 m – ∞' : 'Full',
+      );
     case 'body':
       return entry(angle(-44, 22), angle(-38, 17), 104, 'Body', 'EOS M6', 'Finish', 'Silver');
     case 'finder':

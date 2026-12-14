@@ -1,3 +1,6 @@
+import { project } from './composition';
+import { latchCentre } from './sole';
+import type { Timeline } from './timeline';
 import { Vector2 } from 'three';
 import { type Part, type Lens, clamp } from './parts';
 import type { Interface } from './interface';
@@ -9,6 +12,7 @@ import type { Motion } from './motion';
 
 export interface Controller {
   stage: Stage;
+  desk: Timeline;
   ui: Interface;
   motion: Motion;
   extras: Exhibits;
@@ -32,10 +36,11 @@ type Touch = {
   pan: boolean;
   handle: Part | null;
   steps: number;
+  slide?: Vector2;
 };
-type Target = 'product' | 'detail' | 'match';
+type Target = 'piece' | 'photo' | 'product' | 'detail' | 'match';
 export function controls(app: Controller, signal: AbortSignal) {
-  const { motion: m, stage, ui, extras } = app;
+  const { motion: m, stage, ui, extras, desk } = app;
   const { canvas, dom } = stage;
   const room = dom.get('room');
   const contact = new Map<number, Touch>();
@@ -44,7 +49,15 @@ export function controls(app: Controller, signal: AbortSignal) {
     lastTouch = 0,
     lastTap = [0, 0];
   const drag = (node: HTMLElement): Target =>
-    node.id === 'detail-image' ? 'detail' : node.hasAttribute('data-match') ? 'match' : 'product';
+    node.id === 'component-image'
+      ? 'piece'
+      : node.closest('#saved-frame')
+        ? 'photo'
+        : node.id === 'detail-image'
+          ? 'detail'
+          : node.hasAttribute('data-match')
+            ? 'match'
+            : 'product';
   const midpoint = () => {
     const [a, b] = [...contact.values()];
     return {
@@ -58,9 +71,16 @@ export function controls(app: Controller, signal: AbortSignal) {
     if (!t) return;
     const single = contact.size === 1;
     contact.delete(event.pointerId);
+    if (t.slide && !t.tap && single) {
+      if (event.type === 'pointerup' && m.p.latch > 0.59) m.hatch(true);
+      else m.to({ latch: 0 }, 120);
+      app.request();
+      return;
+    }
     if (event.type !== 'pointerup' || !t.tap || !single) return;
     const x = event.clientX,
       y = event.clientY;
+    if (target === 'piece' || target === 'photo') return;
     if (t.handle === 'shutter') return;
     if (t.handle === 'dial') {
       app.action('rotate');
@@ -71,6 +91,10 @@ export function controls(app: Controller, signal: AbortSignal) {
       return;
     }
     if (target === 'detail') {
+      if (t.slide) {
+        app.action('hatch');
+        return;
+      }
       ui.adjustZoom(0.5);
       app.request();
       return;
@@ -88,11 +112,12 @@ export function controls(app: Controller, signal: AbortSignal) {
   };
   room.addEventListener('pointerdown', (event) => {
     const el = event.target as HTMLElement;
+    if (el.closest('#sequence,#table-commands,#component') && !el.matches('#component-image')) return;
     if (m.touring && !el.closest('#tour')) {
       app.input();
       app.request();
     }
-    if (!el.matches('#scene,#detail-image,canvas[data-match]')) return;
+    if (!el.matches('#scene,#detail-image,#component-image,canvas[data-match],#saved-frame canvas')) return;
     if (event.button !== 0 && event.button !== 1 && event.button !== 2) return;
     if (contact.size && el !== element) return;
     app.input();
@@ -103,18 +128,37 @@ export function controls(app: Controller, signal: AbortSignal) {
     }
     if (contact.size >= 2) return;
     el.setPointerCapture(event.pointerId);
-    if (target === 'product') m.stopView();
+    if (target === 'product') {
+      m.stopView();
+      desk.stop();
+    }
     const x = event.clientX,
       y = event.clientY;
     const pan = event.shiftKey || event.button !== 0;
     let handle: Part | null = null;
-    if (!pan && target === 'product' && ui.selection && !contact.size) {
-      const picked = stage.rig.pick(
-        stage.camera,
-        new Vector2((2 * x) / stage.width - 1, 1 - (2 * y) / stage.height),
-      );
-      if (picked === ui.selection) handle = picked;
+    let slide: Vector2 | undefined;
+    if (!pan && target === 'product' && !desk.manual && !contact.size) {
+      const { rig, camera, width: w, height: h } = stage;
+      const picked = rig.hit(camera, new Vector2((2 * x) / w - 1, 1 - (2 * y) / h));
+      if (picked && picked.part === ui.selection) handle = picked.part;
+      if (picked?.joint === 'latch' && !m.options.door) {
+        const [a, b, c] = latchCentre;
+        const from = project(rig.point('latch', [a, b, c]), camera, w, h);
+        slide = project(rig.point('latch', [a - 2.64, b, c]), camera, w, h).sub(from);
+        if (slide.length() < 0.3) slide = undefined;
+        else slide.setLength(Math.max(22, slide.length()));
+      }
       if (handle === 'shutter') app.action('shutter');
+    }
+    if (target === 'detail' && ui.selection === 'battery' && !contact.size && !m.options.door) {
+      const b = el.getBoundingClientRect(),
+        eye = stage.detailCamera;
+      const [a, u, v] = latchCentre;
+      const point = (x: number) => project(stage.rig.point('latch', [x, u, v]), eye, b.width, b.height);
+      const pt = point(a),
+        vec = point(a - 2.64).sub(pt);
+      if (Math.hypot(x - b.left - pt.x, y - b.top - pt.y) < Math.max(21, vec.length() * 3.3))
+        slide = vec.setLength(Math.max(22, vec.length()));
     }
     contact.set(event.pointerId, {
       x,
@@ -124,12 +168,15 @@ export function controls(app: Controller, signal: AbortSignal) {
       pan,
       handle,
       steps: 0,
+      slide,
       tap: !pan && !contact.size,
     });
     if (contact.size > 1)
       for (const q of contact.values()) {
         q.tap = false;
         q.handle = null;
+        if (q.slide) m.to({ latch: 0 }, 128);
+        q.slide = undefined;
       }
   });
   room.addEventListener('pointermove', (event) => {
@@ -147,12 +194,17 @@ export function controls(app: Controller, signal: AbortSignal) {
     if (start) {
       const end = midpoint(),
         f = end.distance / start.distance;
-      if (target === 'detail') ui.adjustZoom((f - 1) * 2.3);
+      if (target === 'piece') desk.scale(f);
+      else if (target === 'photo') extras.magnify(f);
+      else if (target === 'detail') ui.adjustZoom((f - 1) * 2.3);
       else if (target === 'match') extras.magnify(f);
       else {
         app.zoom(f, start.x, start.y, false);
         app.pan(end.x - start.x, end.y - start.y);
       }
+    } else if (t.slide) {
+      const amount = ((x - t.originX) * t.slide.x + (y - t.originY) * t.slide.y) / t.slide.lengthSq();
+      m.to({ latch: clamp(amount) }, 0);
     } else if (target === 'product') {
       if (t.pan || event.shiftKey) app.pan(dx, dy);
       else if (t.handle === 'focus')
@@ -169,13 +221,23 @@ export function controls(app: Controller, signal: AbortSignal) {
         }
       } else if (event.pointerType === 'touch' && m.p.zoom > 1.76) app.pan(dx, dy);
       else app.orbit((-dx * 255) / stage.width, (dy * 156) / stage.height);
-    } else if (target === 'match') extras.turn(-dx * 0.46, dy * 0.44);
+    } else if (target === 'piece') desk.turn(-dx * 0.85, dy * 0.77);
+    else if (target === 'photo') extras.magnify(Math.exp((dx - dy) * 0.006));
+    else if (target === 'match') extras.turn(-dx * 0.46, dy * 0.44);
     else ui.adjustZoom((dx - dy) * 0.008);
     app.request();
   });
   for (const key of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
     room.addEventListener(key, clear);
-  window.addEventListener('blur', () => contact.clear(), { signal });
+  window.addEventListener(
+    'blur',
+    () => {
+      contact.clear();
+      m.to({ latch: 0 }, 100);
+      app.request();
+    },
+    { signal },
+  );
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   canvas.addEventListener('dblclick', (event) => {
     event.preventDefault();
@@ -185,16 +247,18 @@ export function controls(app: Controller, signal: AbortSignal) {
     'wheel',
     (event) => {
       const el = event.target as Element;
+      if (el.closest('#sequence')) return;
       if (m.touring) {
         app.input();
         app.request();
       }
-      if (!el.closest('#scene,#detail-image,canvas[data-match],.screen-frame')) return;
+      if (!el.closest('#scene,#detail-image,#component-image,canvas[data-match],.screen-frame')) return;
       event.preventDefault();
       app.input();
       const k = event.deltaMode === 1 ? 15 : event.deltaMode === 2 ? 250 : 1;
       const amount = clamp(-event.deltaY * k, -210, 210);
-      if (el.id === 'detail-image') ui.adjustZoom(amount * 0.005);
+      if (el.id === 'component-image') desk.scale(Math.exp(amount * 0.002));
+      else if (el.id === 'detail-image') ui.adjustZoom(amount * 0.005);
       else if (extras.active) extras.magnify(Math.exp(amount * 0.00185));
       else {
         if ((event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) * 1.6) && m.p.zoom > 1) {
@@ -222,10 +286,31 @@ export function controls(app: Controller, signal: AbortSignal) {
   });
   room.addEventListener('input', (event) => {
     const el = event.target as HTMLInputElement;
+    if (el.id === 'piece-filter') {
+      desk.filter(el.value);
+      app.request();
+      return;
+    }
     if (el.dataset.input) app.range(el.dataset.input, Number(el.value));
   });
   room.addEventListener('change', (event) => {
     const el = event.target as HTMLSelectElement;
+    if (el.id === 'chapter') {
+      desk.seek(Number(el.value));
+      app.request();
+      return;
+    }
+    if (el.id === 'piece-index') {
+      desk.select(Number(el.value));
+      app.request();
+      return;
+    }
+    if (el.dataset.input === 'interlock') {
+      if (+el.value >= 60) m.hatch(true);
+      else if (!m.options.door || +el.value < 27) m.hatch(false);
+      app.request();
+      return;
+    }
     if (el.dataset.compare) {
       app.input();
       extras.change(el.dataset.compare as 'A' | 'B', el.value as Lens);
@@ -241,6 +326,31 @@ export function controls(app: Controller, signal: AbortSignal) {
         return;
       const k = event.key;
       const wasTour = m.touring;
+      if (k === 'Tab') return;
+      if (desk.active && k === 'Escape') {
+        event.preventDefault();
+        if (desk.manual) app.action(desk.inspecting ? 'seq-dismiss' : 'seq-exit', true);
+        else app.action('tour', true);
+        return;
+      }
+      if (el.closest('#sequence,#component,#table-commands') && el.matches('input,select,textarea')) return;
+      if (desk.active && k === ' ' && !el.closest('button,a')) {
+        event.preventDefault();
+        app.action('seq-run', true);
+        return;
+      }
+      if (
+        desk.active &&
+        el.closest('#sequence,#component,#table-commands') &&
+        el.closest('button') &&
+        (k === 'Enter' || k === ' ')
+      )
+        return;
+      if (m.extended && ['ArrowLeft', 'ArrowRight'].includes(k)) {
+        event.preventDefault();
+        app.action(k === 'ArrowLeft' ? 'seq-previous' : 'seq-next', true);
+        return;
+      }
       if (k.toLowerCase() === 't' && event.repeat) return;
       if (m.touring && k.toLowerCase() === 't' && !el.matches('input,select,textarea')) {
         event.preventDefault();
@@ -281,7 +391,8 @@ export function controls(app: Controller, signal: AbortSignal) {
         event.preventDefault();
         app.input();
         const [x, y] = signs[k];
-        if (el.id === 'detail-image') ui.adjustZoom((x + y) * 0.25);
+        if (el.id === 'component-image') desk.turn(x * 12, y * 10);
+        else if (el.id === 'detail-image') ui.adjustZoom((x + y) * 0.25);
         else if (ui.extra === 'compare') extras.turn(14 * x, 10 * y);
         else if (ui.extra === 'viewer')
           app.range('view-focus', 100 * (m.options.focus[m.requested] + (x + y) * 0.03));
@@ -292,6 +403,11 @@ export function controls(app: Controller, signal: AbortSignal) {
       }
       if (k === '+' || k === '=' || k === '-' || k === '_') {
         event.preventDefault();
+        if (el.id === 'component-image') {
+          desk.scale(k === '-' || k === '_' ? 0.8 : 1.26);
+          app.request();
+          return;
+        }
         app.action(
           el.id === 'detail-image'
             ? k === '-' || k === '_'
@@ -326,6 +442,7 @@ export function controls(app: Controller, signal: AbortSignal) {
         t: 'tour',
         m: 'markers',
         i: 'list',
+        b: 'bench',
         o: 'orbit',
       };
       const action = shortcuts[k.toLowerCase()];

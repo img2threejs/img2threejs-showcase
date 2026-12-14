@@ -1,6 +1,6 @@
 import { CanvasTexture } from 'three';
 import { atFocal, distanceLabel, evLabel, modeLabel } from './catalogue';
-import { between, smooth, type Lens } from './parts';
+import { keys, keyLabels, between, smooth, type Lens } from './parts';
 import type { Pose } from './rig';
 
 /** A small in-camera settings display, printed onto the hinged LCD surface.
@@ -10,11 +10,20 @@ export class RearDisplay {
   readonly pixels = { value: null as CanvasTexture | null };
   readonly backlight = { value: 0 };
   private printed = '';
+  private photo?: HTMLCanvasElement;
+  setPhoto(photo: HTMLCanvasElement) {
+    this.photo = photo;
+    this.printed = '';
+  }
 
   update(lens: Lens, pose: Pose, aperture: number) {
     this.backlight.value =
-      smooth(between(pose.tilt, 2, 13)) *
-      smooth(between(pose.mount, 0.91, 1)) *
+      Math.max(
+        smooth(between(pose.tilt, 2, 13)) * smooth(between(pose.mount, 0.91, 1)),
+        pose.readout >= 0 || pose.playback ? 1 : 0,
+      ) *
+      pose.power *
+      (1 - smooth(between(pose.door, 0, 0.38))) *
       (1 - smooth(between(pose.split, 0, 0.11))) *
       (1 - pose.press);
     if (!this.backlight.value) return;
@@ -24,7 +33,7 @@ export class RearDisplay {
     const ev = evLabel(pose.ev);
     const distance = distanceLabel(lens, pose.focus);
     const stop = Math.max(aperture, wide);
-    const key = [mode, mm, stop, ev, distance].join('|');
+    const key = [mode, mm, stop, ev, distance, pose.readout, pose.playback, pose.af, pose.wheel].join('|');
     if (key === this.printed) return;
     this.printed = key;
     if (!this.pixels.value) {
@@ -34,6 +43,11 @@ export class RearDisplay {
       this.pixels.value = new CanvasTexture(surface);
     }
     const ctx = this.pixels.value.image.getContext('2d') as CanvasRenderingContext2D;
+    if (this.photo && pose.playback) {
+      ctx.drawImage(this.photo, 0, 0, 768, 512);
+      this.pixels.value.needsUpdate = true;
+      return;
+    }
     const white = '#f9f9fd',
       red = '#f3232f';
     const rect = (x: number, y: number, w: number, h: number, fill: string) => {
@@ -51,7 +65,7 @@ export class RearDisplay {
     rect(0, 0, 145, 85, red);
     text(mode, 72, 46, mode.length > 3 ? 42 : 55);
     text(mm + ' mm', 255, 47, 41);
-    text('MF', 560, 47, 37);
+    text(pose.af > 0.5 ? 'AF' : 'MF', 560, 47, 37);
     rect(643, 23, 84, 42, white);
     rect(726, 34, 9, 20, white);
     rect(648, 28, 74, 32, '#0c0e15');
@@ -60,7 +74,8 @@ export class RearDisplay {
     rect(0, 89, 768, 133, '#1f232d');
     text('1/125', 129, 161, 66);
     text('F' + Number(stop.toFixed(1)), 380, 161, 69);
-    text('ISO 100', 630, 161, 53);
+    const iso = [100, 200, 400, 800, 1600, 3200, 6400][Math.abs(Math.round(pose.wheel / 22.5)) % 7];
+    text('ISO ' + iso, 630, 161, 53);
     for (let tick = -9; tick <= 9; tick++) {
       const x = 384 + tick * 34;
       const major = tick % 3 === 0;
@@ -69,8 +84,14 @@ export class RearDisplay {
     }
     rect(378 + Math.round(parseFloat(ev) * 3) * 34, 328, 12, 32, red);
     rect(20, 384, 728, 3, '#484c58');
-    text('AWB', 103, 441, 39);
-    text('3:2', 265, 441, 39);
+    const button = keys[pose.readout];
+    if (button) {
+      rect(26, 400, 297, 81, button === 'record' ? red : '#253342');
+      text(button === 'play' ? 'No image' : keyLabels[button], 174, 444, 35);
+    } else {
+      text('AWB', 103, 441, 39);
+      text('3:2', 265, 441, 39);
+    }
     text(ev, 438, 441, 37);
     text(distance, 647, 441, 39);
     this.pixels.value.needsUpdate = true;

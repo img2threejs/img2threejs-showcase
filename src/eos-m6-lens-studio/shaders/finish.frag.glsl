@@ -88,6 +88,9 @@ vec3 bump(vec3 N,vec2 grad,vec2 uv){
  float m=inversesqrt(max(max(dot(a,a),dot(b,b)),1.e-11));
  return normalize(N+m*(a*grad.x+b*grad.y));
 }
+#ifdef ASSEMBLY
+flat varying vec4 articleState;
+#endif
 void main(){
  if(uFade<.999&&hash(floor(gl_FragCoord.xy))>uFade)discard;
  float k=flags.x,met=flags.y,rough=base.a;
@@ -105,16 +108,17 @@ void main(){
  bool metal=(k==4.||k==6.||k==12.||k==23.||k==24.);
  bool cut=(k==51.||k==52.||k==50.);
  bool milled=k==18.||k==21.;
- bool relief=(k==113.||k==115.||k==64.||k==109.||k==77.);
+ bool relief=(k==142.||k==113.||k==115.||k==64.||k==109.||k==77.);
  vec2 st=coord;
  if(flags.z==0.) st=loc.xy*.131;
  float grain=0.;
  if(!letter&&(grip||relief||metal||cut||milled||k==29.||k==108.||k==112.)) {
   vec2 xy=grip?st*1.68:st*(relief?1.24:1.);
-  if(pancake)xy=vec2(atan(loc.y,loc.x)*1.432394,loc.z*.052);
+  if(k==142.)xy=vec2(atan(loc.y,loc.x)*2.546479,loc.z*.07);
+  else if(pancake)xy=vec2(atan(loc.y,loc.x)*1.432394,loc.z*.052);
   vec2 gradient=(grip?texture2D(uLeather,xy):texture2D(uSatin,xy)).xy*2.-1.;
   grain=dot(gradient,vec2(.43,.71))*(pancake?.29:grip?.76:1.);
-  N=bump(N,gradient*(grip?1.06:pancake?.12:relief?.38:.089),xy);
+  N=bump(N,gradient*(k==142.?.086:grip?1.06:pancake?.12:relief?.38:.089),xy);
  }
  float face=sat(dot(V,N));
  vec3 R=reflect(-V,N);
@@ -223,6 +227,11 @@ void main(){
    rgb+=(k==113.?.35:.18)*grain;
    if(k==115.)rgb+=.034*spot(R.y-.882,.16);
  }
+ if(k==135.){
+   vec2 v=coord.xy;
+   vec3 window=vec3(.033,.092,.107)+.76*coating(v,E,normalize(vec3(v*.66,1.)),16.);
+   rgb=mix(window,vec3(.11,.16,.185)+vec3(.24*strip),smoothstep(.86,1.,length(v)));
+ }
  if(k==125.){
     vec2 v=(loc.xy+vec2(-1.1,.4))/13.37;
     rgb=vec3(.049,.052,.07)+.68*coating(v,vec3(-E.xy,-E.z),normalize(vec3(v*.58,1.)),11.);
@@ -231,6 +240,24 @@ void main(){
  if(metal||milled)rgb=min(rgb,.867+.133*(1.-exp(-max(rgb-.867,vec3(0.))*6.)));
  if(letter||k==9.||k==10.||k==49.||k==55.||k==71.||k==72.||k==105.||k==116.||k==118.||k==119.||k==120.||k==121.)
    rgb=base.rgb*(.931+.067*high);
+ // Broad, cool bounce card below the satin sole. Keep the engraved
+ // lettering in the same grazing reflection as the surrounding alloy.
+ if(loc.y< -31.48&&(k==6.||k==12.||k==141.)){
+   float diffuse=.725+.075*sin(.051*loc.x+E.z*.9)+.064*spot(loc.x+23.+E.x*28.,18.)+.051*rim;
+   float reflection=diffuse+.05*top+.054*keybox+.028*floorCard+.052*grain;
+   if(letter&&k==141.){
+     vec2 relief=vec2(2.1,3.3)/2048.;
+     float edge=texture2D(uInk,coord-relief).a-texture2D(uInk,coord+relief).a;
+     float stamp=loc.x < -32.?.36:.16;
+     rgb=vec3(.996,1.,1.012)*(reflection-stamp+.32*edge);
+   }
+   else if(!letter)rgb=mix(rgb,vec3(.995,1.,1.015)*reflection,.83*smoothstep(.72,.98,abs(E.y)));
+ }
+ if(k==143.){
+   float light=sat(dot(N,normalize(vec3(-.6,-.8,.58))));
+   float sheen=.58+.29*light+.07*spot(R.x+.1,.31)+.1*keybox+.17*F;
+   rgb=vec3(.998,1.,1.011)*sheen;
+ }
  if(pancake&&letter)rgb*=.71;
  if(k==53.)rgb=vec3(.96,.718,.351)*(.33+.48*high+.26*R.y+.16*key+.7*strip)+.44*(keybox+wrap);
  if(k==127.||k==45.)rgb=vec3(.041,.043,.067)+(.064+.27*strip+.153*top+.066*rim)*(.24+.76*high)+.066*F;
@@ -252,7 +279,11 @@ void main(){
    rgb=mix(rgb,display*.94+rgb*(.31+reflection),uBacklight*smoothstep(.04,.52,-E.z));
  }
  float grainFine=hash(gl_FragCoord.xy)-.5;
- rgb+=grainFine*(grip?.036:relief?.031:.013);
+ rgb+=grainFine*(grip?.036:relief?.031:metal&&loc.y< -31.48?.047:.013);
+#ifdef ASSEMBLY
+ rgb=mix(rgb,vec3(.958,.961,.97),articleState.x);
+ rgb+=articleState.y*(vec3(.165,.081,.032)+.39*vec3(.95,.47,.27)*F);
+#endif
  gl_FragColor=vec4(min(vec3(1.),max(rgb,vec3(.0))),1.);
 #endif
 }

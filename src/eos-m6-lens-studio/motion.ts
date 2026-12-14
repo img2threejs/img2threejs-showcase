@@ -2,7 +2,8 @@
  * This module owns all mechanical and camera motion. Time is monotonic and
  * injected. The tour has no setTimeout callbacks that can outlive cancellation.
  */
-import { type Lens, type Part, clamp, mix, between, ease, smooth } from './parts';
+import { story, storyLength, type Framing } from './story';
+import { type Keypad, keys, type Lens, type Part, clamp, mix, between, ease, smooth } from './parts';
 import { type Pose, neutralPose } from './rig';
 import { type Look } from './composition';
 export const times = { view: 700, slide: 1200, fade: 550, panel: 250, tour: 24000 };
@@ -23,6 +24,9 @@ interface Swap {
 }
 interface Tour {
   start: number;
+  extended: boolean;
+  suspended: number | null;
+  original: Pose;
   lens: Lens;
   pose: Pose;
   mounted: boolean;
@@ -37,6 +41,17 @@ export const preferences = () => ({
   mode: 0,
   ev: 0,
   markers: true,
+  ef: false,
+  door: false,
+  cell: false,
+  card: false,
+  audio: false,
+  remote: false,
+  flash: false,
+  power: true,
+  af: true,
+  limiter: false,
+  lock: false,
   focus: { prime: 0.38, kit: 0.38, macro: 0.38 } as Record<Lens, number>,
   focal: 15,
 });
@@ -46,6 +61,7 @@ export const views: Record<string, Look> = {
   front: { yaw: 0, pitch: 0, roll: 0 },
   side: { yaw: -90, pitch: 0, roll: 0 },
   top: { yaw: 0, pitch: 89.97, roll: 0 },
+  bottom: { yaw: 0, pitch: -89.97, roll: 180 },
   rear: { yaw: -180, pitch: 0, roll: 0 },
 };
 export class Motion {
@@ -62,6 +78,7 @@ export class Motion {
   private at = 0;
   private bounce = false;
   private last = 0;
+  framing?: Framing;
   constructor(
     public home: Look,
     public reduced = false,
@@ -71,27 +88,59 @@ export class Motion {
   get touring() {
     return !!this.tour;
   }
+  get extended() {
+    return !!this.tour?.extended;
+  }
+  get paused() {
+    return this.tour?.suspended != null;
+  }
+  get elapsed() {
+    const t = this.tour;
+    return t
+      ? clamp((t.suspended ?? this.at) - t.start, 0, this.extended ? storyLength * 1000 : times.tour) / 1000
+      : 0;
+  }
+  pause() {
+    const t = this.tour;
+    if (!t) return;
+    if (t.suspended === null) t.suspended = this.at;
+    else {
+      t.start += this.at - t.suspended;
+      t.suspended = null;
+    }
+  }
+  seek(seconds: number) {
+    const t = this.tour;
+    if (!t?.extended) return;
+    t.start = (t.suspended ?? this.at) - 1000 * clamp(seconds, 0, storyLength - 0.01);
+    this.readTour(t.suspended ?? this.at);
+  }
   get exchanging() {
     return !!this.swap;
   }
   get moving() {
-    return !!this.tour || this.orbit || !!this.swap || this.tweens.size > 0;
+    return (!!this.tour && !this.paused) || this.orbit || !!this.swap || this.tweens.size > 0;
   }
   get covered() {
     return this.masking === 'sensor' || this.masking === 'mount';
+  }
+  detachEF() {
+    this.options.ef = !this.options.ef;
+    this.push('lensKey');
+    this.to({ ef: +this.options.ef }, 1140, true, 71);
   }
   get mounted() {
     return this.touring ? this.p.mount > 0.47 : this.options.mounted && !this.covered;
   }
   get progress() {
-    return this.tour ? clamp((this.at - this.tour.start) / times.tour) : 0;
+    return this.elapsed / (this.extended ? storyLength : times.tour / 1000);
   }
   now(time: number) {
     const dt = clamp(time - this.last, 0, 75);
     this.last = time;
     this.at = time;
     if (this.tour) {
-      this.readTour(time);
+      this.readTour(this.tour.suspended ?? time);
       return;
     }
     for (const [key, v] of this.tweens) {
@@ -100,6 +149,9 @@ export class Motion {
       if (t === 1) {
         this.p[key] = v.to;
         this.tweens.delete(key);
+        if (key === 'stroke' && v.to === 1) this.to({ stroke: 0 }, 164);
+        if (key === 'curtain' && v.to === 1) this.to({ curtain: 0 }, 91);
+        if (key === 'release' && v.to === 1) this.to({ release: 0 }, 168, false, 235);
         if (key === 'press' && this.bounce) {
           this.bounce = false;
           this.to({ press: 0 }, 185);
@@ -132,7 +184,7 @@ export class Motion {
     for (const [key, tween] of this.tweens) this.p[key] = tween.to;
     this.tweens.clear();
     this.bounce = false;
-    this.p.press = 0;
+    this.p.press = this.p.stroke = this.p.curtain = this.p.release = 0;
     if (this.swap) {
       this.swap = null;
       this.change(this.requested);
@@ -172,7 +224,7 @@ export class Motion {
   }
   homeView(duration = times.view) {
     this.mask(null);
-    this.orient(this.home, {}, duration);
+    this.orient(this.home, { service: 0, access: 0 }, duration);
   }
   mask(part: Part | null) {
     const previously = this.covered;
@@ -182,9 +234,15 @@ export class Motion {
   travel() {
     const goal = Number(this.mounted);
     const span = Math.abs(goal - this.p.mount);
-    this.to({ mount: goal }, times.slide * span, true);
+    if (!goal && this.p.mount > 0.69 && !this.reduced) this.to({ release: 1 }, 85);
+    const delay = !goal && this.p.mount > 0.69 ? 76 : 0;
+    this.to({ mount: goal }, times.slide * span - delay, true, delay);
   }
   setMount(want: boolean) {
+    if (this.options.ef) {
+      this.options.ef = false;
+      this.to({ ef: 0 }, 649, true);
+    }
     this.masking = null;
     this.options.mounted = want;
     this.to({ split: 0 }, 450);
@@ -198,9 +256,52 @@ export class Motion {
     this.options.hood = attached;
     this.to({ hood: Number(attached) }, 620, true);
   }
+  // Coupled operations are scheduled on the same monotonic timeline as
+  // the camera. A reversal replaces pending motion on every affected joint.
+  hatch(open: boolean) {
+    const delay = this.p.cell > 0 || this.p.card > 0 ? 560 : 0;
+    this.options.door = open;
+    if (!open) {
+      this.options.cell = this.options.card = false;
+      this.to({ cell: 0, card: 0 }, 520);
+    }
+    this.to({ door: +open }, open ? 885 : 792, true, open ? 0 : delay);
+    this.to({ latch: 0 }, open ? 227 : 182);
+  }
+  eject(storage: 'cell' | 'card', out: boolean) {
+    this.options[storage] = out;
+    if (out) this.hatch(true);
+    this.to(
+      { [storage]: Number(out) },
+      storage === 'card' ? 475 : 613,
+      false,
+      out && this.p.door < 1 ? 891 : 0,
+    );
+  }
+  lever(key: 'audio' | 'remote' | 'flash' | 'power' | 'af' | 'limiter' | 'lock', on: boolean) {
+    this.options[key] = on;
+    this.to({ [key]: +on }, key === 'power' || key === 'af' || key === 'limiter' ? 246 : 582);
+    if (key === 'power') {
+      this.p.playback = 0;
+      this.p.readout = -1;
+    }
+  }
+  push(key: Keypad) {
+    if (!this.reduced) {
+      if (this.p.keypad !== keys.indexOf(key) || this.p.stroke >= 0.995) this.to({ stroke: 0 }, 0);
+      this.to({ stroke: 1 }, 111);
+    }
+    this.p.keypad = this.p.readout = keys.indexOf(key);
+    this.p.playback = Number(key === 'play');
+    if (key === 'wheel') this.to({ wheel: this.p.wheel + 22.5 }, 210);
+  }
   press() {
     this.bounce = !this.reduced;
-    if (!this.reduced) this.to({ press: 1 }, 106);
+    if (!this.reduced) {
+      if (this.p.press >= 0.999) this.to({ press: 0 }, 0);
+      this.to({ press: 1 }, 106);
+      this.to({ curtain: 1 }, 90, false, 44);
+    }
   }
   focus(value: number, duration = 0) {
     const target = this.requested;
@@ -229,6 +330,10 @@ export class Motion {
     this.tweens.delete('focal');
     this.p.focus = this.options.focus[lens];
     this.p.focal = this.options.focal;
+    this.tweens.delete('ef');
+    this.p.ef = lens === 'macro' ? +this.options.ef : 0;
+    this.tweens.delete('lock');
+    this.p.lock = lens === 'kit' ? Number(this.options.lock) : 0;
   }
   select(lens: Lens) {
     if (this.requested === lens) return;
@@ -248,6 +353,7 @@ export class Motion {
       this.swap = { step: 'in', start: this.at, duration: 472, from: { ...this.p }, unlock: 0 };
       return;
     }
+    if (this.p.mount > 0.69) this.to({ release: 1 }, 87);
     const unlock = this.p.mount * 0.75 * times.slide;
     this.swap = { step: 'out', start: this.at, duration: unlock + 412, from: { ...this.p }, unlock };
   }
@@ -300,7 +406,26 @@ export class Motion {
     this.orbit = false;
     this.hidden = false;
     this.requested = this.lens;
-    this.to({ opacity: 1, press: 0, withdraw: 0, handoff: 0 }, 0);
+    this.to(
+      {
+        opacity: 1,
+        press: 0,
+        withdraw: 0,
+        handoff: 0,
+        readout: -1,
+        keypad: -1,
+        stroke: 0,
+        curtain: 0,
+        release: 0,
+        playback: 0,
+      },
+      0,
+    );
+    this.hatch(false);
+    this.to(
+      { ef: 0, dioptre: 0, power: 1, audio: 0, remote: 0, flash: 0, af: 1, limiter: 0, lock: 0, wheel: 0 },
+      380,
+    );
     this.homeView();
     this.to(
       { finder: 1, hood: 0, mode: 0, ev: 0, focus: 0.38, focal: 15, tilt: 0, split: 0, gate: 0 },
@@ -309,7 +434,7 @@ export class Motion {
     if (this.lens !== 'macro') this.select('macro');
     else this.travel();
   }
-  beginTour() {
+  beginTour(extended = false) {
     this.interrupt();
     this.swap = null;
     this.tweens.clear();
@@ -329,6 +454,45 @@ export class Motion {
     };
     this.tour = {
       start: this.at,
+      extended,
+      suspended: null,
+      original: {
+        ...this.p,
+        ...this.home,
+        opacity: 1,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        detail: 0,
+        service: 0,
+        access: 0,
+        ef: this.lens === 'macro' ? +this.options.ef : 0,
+        split: 0,
+        gate: 0,
+        withdraw: 0,
+        handoff: 0,
+        stroke: 0,
+        release: 0,
+        press: 0,
+        curtain: 0,
+        mount: Number(this.options.mounted),
+        finder: p.finder,
+        hood: p.hood,
+        mode: p.mode,
+        ev: p.ev,
+        tilt: p.tilt,
+        door: +this.options.door,
+        cell: +this.options.cell,
+        card: +this.options.card,
+        latch: 0,
+        flash: +this.options.flash,
+        audio: +this.options.audio,
+        remote: +this.options.remote,
+        power: +this.options.power,
+        limiter: +this.options.limiter,
+        af: +this.options.af,
+        lock: this.lens === 'kit' ? +this.options.lock : 0,
+      },
       lens: this.lens,
       pose: p,
       mounted: this.options.mounted,
@@ -339,6 +503,14 @@ export class Motion {
   }
   cancelTour() {
     if (!this.tour) return;
+    if (this.tour.extended) {
+      this.lens = this.requested = this.tour.lens;
+      Object.assign(this.p, this.tour.original, this.home);
+      this.framing = undefined;
+      this.hidden = false;
+      this.tour = null;
+      return;
+    }
     this.tour = null;
     this.requested = this.lens;
     this.hidden = false;
@@ -354,6 +526,34 @@ export class Motion {
   private readTour(time: number) {
     const stored = this.tour!;
     const t = (time - stored.start) / 1000;
+    if (stored.extended) {
+      Object.assign(this.p, stored.pose, this.home);
+      this.framing = story(this.p, this.lens, t, this.home, this.reduced);
+      if (t >= storyLength) {
+        this.options.mounted = true;
+        this.options.mode = this.p.mode;
+        this.options.ev = this.p.ev;
+        this.options.tilt = 0;
+        this.options.door =
+          this.options.cell =
+          this.options.card =
+          this.options.flash =
+          this.options.audio =
+          this.options.remote =
+            false;
+        this.options.power = true;
+        this.options.af = false;
+        this.options.ef = false;
+        this.options.limiter = false;
+        if (this.lens === 'kit') this.options.lock = false;
+        this.options.focus[this.lens] = this.p.focus;
+        this.p.release = this.p.press = this.p.curtain = this.p.stroke = 0;
+        Object.assign(this.p, this.home, { mount: 1 });
+        this.framing = undefined;
+        this.tour = null;
+      }
+      return;
+    }
     const alt: Lens = stored.lens === 'kit' ? 'prime' : 'kit';
     const s = (a: number, b: number) => (this.reduced ? +(t >= (a + b) * 0.5) : ease(between(t, a, b)));
     const linear = (a: number, b: number) => (this.reduced ? +(t >= (a + b) * 0.5) : between(t, a, b));

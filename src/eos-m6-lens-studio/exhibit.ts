@@ -8,7 +8,7 @@ export const lensStudio = {
   title: 'Canon EOS M6 · Lens Studio',
   subjectClass: 'object',
   blurb:
-    'Mount three lenses on a silver Canon EOS M6. Turn the dials, tilt the display and explore the 180mm macro from its adapter to its front element.',
+    'Assemble a silver EOS M6 and three interchangeable lenses piece by piece. Explore the battery bay, turn the dials and try a simulated macro photograph.',
   referenceImage: import.meta.env.BASE_URL + 'references/' + id + '.webp',
   imageAlt:
     'Silver Canon EOS M6 with a detachable electronic finder and the long, red-ringed 180mm macro lens aligned for mounting',

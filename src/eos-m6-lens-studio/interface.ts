@@ -1,4 +1,4 @@
-import { type Part, optics, names, allParts, clamp } from './parts';
+import { type Part, keyLabels, type Keypad, optics, names, allParts, clamp } from './parts';
 import { detail, distanceLabel, modeLabel, evLabel, visibleSpan } from './catalogue';
 import { type Motion, takeAngle, times } from './motion';
 import type { Frame } from './stage';
@@ -6,13 +6,15 @@ import type { StudioDom } from './dom';
 import type { Rect } from './composition';
 
 export type Panel = 'none' | 'tools' | 'list' | 'part' | 'explode';
-export type Extra = 'none' | 'compare' | 'viewer';
+export type Extra = 'photo' | 'none' | 'compare' | 'viewer';
 export const symbols = {
   close: 'M5 5l14 14M19 5 5 19',
   right: 'M9 4l8 8-8 8',
   left: 'M15 4l-8 8 8 8',
   minus: 'M5 12h14',
   plus: 'M5 12h14M12 5v14',
+  pause: 'M8 6v12m8-12v12',
+  reverse: 'M16 5.4L5.4 12 16 18.6Z',
   play: 'M7.8 5.4L18.6 12 7.8 18.6Z',
   stop: 'M6.4 6.4h11.2v11.2H6.4Z',
   full: 'M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6',
@@ -128,6 +130,7 @@ export class Interface {
   private needFocus = false;
   private target: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private notice = 0;
+  hasPhoto = false;
   constructor(
     readonly motion: Motion,
     readonly dom: StudioDom,
@@ -161,20 +164,23 @@ export class Interface {
       this.heading('Studio tools') +
       '<div class="scroll tools-layout">' +
       '<div class="presets">' +
-      ['Front', 'Side', 'Top', 'Rear'].map((x) => button(x.toLowerCase(), x)).join('') +
+      ['Front', 'Side', 'Top', 'Rear', 'Bottom'].map((x) => button(x.toLowerCase(), x)).join('') +
       '</div>' +
       '<div class="pair actions">' +
       button('fit', 'Fit view', 'fit') +
       button('reset', 'Reset', 'reset') +
       '</div>' +
       '<div class="group">' +
+      infoButton('bench', 'Assembly table', 'expand') +
       infoButton('list', 'All parts', 'parts') +
+      infoButton('quick', 'Quick tour · 24s', 'play') +
       toggler('markers', 'Markers', 'mark', m.options.markers) +
       toggler('orbit', 'Auto orbit', 'orbit', m.orbit) +
       '</div>' +
       '<div class="group">' +
       infoButton('explode', 'Exploded view', 'expand') +
       infoButton('viewer', 'Viewfinder', 'view') +
+      (this.hasPhoto ? infoButton('photo', 'Last photo', 'view') : '') +
       infoButton('compare', 'Compare lenses', 'compare') +
       button('dissolve', m.hidden ? 'Restore' : 'Dissolve', 'dissolve', 'row') +
       '</div></div>'
@@ -203,6 +209,7 @@ export class Interface {
       '<p class="subnote">Separate the camera and optics along their working axes.</p>' +
       slider('separate', 'Separation', amount, 100, amount + '%') +
       button('assemble', 'Reassemble', undefined, 'solid wide') +
+      button('bench', 'Assembly table', 'expand', 'wide') +
       '</div>'
     );
   }
@@ -223,15 +230,59 @@ export class Interface {
       '</div>';
     const action = () => {
       switch (part) {
+        case 'base':
+          return control('inspect-screw', 'Inspect base screws', 'expand');
+        case 'battery':
+          return (
+            slider('interlock', 'Slide to open', 0, 100, 'Locked') +
+            control('hatch', 'Open hatch') +
+            '<div class="choices">' +
+            button('cell', 'Eject battery') +
+            button('card', 'Eject card') +
+            '</div>'
+          );
+        case 'terminals':
+          return control('remote', 'Open cover') + button('press-wifi', 'Press Wi-Fi', undefined, 'wide');
+        case 'microphone':
+          return control('audio', 'Open cover');
+        case 'flash':
+          return control('pop', 'Raise flash');
+        case 'power':
+          return control('power', 'Power off') + button('press-function', 'Press M-Fn', undefined, 'wide');
+        case 'electronics':
+          return control('circuit', 'Inspect components', 'parts');
+        case 'release':
+          return (
+            control('unlock', 'Press release') + button('inspect-mount', 'Mount lens', undefined, 'wide')
+          );
+        case 'switches':
+          return (
+            control('af-switch', 'Manual focus') + button('limit', 'Limit distance', undefined, 'wide')
+          );
+        case 'controls':
+          return (
+            '<div class="choices pad">' +
+            (['ae', 'af', 'record', 'info', 'wheel', 'set', 'menu', 'play'] as Keypad[])
+              .map((k) => button('press-' + k, keyLabels[k]))
+              .join('') +
+            '</div>'
+          );
         case 'shoe':
         case 'finder':
-          return control('finder', o.finder ? 'Remove EVF' : 'Attach EVF', 'finder');
+          return (
+            (part === 'finder'
+              ? slider('dioptre', 'Dioptre', m.p.dioptre, 44, Math.round(m.p.dioptre) + '°', -44)
+              : '') + control('finder', o.finder ? 'Remove EVF' : 'Attach EVF', 'finder')
+          );
         case 'hood':
         case 'barrel':
         case 'front':
           return control('hood', o.hood ? 'Remove hood' : 'Add hood', 'hood');
         case 'shutter':
-          return control('shutter', 'Press shutter', 'shutter');
+          return (
+            control('shutter', 'Press shutter', 'shutter') +
+            button('photo', 'View photo', 'view', 'wide photo-action')
+          );
         case 'dial':
           return turn('mode', 'mode', modeLabel(o.mode)) + control('rotate', 'Rotate dial', 'dial');
         case 'exposure':
@@ -248,15 +299,21 @@ export class Interface {
             control('turn-focus', 'Turn focus ring', 'dial')
           );
         case 'zoom':
-          return slider('focal', 'Focal length', o.focal, 45, o.focal + ' mm', 15);
+          return (
+            slider('focal', 'Focal length', o.focal, 45, o.focal + ' mm', 15) +
+            control('lock', 'Retract lens')
+          );
         case 'sensor':
           return control('shutter', 'Press shutter', 'shutter');
         case 'adapter':
+          return (
+            control('inspect-mount', m.mounted ? 'Detach lens' : 'Mount lens') +
+            button('press-lensKey', 'Press EF catch', undefined, 'wide')
+          );
         case 'mount':
           return control('inspect-mount', m.mounted ? 'Detach lens' : 'Mount lens');
         case 'grip':
         case 'body':
-        case 'controls':
           return control('list', 'All parts', 'parts');
       }
     };
@@ -272,7 +329,7 @@ export class Interface {
       glyph('more', 'Magnify detail', 'plus') +
       '</div></div>' +
       '<div class="metadata"><h3>' +
-      (allParts(lens).indexOf(part) < 11 ? 'EOS M6' : optics[lens].name) +
+      (allParts(lens).indexOf(part) <= allParts(lens).indexOf('sensor') ? 'EOS M6' : optics[lens].name) +
       '</h3>' +
       '<dl>' +
       details.facts
@@ -352,16 +409,41 @@ export class Interface {
     setDisabled('less', this.zoom <= 1);
     setDisabled('more', this.zoom >= 4);
     const o = m.options;
+    if (p === 'finder') this.range('dioptre', m.p.dioptre, Math.round(m.p.dioptre) + '°');
     if (p === 'finder' || p === 'shoe') this.change('finder', o.finder ? 'Remove EVF' : 'Attach EVF');
     if (p === 'hood' || p === 'front' || p === 'barrel')
       this.change('hood', o.hood ? 'Remove hood' : 'Add hood');
-    if (p === 'adapter' || p === 'mount')
+    if (p === 'adapter') this.change('press-lensKey', o.ef ? 'Attach EF lens' : 'Release EF lens');
+    if (p === 'adapter' || p === 'mount' || p === 'release')
       this.change('inspect-mount', m.mounted ? 'Detach lens' : 'Mount lens');
     if (p === 'dial' || p === 'exposure') {
       const txt = p === 'dial' ? modeLabel(o.mode) : evLabel(o.ev);
       setText(this.dom.get('fact-1'), txt);
       setText(this.dom.get('read-setting'), txt);
     }
+    if (p === 'battery') {
+      const unlocked = Math.min(1, Math.max(m.p.latch, m.p.door / 0.22));
+      if (this.dom.root.activeElement !== this.root.querySelector('[data-input=interlock]'))
+        this.range('interlock', 100 * unlocked, o.door ? 'Open' : unlocked > 0.05 ? 'Unlocking' : 'Locked');
+      this.change('hatch', o.door ? 'Close hatch' : 'Open hatch');
+      this.change('cell', o.cell ? 'Insert battery' : 'Eject battery');
+      this.change('card', o.card ? 'Insert card' : 'Eject card');
+    }
+    if (p === 'microphone') this.change('audio', o.audio ? 'Close cover' : 'Open cover');
+    if (p === 'terminals') this.change('remote', o.remote ? 'Close cover' : 'Open cover');
+    if (p === 'flash') this.change('pop', o.flash ? 'Lower flash' : 'Raise flash');
+    if (p === 'power') {
+      this.change('power', o.power ? 'Power off' : 'Power on');
+      setText(this.dom.get('fact-0'), o.power ? 'On' : 'Off');
+    }
+    if (p === 'shutter') this.root.querySelector<HTMLElement>('.photo-action')!.hidden = !this.hasPhoto;
+    if (p === 'switches') {
+      this.change('af-switch', o.af ? 'Manual focus' : 'Autofocus');
+      this.change('limit', o.limiter ? 'Full range' : 'Limit distance');
+      setText(this.dom.get('fact-0'), o.af ? 'AF' : 'MF');
+      setText(this.dom.get('fact-1'), o.limiter ? '1.5 m – ∞' : 'Full');
+    }
+    if (p === 'electronics') this.change('circuit', 'Inspect board');
     if (p === 'lcd') {
       this.change('tilt', o.tilt > 3 ? 'Lower display' : 'Tilt display');
       this.range('tilt', o.tilt, Math.round(o.tilt) + '°');
@@ -369,6 +451,7 @@ export class Interface {
     if (p === 'focus' || p === 'scale')
       this.range('focus', o.focus[m.lens] * 100, distanceLabel(m.lens, o.focus[m.lens]));
     if (p === 'zoom') {
+      this.change('lock', o.lock ? 'Extend lens' : 'Retract lens');
       this.range('focal', o.focal, o.focal + ' mm');
       const f = detail(p, m.lens, m.p).facts;
       setText(this.dom.get('fact-0'), f[0][1]);
@@ -459,6 +542,6 @@ export class Interface {
       'aria-expanded',
       String(this.panel !== 'none' || this.extra !== 'none'),
     );
-    this.dom.get('flash').style.opacity = String(0.42 * p.press);
+    this.dom.get('flash').style.opacity = String(m.reduced ? 0 : (p.flash > 0.9 ? 0.55 : 0.185) * p.press);
   }
 }

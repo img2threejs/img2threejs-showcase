@@ -1,12 +1,23 @@
 import * as T from 'three';
+import type { Framing } from './story';
+import { Workbench } from './workbench';
 import { preparePicking } from './archive';
 import { loadSurfaces } from './surfaces';
 import type { StudioDom } from './dom';
 import { machine } from './machining';
 import { StudioLight } from './light';
 import { Rig, neutralPose, type Pose } from './rig';
-import { fit, project, closeCamera, type Layout, type Look, type Rect } from './composition';
-import { type Lens, type Part, lenses, clamp, smooth, between } from './parts';
+import {
+  fit,
+  project,
+  closeCamera,
+  view,
+  applyFrame,
+  type Layout,
+  type Look,
+  type Rect,
+} from './composition';
+import { type Lens, type Part, lenses, clamp, mix, smooth, between } from './parts';
 
 const px = (v: number) => v.toFixed(2) + 'px';
 const cam = () => new T.PerspectiveCamera(14, 1, 325, 5200);
@@ -33,6 +44,7 @@ export interface Frame {
   rect: Rect;
   tech?: { canvas: HTMLCanvasElement; look: Look; part: Part; span: number };
   minSpan?: number;
+  framing?: Framing;
 }
 export class Stage {
   readonly canvas: HTMLCanvasElement;
@@ -42,6 +54,10 @@ export class Stage {
   readonly ring = halo();
   readonly rig: Rig;
   readonly lighting: StudioLight;
+  private work?: Workbench;
+  get bench() {
+    return (this.work ??= new Workbench(this.rig));
+  }
   private lastLens?: Lens;
   private previous?: Layout;
   private marks: HTMLButtonElement[];
@@ -73,6 +89,7 @@ export class Stage {
   dispose() {
     this.ring.geometry.dispose();
     this.ring.material.dispose();
+    this.work?.dispose();
     this.rig.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -127,7 +144,8 @@ export class Stage {
     this.rig.arrange(lens, { ...neutralPose(), mount: 1, hood: hood ? 1 : 0, focal, focus });
     this.ring.visible = false;
     for (const { mesh, assembly, joint } of this.rig.components)
-      if (assembly === 'camera' || (!full && joint === 'adapter')) mesh.visible = false;
+      if (assembly === 'camera' || (!full && (joint === 'adapter' || joint === 'lensKey')))
+        mesh.visible = false;
     this.mini(canvas, () => {
       const w = canvas.width,
         h = canvas.height;
@@ -194,10 +212,59 @@ export class Stage {
       this.previous,
       smooth(between(pose.withdraw, 26, 6)),
     );
+    if (pose.service > 0 && pose.service < 1) {
+      const a = this.layout;
+      const b = fit(
+        camera,
+        rig.components.filter((c) => c.assembly === 'camera'),
+        pose,
+        w,
+        h,
+        rect,
+        pose.zoom,
+        pose.panX,
+        pose.panY,
+      );
+      const k = pose.service;
+      const scale = mix(a.scale, b.scale, k),
+        offset = a.focus.clone().lerp(b.focus, k);
+      applyFrame(camera, w, h, scale, offset.x, offset.y);
+      const from = a.body,
+        to = b.body;
+      this.layout = {
+        ...a,
+        scale,
+        focus: offset,
+        body: {
+          x: mix(from.x, to.x, k),
+          y: mix(from.y, to.y, k),
+          w: mix(from.w, to.w, k),
+          h: mix(from.h, to.h, k),
+        },
+      };
+    }
     const { body, lens: optic } = this.layout;
+    const f = frame.framing;
+    if (f?.weight) {
+      const point = new T.Vector3(...f.target).applyMatrix4(camera.matrixWorldInverse);
+      const scale = Math.min(rect.w / f.width, rect.h / f.height);
+      const at = view(rect),
+        a = this.layout;
+      const focal = 2680 / -point.z;
+      applyFrame(
+        camera,
+        w,
+        h,
+        mix(a.scale, scale, f.weight),
+        mix(a.focus.x, at.x - point.x * focal * scale, f.weight),
+        mix(a.focus.y, at.y + point.y * focal * scale, f.weight),
+      );
+    }
+    this.dom.get('stage').style.opacity = String(1 - (f?.weight ?? 0));
     // Composite the complete image so the glass, mount and reflections fade together.
     this.canvas.style.opacity = String(pose.opacity);
-    this.ring.visible = pose.split < 0.06 && rig.distance > 12 && pose.handoff < 0.96;
+    this.ring.visible =
+      pose.service < 0.25 && pose.split < 0.06 && rig.distance > 12 && pose.handoff < 0.96;
     this.ring.position.z = rig.distance * 0.571;
     this.ring.material.uniforms.strength.value = smooth(between(rig.distance, 12, 46)) * (1 - pose.handoff);
     this.ring.renderOrder = 2;
@@ -214,8 +281,16 @@ export class Stage {
     // hood or finder leaves it available to inspect and reattach in the loupe.
     for (const c of rig.components) {
       const m = c.mesh;
-      const filter = part === 'finder' || part === 'hood' || part === 'adapter';
+      const filter = part === 'electronics' || part === 'finder' || part === 'hood' || part === 'adapter';
       const cameraPart = [
+        'base',
+        'battery',
+        'electronics',
+        'microphone',
+        'terminals',
+        'release',
+        'flash',
+        'power',
         'body',
         'mount',
         'sensor',
@@ -306,7 +381,7 @@ export class Stage {
     };
     const fade = p.opacity * (1 - smooth(between(p.zoom, 1.1, 2)));
     shadow(camera, body, 0, 0.86 * fade);
-    shadow(tube, lens, 1, 0.96 * fade * (1 - p.handoff));
+    shadow(tube, lens, 1, 0.96 * fade * (1 - p.handoff) * (1 - smooth(between(p.service, 0.05, 0.6))));
   }
   private placeMarkers(enabled: boolean, rect: Rect) {
     const { rig, camera, width: w, height: h } = this;

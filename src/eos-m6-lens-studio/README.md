@@ -12,9 +12,18 @@ Open [Lens Studio](http://127.0.0.1:5173/#/demo/eos-m6-lens-studio) after starti
 
 Drag to orbit and pinch or scroll to zoom. Use two fingers or Shift-drag to pan. Double-click, press Home or use **Fit view** to recenter. Use the sliders button for **All parts**, including a removed finder, a covered sensor and the current lens hood. Select a part for its controls and a second, independently zoomable view. **Compare** and the simulated viewfinder return to the previous stage when closed.
 
-Mount a lens and tilt the rear screen to wake the simulated settings display. Its focal length, focus distance, aperture, mode and exposure compensation follow the controls. ISO, shutter speed and the battery icon are illustrative.
+Use **All parts → Battery & card** to see the underside. Drag the lock toward OPEN on the camera or in the magnifier. The slider and **Open hatch** offer the same action by keyboard. Eject the LP-E17 pack or the SD card. Closing a loaded hatch returns both items before the hinge swings shut. **Mic & USB** and **HDMI & remote** operate the separate terminal doors. Press a visible physical control or use its inspector. Try the flash, power lever, rear buttons, dials, tilting display and finder. Use **Mount lens** for the whole optical train. The 180mm adapter also has a separate EF catch.
 
-Tab through controls. The canvas accepts the arrow keys for orbit and + or − for zoom. I opens the list, M toggles markers, T plays or stops the 24-second tour, O toggles orbit, F toggles fullscreen and R resets. Escape closes the current view or interrupts playback. The camera is fully visible on entry. In Studio tools, Dissolve fades the whole product evenly. Choose Restore or close the panel to show it again. The scene honors reduced motion, including a change while a transition is running.
+Mount a lens and switch the camera on with its hatch closed. Choose **Viewfinder** in Studio tools, adjust manual focus and aperture, then press the shutter. **Last photo** shows the frozen exposure, with zoom and an optional **Save JPEG**. The LCD can also show the result. Each 1440 × 960 simulation is drawn locally from five depth layers. The scene never requests camera access. No file is written until the visitor chooses to save. Reloading clears the last frame. Shutter speed, ISO and the battery icon are illustrative.
+
+### Assemble, disassemble and replay
+
+- **Play tour** runs for 83 seconds. It begins with the selected equipment laid out on a table. After the board, chassis and optics come together, it shows mounting and release, access doors, flash, switches and controls, a simulated exposure and close-ups. Pause and scrub or select a chapter. Stop to return to the previous lens and accessories. Completing the sequence leaves the selected lens mounted. Studio tools also has a **Quick tour** lasting 24 seconds.
+- **Assembly table** opens a separate practice view for the selected lens. Use **All loose**, **Assembled**, forward or reverse playback, the timeline or individual steps. Select a visible piece, or open **Find a component** to search by name. Try “Base screw 6”, “Logic board” or “Iris leaf”. Rotate and magnify the isolated piece. Use **Install** or **Remove** to move it, and **View socket** to inspect a screw seat. Removing a carrier unwinds its fasteners. Installing an individual screw seats its support first. Close the table to resume handling the showroom model.
+- For a shortcut to the underside, choose **All parts → Base & fasteners → Inspect base screws**. The enlarged seat and the working plate use the same geometry. Scrub through 20–22 seconds of the full tour for the last turns.
+- The table includes the hood and finder. It contains 431 pieces with the 22mm, 457 with the 15–45mm and 503 with the 180mm and adapter. The film follows the selected accessories. A piece is one independently movable modelled part. Its plating, printing and individual machined features stay attached. The totals describe this study. Internal electronics, optical spacing, sealing, pivots and disassembly order are illustrative. See [reference notes](CREDITS.md) for the distinction between observed and inferred details.
+
+Tab through controls. The canvas accepts the arrow keys for orbit and + or − for zoom. I opens the list, B opens the table, M toggles markers, T plays or stops the full tour, O toggles orbit, F toggles fullscreen and R resets. Space toggles lens mounting on the stage or playback on the table. Enter on the table canvas opens its directory. Escape closes the current view or interrupts playback. The camera is fully visible on entry. In Studio tools, Dissolve fades the whole product evenly. Choose Restore or close the panel to show it again. The scene honors reduced motion, including a change while a transition is running.
 
 ## Editing the study
 
@@ -23,11 +32,15 @@ Tab through controls. The canvas accepts the arrow keys for orbit and + or − f
 | [parts.ts](parts.ts), [catalogue.ts](catalogue.ts) | Physical dimensions, joints, numeric surface keys, labels and part-specific viewing angles |
 | [machining.ts](machining.ts) | Procedural grip receiver, mount hardware, sensor, dials, lettering, hoods, turned sections and 22mm lens |
 | [archive.ts](archive.ts), [surfaces.ts](surfaces.ts) | Measured exterior and optic surfaces, palette, abortable local loading, indexing and picking trees |
+| [inventory.ts](inventory.ts), [fasteners.ts](fasteners.ts), [cutouts.ts](cutouts.ts) | Stable article names, screw axes, threaded heads, recesses and receiver openings |
+| [sole.ts](sole.ts), [mechanisms.ts](mechanisms.ts), [electronics.ts](electronics.ts), [optical-stack.ts](optical-stack.ts) | Battery bay, ports, flash, boards, contacts, optical elements and iris blades |
+| [assembly-plan.ts](assembly-plan.ts), [bench-layout.ts](bench-layout.ts), [workbench.ts](workbench.ts), [work-surface.ts](work-surface.ts) | Assembly order, tray packing, trajectories, shared vertex buffers, shadows and part picking |
+| [story.ts](story.ts), [timeline.ts](timeline.ts), [assembly.css](assembly.css) | Tour shots, chapter navigation, playback, isolated parts and manual assembly controls |
 | [rig.ts](rig.ts), [motion.ts](motion.ts) | Shared flange, mechanical pivots, accessory state, swaps and cancellable animation |
 | [stage.ts](stage.ts), [composition.ts](composition.ts) | Screen fit, portrait roll, markers, shadows, thumbnails and magnifier |
 | [light.ts](light.ts), [display.ts](display.ts), [shaders](shaders/) | Material response, glass, simulated shooting settings on the raised LCD, depth prepass and material shading |
 | [studio.ts](studio.ts), [controls.ts](controls.ts), [interface.ts](interface.ts) | Input priority, inspector, panel layout and accessibility |
-| [extras.ts](extras.ts), [viewfinder.ts](viewfinder.ts) | Two-lens comparison and simulated focus and aperture |
+| [extras.ts](extras.ts), [viewfinder.ts](viewfinder.ts) | Two-lens comparison, simulated focus and aperture, exposure and JPEG output |
 
 All scene distances are in millimetres. The EF-M flange is at Z = 0. Lens motion follows the positive Z axis away from the sensor. The 180mm barrel is 186.6 mm long. Its EF–EOS M adapter adds 26 mm. The 15–45mm zoom is shown extended. Modelled travel and hidden features are estimates. The assembly combines hand-tuned measurements and procedural geometry. Its silhouette checks use the same reference views that informed the model.
 
@@ -64,8 +77,12 @@ qa=$(mktemp -d)
 npm install --prefix "$qa" --no-audit --no-fund playwright-core@1.57.0
 export NODE_PATH="$qa/node_modules"
 node tests/$id/browser.cjs http://127.0.0.1:4173/
+node tests/$id/workshop.cjs http://127.0.0.1:4173/
 node tests/$id/geometry.cjs http://127.0.0.1:5173/
+node tests/$id/assembly.cjs http://127.0.0.1:5173/
 ```
+
+The development-only assembly test measures 45 different screw and socket pairs across all configurations. It recovers both circles from the generated vertices, checks for a real recess along the axis, tests the final drive in five poses and compares every reassembled transform. It also verifies table clearance, timing and element counts. The acceptance threshold of 0.001 mm applies to numerical agreement in the scene. It says nothing about the manufacturer's tolerances. The workshop test exercises the production UI without module imports or test hooks.
 
 To check WebKit with the same scripts, run `"$qa/node_modules/.bin/playwright-core" install webkit` and set `ENGINE=webkit`. On older branches without tsx, install `tsx@4.23.15` under the same temporary prefix and replace `--import tsx` with `--import "$qa/node_modules/tsx/dist/loader.mjs"`.
 

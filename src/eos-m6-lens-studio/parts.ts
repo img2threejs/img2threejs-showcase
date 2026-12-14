@@ -5,6 +5,15 @@ export type Lens = (typeof lenses)[number];
 export type Assembly = Lens | 'camera';
 export type Part =
   | 'body'
+  | 'battery'
+  | 'microphone'
+  | 'terminals'
+  | 'flash'
+  | 'power'
+  | 'release'
+  | 'switches'
+  | 'electronics'
+  | 'base'
   | 'grip'
   | 'lcd'
   | 'finder'
@@ -24,6 +33,44 @@ export type Part =
   | 'scale';
 export type Joint =
   | 'housing'
+  | 'rearPlate'
+  | 'sole'
+  | 'bay'
+  | 'door'
+  | 'latch'
+  | 'cell'
+  | 'card'
+  | 'catch'
+  | 'audio'
+  | 'audioCap'
+  | 'remote'
+  | 'remoteCap'
+  | 'wifi'
+  | 'flashKey'
+  | 'flashLeg'
+  | 'flashArm'
+  | 'flashHead'
+  | 'flashBase'
+  | 'power'
+  | 'function'
+  | 'release'
+  | 'releaseRing'
+  | 'eject'
+  | 'dioptre'
+  | 'ae'
+  | 'af'
+  | 'record'
+  | 'info'
+  | 'play'
+  | 'menu'
+  | 'set'
+  | 'wheel'
+  | 'board'
+  | 'curtain'
+  | 'lensKey'
+  | 'afSwitch'
+  | 'limiter'
+  | 'zoomLock'
   | 'deck'
   | 'buttons'
   | 'screen'
@@ -47,9 +94,81 @@ export type Joint =
   | 'glass'
   | 'core'
   | 'hood';
+export const keys = [
+  'function',
+  'wifi',
+  'release',
+  'eject',
+  'ae',
+  'af',
+  'info',
+  'record',
+  'play',
+  'menu',
+  'set',
+  'wheel',
+  'lensKey',
+  'flashKey',
+] as const satisfies readonly Joint[];
+export type Keypad = (typeof keys)[number];
+export const keypad = (j: Joint): j is Keypad => (keys as readonly Joint[]).includes(j);
+export const keyLabels: Record<Keypad, string> = {
+  function: 'M-Fn',
+  wifi: 'Wi-Fi',
+  release: 'Release',
+  eject: 'Unlock',
+  ae: 'AE lock',
+  af: 'AF frame',
+  info: 'Info',
+  record: 'Movie',
+  play: 'Playback',
+  menu: 'Menu',
+  set: 'Q / SET',
+  wheel: 'ISO',
+  lensKey: 'EF catch',
+  flashKey: 'Flash',
+};
 export type Point = [number, number, number];
 export const groups: Record<Joint, Part> = {
   housing: 'body',
+  rearPlate: 'body',
+  sole: 'base',
+  bay: 'battery',
+  door: 'battery',
+  latch: 'battery',
+  cell: 'battery',
+  card: 'battery',
+  catch: 'battery',
+  audio: 'microphone',
+  audioCap: 'microphone',
+  remote: 'terminals',
+  remoteCap: 'terminals',
+  wifi: 'terminals',
+  flashKey: 'flash',
+  flashLeg: 'flash',
+  flashArm: 'flash',
+  flashHead: 'flash',
+  flashBase: 'flash',
+  power: 'power',
+  function: 'power',
+  release: 'release',
+  releaseRing: 'release',
+  eject: 'finder',
+  dioptre: 'finder',
+  ae: 'controls',
+  af: 'controls',
+  record: 'controls',
+  info: 'controls',
+  play: 'controls',
+  menu: 'controls',
+  set: 'controls',
+  wheel: 'controls',
+  board: 'electronics',
+  curtain: 'electronics',
+  lensKey: 'adapter',
+  afSwitch: 'switches',
+  limiter: 'switches',
+  zoomLock: 'zoom',
   deck: 'body',
   buttons: 'controls',
   grip: 'grip',
@@ -175,13 +294,25 @@ export const allParts = (lens: Lens): Part[] => [
   'dial',
   'exposure',
   'shutter',
+  'power',
+  'flash',
+  'battery',
+  'base',
+  'microphone',
+  'terminals',
+  'release',
+  'electronics',
   'body',
   'grip',
   'lcd',
   'controls',
   'mount',
   'sensor',
-  ...(lens === 'macro' ? ['adapter' as const, 'scale' as const] : lens === 'kit' ? ['zoom' as const] : []),
+  ...(lens === 'macro'
+    ? ['adapter' as const, 'scale' as const, 'switches' as const]
+    : lens === 'kit'
+      ? ['zoom' as const]
+      : []),
   'barrel',
   'focus',
   'front',
@@ -189,6 +320,15 @@ export const allParts = (lens: Lens): Part[] => [
 ];
 export const names: Record<Part, string> = {
   body: 'Camera body',
+  base: 'Base & fasteners',
+  battery: 'Battery & card',
+  microphone: 'Mic & USB',
+  terminals: 'HDMI & remote',
+  flash: 'Pop-up flash',
+  power: 'Power & M-Fn',
+  release: 'Lens release',
+  electronics: 'Main board',
+  switches: 'Focus switches',
   grip: 'Grip',
   lcd: 'Tilting display',
   finder: 'Electronic viewfinder',
@@ -210,6 +350,25 @@ export const names: Record<Part, string> = {
 export function editorial(key: number, finish: number): [Assembly, Joint] {
   // The rolled rubber panel shares the outer shell's key. Its own surface
   // follows the front cheek and wraps around the shutter side of the case.
+  if (key === 5 || key === 191 || (key >= 206 && key <= 213)) return ['camera', 'rearPlate'];
+  if (key === 101) return ['camera', 'function'];
+  if (key >= 152 && key <= 157) return ['camera', 'power'];
+  if (key >= 170 && key <= 175) return ['camera', 'flashKey'];
+  if (key === 268) return ['camera', 'release'];
+  if (key === 266 || key === 267) return ['camera', 'releaseRing'];
+  if (key === 324 || key === 325) return ['camera', 'dioptre'];
+  if (key === 316 || key === 317) return ['camera', 'eject'];
+  if (key === 194 || key === 219) return ['camera', 'info'];
+  if (key === 195 || key === 221) return ['camera', 'menu'];
+  if (key === 217 || key === 224) return ['camera', 'record'];
+  if (key === 223 || key === 254) return ['camera', 'play'];
+  if (key === 245 || key === 198 || key === 199) return ['camera', 'set'];
+  if (key === 197 || (key >= 240 && key <= 244) || (key >= 246 && key <= 253) || (key >= 255 && key <= 262))
+    return ['camera', 'wheel'];
+  if (key === 355 || key === 354) return ['kit', 'zoomLock'];
+  if (key >= 455 && key <= 461) return ['macro', 'lensKey'];
+  if (key >= 519 && key <= 522) return ['macro', 'afSwitch'];
+  if (key >= 524 && key <= 527) return ['macro', 'limiter'];
   if (key === 0 && finish === 2) return ['camera', 'grip'];
   if (key < 83) return ['camera', key === 2 || key === 1 ? 'deck' : 'housing'];
   if (key < 158) {

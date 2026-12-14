@@ -1,6 +1,6 @@
 import { type Interface, type Extra, glyph, setText, slider } from './interface';
 import { type Lens, optics, clamp, lenses } from './parts';
-import { atFocal, distanceLabel } from './catalogue';
+import { atFocal, distanceLabel, evLabel } from './catalogue';
 import { Viewfinder } from './viewfinder';
 import type { Stage } from './stage';
 
@@ -21,6 +21,31 @@ const select = (side: string, lens: Lens) =>
 export class Exhibits {
   readonly root: HTMLElement;
   private viewer?: Viewfinder;
+  private photo?: HTMLCanvasElement;
+  private caption = '';
+  get hasPhoto() {
+    return !!this.photo;
+  }
+  photograph() {
+    const m = this.ui.motion,
+      p = m.p,
+      lens = m.lens;
+    const { mm, wide } = atFocal(lens, p.focal),
+      stop = Math.max(this.fStop(lens), wide);
+    const chart = this.viewer ?? new Viewfinder(document.createElement('div'));
+    this.photo = chart.expose(lens, p.focal, p.focus, stop, parseFloat(evLabel(p.ev)));
+    this.caption = mm + ' mm   ·   f/' + Number(stop.toFixed(1)) + '   ·   ' + evLabel(p.ev);
+    this.stage.lighting.display.setPhoto(this.photo);
+    m.p.playback = 1;
+    return this.photo;
+  }
+  save() {
+    if (!this.photo) return;
+    const link = document.createElement('a');
+    link.download = 'EOS-M6-studio-simulation.jpg';
+    link.href = this.photo.toDataURL('image/jpeg', 0.96);
+    link.click();
+  }
   private last = '';
   private compareKey = '';
   private pair: [Lens, Lens] = ['macro', 'kit'];
@@ -70,7 +95,17 @@ export class Exhibits {
     this.root.dataset.show = mode;
     this.root.classList.remove('arrive');
     this.rotation = { yaw: -58, pitch: 15, roll: 0 };
-    if (mode === 'compare') {
+    if (mode === 'photo' && this.photo) {
+      this.root.innerHTML =
+        this.bar('Simulated photo') +
+        '<div id="saved-frame" class="screen-frame"></div><div class="photo-row">' +
+        glyph('minus', 'Zoom out', 'minus') +
+        glyph('plus', 'Zoom in', 'plus') +
+        '<span id="settings"></span><button class="solid" data-do="save">Save JPEG</button></div>';
+      this.stage.dom.get('saved-frame').append(this.photo);
+      this.photo.setAttribute('aria-label', 'Simulated flower exposure');
+      this.stage.dom.get('settings').textContent = this.caption;
+    } else if (mode === 'compare') {
       this.pair = [lens, lens === 'kit' ? 'prime' : 'kit'];
       this.root.innerHTML =
         this.bar('Compare lenses') +
@@ -136,7 +171,11 @@ export class Exhibits {
     this.compareKey = '';
   }
   magnify(factor: number) {
-    this.zoom = clamp(this.zoom * factor, this.ui.extra === 'viewer' ? 1 : 0.82, 2.5);
+    this.zoom = clamp(
+      this.zoom * factor,
+      this.ui.extra === 'compare' ? 0.82 : 1,
+      this.ui.extra === 'photo' ? 5 : 2.5,
+    );
     this.last = this.compareKey = '';
   }
   defaults() {
@@ -152,6 +191,10 @@ export class Exhibits {
     if (!this.active) return;
     const m = this.ui.motion,
       o = m.options;
+    if (this.ui.extra === 'photo' && this.photo) {
+      this.photo.style.transform = 'scale(' + this.zoom + ')';
+      return;
+    }
     if (this.ui.extra === 'viewer') {
       const l = this.lens();
       const { wide, mm } = atFocal(l, o.focal);

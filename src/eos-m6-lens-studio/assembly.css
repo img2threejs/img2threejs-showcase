@@ -1,0 +1,515 @@
+/* One playback strip for the film and manual assembly. Outside those modes
+   all transport controls leave both the layout and the tab order. */
+#room[data-table] :is(#stage, #markers),
+#room[data-work] #fit,
+#room[data-work='bench'] footer {
+  visibility: hidden;
+}
+#room[data-work='story'] :is(#dock > i, #mount) {
+  display: none;
+}
+#room[data-work='story'] #dock {
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: clamp(197px, 18vw, 310px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  height: 66px;
+  padding: 0 5px;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  border: 0;
+}
+#room[data-work='story'] [data-lens] {
+  font-size: 12px;
+  gap: 3px;
+}
+#room[data-work='story'] [data-lens] canvas {
+  height: 31px;
+}
+#room[data-work='story'] [data-lens] span::after {
+  bottom: -5px;
+}
+#room[data-work='story'] footer {
+  height: 68px;
+}
+#sequence,
+#table-commands,
+#component {
+  position: absolute;
+  border: 1px solid #ffffffd4;
+  background: linear-gradient(145deg, #ffffffbd, #fafbffcc);
+  box-shadow:
+    0 8px 31px #19244212,
+    0 1px 5px #17254508,
+    inset 0 1px 3px #fff;
+  -webkit-backdrop-filter: blur(23px);
+  backdrop-filter: blur(23px);
+  font-size: 14px;
+  letter-spacing: -0.02em;
+}
+#sequence,
+#table-commands {
+  display: flex;
+  align-items: center;
+  left: 50%;
+  translate: -50% 0;
+  gap: 6px;
+  border-radius: 50px;
+  padding: 7px 15px;
+}
+#sequence {
+  bottom: var(--edge);
+  width: min(690px, 94%);
+  height: 68px;
+}
+#room[data-work='story'] #sequence {
+  width: min(580px, 49%);
+}
+#table-commands {
+  top: calc(env(safe-area-inset-top) + (var(--head-h) - 50px) / 2);
+  padding: 5px 9px;
+  gap: 4px;
+}
+#table-commands button:has(span) {
+  padding: 0 14px;
+  font-size: 13px;
+  border-radius: 24px;
+  min-height: 36px;
+}
+#table-commands [data-do='seq-complete'] {
+  margin-right: 9px;
+}
+#table-commands svg {
+  width: 17px;
+  height: 17px;
+}
+#sequence button,
+#table-commands button,
+#component button:not(.solid) {
+  background: #19203d05;
+}
+#component button.seat-view:not(.solid) {
+  background: #ffffffdc;
+  box-shadow: 0 1px 5px #09102217;
+}
+#sequence .glyph {
+  width: 39px;
+  height: 39px;
+}
+#sequence [data-do='seq-run'],
+#sequence [data-do='seq-reverse'][aria-pressed='true'] {
+  background: #17191d;
+  color: white;
+}
+#sequence [data-do='seq-run'] svg,
+#sequence [data-do='seq-reverse'] svg {
+  fill: currentColor;
+  stroke-width: 2.2px;
+}
+#sequence .scrub {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 11px;
+  gap: 1px;
+}
+#sequence .cue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#sequence select {
+  margin: 0;
+  padding: 0;
+  max-width: 100%;
+  min-width: 0;
+  height: 21px;
+  cursor: pointer;
+  border: none;
+  background: none;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: -0.025em;
+  text-overflow: ellipsis;
+}
+#sequence output {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  white-space: nowrap;
+  color: #595e65;
+  font-size: 12px;
+  letter-spacing: 0.005em;
+}
+#sequence input {
+  min-width: 0;
+  margin: 0;
+  height: 19px;
+  touch-action: none;
+}
+#sequence input::-webkit-slider-runnable-track {
+  height: 3px;
+}
+#sequence input::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+}
+#component {
+  top: calc(50% - 5px);
+  right: max(var(--air), env(safe-area-inset-right));
+  translate: 0 -50%;
+  width: clamp(288px, 24vw, 371px);
+  border-radius: 24px;
+  max-height: calc(100% - var(--head-h) - var(--edge) - 99px);
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#component .bar {
+  margin: 0 0 8px;
+  padding-left: 6px;
+  min-height: 32px;
+}
+#component-title {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+.part-visual {
+  height: clamp(134px, 24vh, 236px);
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 42% 41%, #fff, #e8ebf2);
+}
+#component-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#component .seat-view {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  border-radius: 21px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: #fffc;
+  box-shadow: 0 2px 5px #1723420a;
+}
+.part-scale {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  gap: 5px;
+}
+#component .part-scale button {
+  background: #fffc;
+}
+.component-controls {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  margin-top: 11px;
+}
+.component-controls :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+  color: var(--ink);
+  background: #fff9;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  height: 39px;
+  text-overflow: ellipsis;
+}
+.component-controls small {
+  padding: 4px 2px;
+  text-align: center;
+  font-size: 13px;
+  color: #515361;
+}
+.fit-one {
+  display: grid;
+  grid-template-columns: 39px 1fr 39px;
+  align-items: center;
+  gap: 12px;
+}
+.fit-one button.solid {
+  height: 40px;
+}
+#panel .choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+#panel .choices button {
+  border-radius: 10px;
+  font-size: 13px;
+  background: #1c22330b;
+}
+#panel .presets {
+  grid-template-columns: repeat(5, 1fr);
+}
+#panel .presets button {
+  font-size: 12px;
+}
+#saved-frame {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  background: #181b20;
+  touch-action: none;
+}
+#saved-frame canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.photo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+  font-size: 14px;
+}
+#settings {
+  margin: auto;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.photo-row button.solid {
+  padding: 11px 18px;
+}
+@media (hover: hover) {
+  :is(#sequence, #table-commands, #component) button:not(.solid):hover {
+    box-shadow: inset 0 0 0 1px #22242a25;
+  }
+}
+@media (max-width: 1000px) {
+  #room[data-work='story'] #dock {
+    width: 186px;
+  }
+  #room[data-work='story'] [data-lens] {
+    font-size: 11px;
+  }
+  #table-commands button:has(span) {
+    padding: 0 9px;
+  }
+  #table-commands svg {
+    width: 16px;
+  }
+}
+@media (max-width: 840px) {
+  #room[data-work='story'] footer {
+    height: 39px;
+  }
+  #room[data-work='story'] #dock {
+    height: 37px;
+    width: 185px;
+  }
+  #room[data-work='story'] [data-lens] canvas {
+    display: none;
+  }
+  #room[data-work='story'] .utilities {
+    translate: none;
+  }
+  #room[data-work='story'] #sequence {
+    width: min(560px, 94%);
+    bottom: calc(var(--edge) + 47px);
+  }
+  #table-commands {
+    top: calc(var(--head-h) + env(safe-area-inset-top) + 1px);
+    gap: 2px;
+  }
+  #table-commands button:has(span) svg {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  #sequence {
+    border-radius: 22px;
+    padding: 6px 9px;
+    gap: 2px;
+    height: 91px;
+    flex-wrap: wrap;
+    justify-content: space-around;
+    align-content: center;
+  }
+  #sequence .scrub {
+    order: -1;
+    flex-basis: 100%;
+    margin: 0 7px;
+  }
+  #sequence .glyph {
+    width: 35px;
+    height: 35px;
+  }
+  #sequence .cue {
+    margin-top: 3px;
+  }
+  #sequence select {
+    max-width: 68%;
+    font-size: 13px;
+    height: 17px;
+  }
+  #sequence output {
+    font-size: 11px;
+  }
+  #sequence input {
+    height: 18px;
+  }
+  #room[data-work='story'] #sequence {
+    height: 65px;
+    flex-wrap: nowrap;
+    gap: 3px;
+    border-radius: 30px;
+  }
+  #room[data-work='story'] #sequence .scrub {
+    order: 0;
+    flex-basis: 0;
+    min-width: 0;
+  }
+  #room[data-work='story'] #sequence .cue {
+    display: block;
+    position: relative;
+    margin-top: 0;
+  }
+  #room[data-work='story'] #sequence select {
+    display: block;
+    max-width: 100%;
+    width: 100%;
+    margin: 0;
+  }
+  #room[data-work='story'] #sequence output {
+    display: block;
+    font-size: 10px;
+    text-align: left;
+    margin: 1px 0 0 3px;
+  }
+  #component {
+    right: 50%;
+    top: auto;
+    bottom: calc(var(--edge) + 101px);
+    translate: 50% 0;
+    padding: 9px;
+    width: 94%;
+    max-height: 41vh;
+    border-radius: 19px;
+  }
+  #component .bar {
+    margin-bottom: 4px;
+    height: 34px;
+  }
+  #component-title {
+    font-size: 16px;
+  }
+  .component-body {
+    display: grid;
+    grid-template-columns: 41% 1fr;
+    gap: 9px;
+    align-items: stretch;
+  }
+  .component-controls {
+    margin: 0;
+    gap: 4px;
+    grid-template-columns: 100%;
+  }
+  .component-controls :is(input, select) {
+    font-size: 16px;
+    height: 36px;
+    padding: 4px 6px;
+  }
+  .component-controls small {
+    font-size: 11px;
+  }
+  .fit-one {
+    gap: 2px;
+    grid-template-columns: 36px 1fr 36px;
+  }
+  .fit-one button.solid {
+    height: 35px;
+    font-size: 13px;
+  }
+  .part-visual {
+    height: 100%;
+    min-height: 129px;
+  }
+  #component-image {
+    position: absolute;
+    inset: 0;
+  }
+  .part-scale {
+    bottom: 0;
+    right: 0;
+    gap: 1px;
+  }
+  .photo-row {
+    display: grid;
+    grid-template-columns: 40px 40px 1fr;
+    gap: 4px;
+  }
+  #settings {
+    grid-area: 1/1/2/-1;
+    font-size: 12px;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  #table-commands {
+    top: 5px;
+    padding: 1px 5px;
+    gap: 0;
+  }
+  #table-commands button:has(span) {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+  #sequence,
+  #room[data-work='story'] #sequence {
+    height: 54px;
+    padding: 4px 8px;
+    bottom: 6px;
+  }
+  #room[data-work='story'] footer {
+    visibility: hidden;
+  }
+  #component {
+    width: 235px;
+    padding: 7px;
+    max-height: calc(100% - 117px);
+  }
+  .part-visual {
+    height: 100px;
+  }
+}
+/* Maintain legible controls when a macro view fills the stage. */
+#room[data-work='story'] header::before,
+#room[data-work='story'] footer::before {
+  content: '';
+  position: absolute;
+  inset: -9px -15vw -20px;
+  z-index: -1;
+  background: linear-gradient(180deg, #f7f9fefc 6%, #f7f9fecc 64%, #f7f9fe00);
+  pointer-events: none;
+}
+#room[data-work='story'] header,
+#room[data-work='story'] footer {
+  isolation: isolate;
+}
+#room[data-work='story'] footer::before {
+  inset: -25px -15vw calc(-1 * var(--edge) - 5px);
+  transform: rotate(180deg);
+}

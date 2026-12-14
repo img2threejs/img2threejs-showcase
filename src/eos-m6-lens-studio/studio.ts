@@ -1,7 +1,20 @@
 import * as T from 'three';
 import type { Stage } from './stage';
+import { Timeline } from './timeline';
+import { exposureTime } from './story';
 import { homeLook } from './composition';
-import { type Lens, type Part, clamp, names, optics, allParts } from './parts';
+import {
+  type Lens,
+  type Part,
+  type Keypad,
+  type Joint,
+  keyLabels,
+  keypad,
+  clamp,
+  names,
+  optics,
+  allParts,
+} from './parts';
 import { Motion, views } from './motion';
 import { Interface } from './interface';
 import { Exhibits } from './extras';
@@ -12,6 +25,8 @@ export class Studio implements Controller {
   readonly motion: Motion;
   readonly ui: Interface;
   readonly extras: Exhibits;
+  readonly desk: Timeline;
+  private shotTaken = false;
   private frame = 0;
   private readonly lifetime = new AbortController();
   private readonly observer: ResizeObserver;
@@ -22,6 +37,7 @@ export class Studio implements Controller {
     const { signal } = this.lifetime;
     this.ui = new Interface(m, stage.dom);
     this.extras = new Exhibits(this.ui, stage);
+    this.desk = new Timeline(stage, m);
     this.preference.addEventListener(
       'change',
       (event) => {
@@ -76,7 +92,7 @@ export class Studio implements Controller {
         this.frame = 0;
         this.motion.now(Math.max(performance.now(), t));
         this.render();
-        if (this.motion.moving) this.request();
+        if (this.motion.moving || this.desk.moving) this.request();
       });
   };
   render() {
@@ -95,7 +111,16 @@ export class Studio implements Controller {
       }
       m.home = home;
     }
+    if (m.extended) {
+      if (m.elapsed < exposureTime) this.shotTaken = false;
+      else if (!this.shotTaken) {
+        this.shotTaken = true;
+        this.extras.photograph();
+      }
+    }
+    u.hasPhoto = this.extras.hasPhoto;
     u.update();
+    if (this.desk.draw()) return;
     if (u.panel !== 'none') u.measure();
     if (this.extras.active) {
       this.extras.update();
@@ -110,7 +135,7 @@ export class Studio implements Controller {
       m.p.zoom < 1.7 &&
       u.panel !== 'part' &&
       u.panel !== 'list';
-    const rect = u.rect(s.safe);
+    const rect = m.extended ? this.desk.rect() : u.rect(s.safe);
     // Keep apparent scale legible at the end-on positions during auto orbit.
     const span = m.orbit ? Math.min((rect.h * 294) / rect.w, 223) : 0;
     s.draw({
@@ -122,6 +147,7 @@ export class Studio implements Controller {
       rect,
       tech: u.tech(),
       minSpan: span,
+      framing: m.framing,
     });
   }
   input(stopOrbit = true, resolve = true) {
@@ -137,6 +163,7 @@ export class Studio implements Controller {
     if (wasExploded) m.to({ split: 0 }, 580);
     if (closeUp) {
       m.mask(null);
+      m.to({ access: 0, service: 0 }, 570);
       if (home) {
         m.homeView();
         this.zoomGoal = 1;
@@ -151,16 +178,67 @@ export class Studio implements Controller {
   }
   selectAt(x: number, y: number) {
     const { stage: s } = this;
-    const part = s.rig.pick(s.camera, new T.Vector2((2 * x) / s.width - 1, 1 - (2 * y) / s.height));
-    if (part) {
-      this.part(part);
-      if (part === 'shutter') this.action('shutter');
+    if (this.desk.manual) {
+      this.desk.pick(x, y);
+      this.request();
+      return;
+    }
+    const hit = s.rig.hit(s.camera, new T.Vector2((2 * x) / s.width - 1, 1 - (2 * y) / s.height));
+    if (hit) {
+      const { part, joint } = hit;
+      if (this.ui.selection !== part) this.part(part);
+      this.operate(joint);
       return;
     }
     if (this.ui.panel !== 'none') {
       this.dismiss();
       this.request();
     }
+  }
+  operate(joint: Joint) {
+    const m = this.motion;
+    if (joint === 'dioptre') {
+      m.to({ dioptre: m.p.dioptre >= 40 ? -40 : m.p.dioptre + 10 }, 188);
+      return;
+    }
+    if (keypad(joint)) {
+      this.action('press-' + joint);
+      return;
+    }
+    const controls: Partial<Record<Joint, string>> = {
+      shutter: 'shutter',
+      door: 'hatch',
+      latch: 'hatch',
+      cell: 'cell',
+      card: 'card',
+      catch: 'cell',
+      audio: 'audio',
+      audioCap: 'audio',
+      remote: 'remote',
+      remoteCap: 'remote',
+      flashHead: 'pop',
+      power: 'power',
+      afSwitch: 'af-switch',
+      limiter: 'limit',
+      zoomLock: 'lock',
+    };
+    if (controls[joint]) this.action(controls[joint]!);
+    else if (joint === 'screen' && m.p.playback && this.extras.hasPhoto) this.action('photo');
+  }
+  private push(key: Keypad) {
+    const m = this.motion;
+    if (key === 'lensKey') {
+      m.detachEF();
+      return;
+    }
+    m.push(key);
+    if (key === 'release' && m.mounted) {
+      m.setMount(false);
+    }
+    if (key === 'eject') m.finder(!m.options.finder);
+    if (key === 'flashKey') m.lever('flash', !m.options.flash);
+    if (key === 'play' && this.extras.hasPhoto) this.action('photo');
+    this.ui.say(keyLabels[key] + ' pressed');
   }
   private inspectionRoll(part: Part, homeRoll: number) {
     return this.ui.isSmall &&
@@ -192,13 +270,25 @@ export class Studio implements Controller {
     const look = { ...d.look };
     look.roll = this.inspectionRoll(p, m.home.roll);
     const zoom = (this.zoomGoal = 1);
-    m.orient(look, { zoom, detail: 1 });
+    const service = [
+      'base',
+      'battery',
+      'microphone',
+      'terminals',
+      'flash',
+      'power',
+      'release',
+      'electronics',
+      'controls',
+    ].includes(p);
+    m.orient(look, { zoom, detail: 1, service: +service, access: Number(p === 'electronics') });
     this.ui.open('part', p, keyboard);
     this.ui.say(names[p] + '. Magnified view available.');
     this.request();
   }
   lens(lens: Lens) {
     this.input();
+    if (this.desk.manual) this.desk.leave();
     if (!this.extras.active) {
       if (this.ui.panel === 'part' && this.ui.selection) {
         // Keep a close-up open through a swap when the same joint exists.
@@ -214,6 +304,11 @@ export class Studio implements Controller {
     this.request();
   }
   zoom(factor: number, x?: number, y?: number, animate = true) {
+    if (this.desk.manual) {
+      this.desk.zoom(factor, x, y);
+      this.request();
+      return;
+    }
     if (this.extras.active) {
       this.extras.magnify(factor);
       this.request();
@@ -247,6 +342,10 @@ export class Studio implements Controller {
     this.request();
   }
   pan(x: number, y: number) {
+    if (this.desk.manual) {
+      this.desk.pan(x, y);
+      return;
+    }
     const m = this.motion,
       p = m.p;
     m.stopView();
@@ -257,6 +356,10 @@ export class Studio implements Controller {
     p.panY = clamp(p.panY + y, -yMax, yMax);
   }
   orbit(x: number, y: number) {
+    if (this.desk.manual) {
+      this.desk.rotate(x, y);
+      return;
+    }
     const m = this.motion;
     m.stopView();
     m.p.yaw += x;
@@ -264,17 +367,58 @@ export class Studio implements Controller {
   }
   action(key: string, keyboard = false) {
     const { ui: u, motion: m, extras: e } = this;
+    if (key.startsWith('seq-')) {
+      this.desk.action(key.slice(4), keyboard);
+      this.request();
+      return;
+    }
+    if (this.desk.manual) {
+      const route: Record<string, string> = {
+        fit: 'fit',
+        plus: 'larger',
+        minus: 'smaller',
+        list: 'parts',
+        close: 'exit',
+      };
+      if (route[key]) {
+        this.desk.action(route[key], keyboard);
+        this.request();
+        return;
+      }
+      if (key !== 'full') this.desk.leave();
+    }
     const wasTour = m.touring,
       wasOrbit = m.orbit;
     this.input(!['markers', 'full', 'tools'].includes(key), !['dissolve', 'full'].includes(key));
+    if (key.startsWith('press-')) {
+      const k = key.slice(6) as Joint;
+      if (keypad(k)) this.push(k);
+      this.request();
+      return;
+    }
     switch (key) {
+      case 'bench':
+      case 'inspect-screw':
+      case 'circuit':
+        this.dismiss(false, false);
+        m.to({ gate: 0, split: 0, detail: 0, service: 0, access: 0 }, 0);
+        m.homeView(0);
+        this.zoomGoal = 1;
+        this.desk.open(
+          key !== 'bench',
+          key === 'inspect-screw' ? 'Base screw' : key === 'circuit' ? 'Logic board' : '',
+        );
+        u.say('Assembly table. Select any piece or search the component list.');
+        break;
+      case 'quick':
       case 'tour':
         if (wasTour) {
           u.say('Tour stopped');
           break;
         }
         this.dismiss(false, false);
-        m.beginTour();
+        this.shotTaken = false;
+        m.beginTour(key === 'tour');
         this.zoomGoal = 1;
         u.say('Tour started. Press Escape to stop.');
         break;
@@ -338,6 +482,7 @@ export class Studio implements Controller {
       case 'front':
       case 'side':
       case 'top':
+      case 'bottom':
       case 'rear':
         this.dismiss(false, false);
         m.orient(views[key]);
@@ -366,6 +511,15 @@ export class Studio implements Controller {
         break;
       case 'assemble':
         this.fit();
+        break;
+      case 'save':
+        e.save();
+        break;
+      case 'photo':
+        if (e.hasPhoto) {
+          this.dismiss(false, true);
+          e.open('photo', keyboard);
+        } else u.toast('No photo yet');
         break;
       case 'viewer':
       case 'compare':
@@ -405,20 +559,77 @@ export class Studio implements Controller {
       case 'turn-focus':
         m.focus(m.options.focus[m.requested] > 0.67 ? 0.22 : 0.82, 610);
         break;
-      case 'shutter':
+      case 'hatch':
+        m.hatch(!m.options.door);
+        break;
+      case 'cell':
+      case 'card':
+        m.eject(key, !m.options[key]);
+        break;
+      case 'audio':
+      case 'remote':
+      case 'power':
+      case 'lock':
+        m.lever(key, !m.options[key]);
+        break;
+      case 'af-switch':
+        m.lever('af', !m.options.af);
+        break;
+      case 'limit':
+        m.lever('limiter', !m.options.limiter);
+        break;
+      case 'pop':
+        this.push('flashKey');
+        break;
+      case 'unlock':
+        this.push('release');
+        break;
+      case 'shutter': {
         m.press();
         u.say('Shutter released');
-        if (m.reduced) u.toast('Shutter released');
+        const message = !m.options.power
+          ? 'Switch the camera on'
+          : m.p.door > 0.05 || m.options.door
+            ? 'Close the battery hatch'
+            : m.lens === 'kit' && m.options.lock
+              ? 'Extend the lens'
+              : '';
+        if (message) {
+          u.toast(message);
+          break;
+        }
+        if ((!m.mounted || (m.lens === 'macro' && m.options.ef)) && u.extra !== 'viewer') {
+          u.toast('Mount a lens to take a photo');
+          break;
+        }
+        e.photograph();
+        u.toast('Photo captured · Simulated');
+        if (u.extra === 'viewer') e.open('photo', keyboard);
         break;
+      }
     }
     this.request();
   }
   range(key: string, value: number) {
+    if (key === 'sequence') {
+      this.desk.seek(value);
+      this.request();
+      return;
+    }
     this.input();
     const m = this.motion;
+    if (key === 'interlock') {
+      if (value >= 94) m.hatch(true);
+      else if (value <= 8) m.hatch(false);
+      else if (!m.options.door) m.to({ latch: value / 100 }, 0);
+    }
     if (key === 'separate') m.to({ split: value / 100 }, 0);
+    if (key === 'dioptre') m.to({ dioptre: clamp(value, -44, 44) }, 0);
     if (key === 'tilt') m.tilt(value, 0);
-    if (key === 'focal') m.focal(value);
+    if (key === 'focal') {
+      if (m.options.lock) m.lever('lock', false);
+      m.focal(value);
+    }
     if (key === 'focus' || key === 'view-focus') m.focus(value / 100);
     if (key === 'aperture') this.extras.aperture(value);
     this.request();

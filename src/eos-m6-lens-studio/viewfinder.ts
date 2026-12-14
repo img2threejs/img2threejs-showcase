@@ -102,6 +102,34 @@ function flower(c: Ctx, x: number, y: number, r: number, s: number) {
   c.restore();
 }
 
+// Some WebKit builds expose CSS filters for the live view but have no
+// CanvasRenderingContext2D.filter. Prefilter each transparent depth plane
+// at successively smaller resolutions, then reconstruct it with bilinear
+// interpolation. The sharp plane is copied at full resolution.
+function defocus(source: HTMLCanvasElement, radius: number) {
+  if (radius < 0.75) return source;
+  let image = source;
+  const scale = Math.min(1, 1 / (radius * 1.5));
+  for (let level = 0.5; level >= scale / 2; level *= 0.5) {
+    const next = document.createElement('canvas');
+    next.width = Math.round(source.width * Math.max(scale, level));
+    next.height = Math.round(source.height * Math.max(scale, level));
+    next.getContext('2d')!.drawImage(image, 0, 0, next.width, next.height);
+    image = next;
+    if (level <= scale) break;
+  }
+  // Interleave half-pixel samples when reconstructing very soft areas.
+  // This avoids visible square texels on the out-of-focus highlights.
+  while (image.width < Math.min(512, source.width)) {
+    const next = document.createElement('canvas');
+    next.width = image.width * 2;
+    next.height = image.height * 2;
+    next.getContext('2d')!.drawImage(image, 0, 0, next.width, next.height);
+    image = next;
+  }
+  return image;
+}
+
 export class Viewfinder {
   private layers: HTMLCanvasElement[] = [];
   private depths = [1, 0.88, 0.71, 0.38, 0.04];
@@ -154,6 +182,50 @@ export class Viewfinder {
       root.appendChild(canvas);
     }
   }
+  /** Freeze the five depth planes at the shutter settings. Inspection zoom
+   * is not part of the saved frame. No device camera or network access. */
+  expose(lens: Lens, focal: number, focus: number, aperture: number, ev: number) {
+    const { mm, wide } = atFocal(lens, focal);
+    const crop = Math.max(1.04, 0.9 + 0.59 * Math.pow(mm / 180, 0.8));
+    const shot = document.createElement('canvas');
+    const w = (shot.width = 1440),
+      h = (shot.height = 960);
+    const ctx = shot.getContext('2d')!;
+    ctx.fillStyle = '#143332';
+    ctx.fillRect(0, 0, w, h);
+    const gain = Math.pow(2, clamp(ev, -3, 3) * 0.57);
+    const native = typeof ctx.filter === 'string';
+    for (let i = 0; i < this.layers.length; i++) {
+      const amount = (this.blur(i, focus, wide / Math.max(wide, aperture), mm) * w) / 935;
+      const plane = this.layers[i];
+      if (native) ctx.filter = 'blur(' + amount.toFixed(2) + 'px) brightness(' + gain.toFixed(3) + ')';
+      ctx.drawImage(
+        native ? plane : defocus(plane, (amount * plane.width) / (w * crop)),
+        ((1 - crop) * w) / 2,
+        ((1 - crop) * h) / 2,
+        w * crop,
+        h * crop,
+      );
+    }
+    if (native) ctx.filter = 'none';
+    else if (gain !== 1) {
+      const frame = ctx.getImageData(0, 0, w, h);
+      for (let n = 0; n < frame.data.length; n += 4) {
+        frame.data[n] *= gain;
+        frame.data[n + 1] *= gain;
+        frame.data[n + 2] *= gain;
+      }
+      ctx.putImageData(frame, 0, 0);
+    }
+    return shot;
+  }
+  private blur(i: number, focus: number, opening: number, mm: number) {
+    return (
+      (i === 0 ? 6 : 0) +
+      (i === 4 ? 4 : 0) +
+      Math.abs(focus - this.depths[i]) * opening ** 0.78 * (24 + Math.sqrt(mm) * 2.38)
+    );
+  }
   update(lens: Lens, focal: number, focus: number, aperture: number, magnify: number) {
     const { mm, wide } = atFocal(lens, focal);
     const crop = (0.9 + 0.59 * Math.pow(mm / 180, 0.8)) * magnify;
@@ -161,9 +233,7 @@ export class Viewfinder {
     this.root.style.transform = 'scale(' + crop + ')';
     const flex = clamp(this.root.clientWidth / 935, 0.32, 1.52);
     for (let i = 0; i < this.layers.length; i++) {
-      const diff = Math.abs(focus - this.depths[i]);
-      const blur =
-        (i === 0 ? 6 : 0) + (i === 4 ? 4 : 0) + diff * opening ** 0.78 * (24 + Math.sqrt(mm) * 2.38);
+      const blur = this.blur(i, focus, opening, mm);
       this.layers[i].style.filter = 'blur(' + Math.min(36, flex * blur).toFixed(2) + 'px)';
     }
   }

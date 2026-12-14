@@ -1,9 +1,11 @@
 import * as T from 'three';
+import { serviceOpenings, bore } from './cutouts';
+import { measuredItem, replaced } from './inventory';
 import { acceleratedRaycast, computeBoundsTree, CENTER } from 'three-mesh-bvh';
-import { type Joint, type Assembly, type Part, editorial, groups } from './parts';
+import { type Point, type Joint, type Assembly, type Part, editorial, groups } from './parts';
 
 export type Finish = [number, number, number, number, number];
-interface Primitive {
+export interface Primitive {
   p: ArrayLike<number>;
   n: ArrayLike<number>;
   uv?: ArrayLike<number>;
@@ -12,7 +14,14 @@ interface Primitive {
   light?: Uint8Array;
   atlas?: boolean;
 }
+export interface Article {
+  name: string;
+  start: number;
+  count: number;
+  bounds: T.Box3;
+}
 export interface Component {
+  articles: Article[];
   assembly: Assembly;
   joint: Joint;
   part: Part;
@@ -26,14 +35,31 @@ type Header = { list: number[][]; palette: Finish[]; total: number };
  * mesh. Picking and mechanical motion use the same mesh. */
 export class Workshop {
   readonly palette: Finish[];
-  private bins = new Map<string, { assembly: Assembly; joint: Joint; batch: Primitive[] }>();
+  private bins = new Map<string, { assembly: Assembly; joint: Joint; items: Map<string, Primitive[]> }>();
+  private current?: string;
+  item(label: string, build: () => void) {
+    const prior = this.current;
+    this.current = label;
+    try {
+      build();
+    } finally {
+      this.current = prior;
+    }
+  }
   constructor(palette: Finish[]) {
     this.palette = palette;
   }
-  insert(assembly: Assembly, joint: Joint, piece: Primitive) {
+  insert(
+    assembly: Assembly,
+    joint: Joint,
+    piece: Primitive,
+    label = this.current ?? measuredItem(-1, joint),
+  ) {
     const key = assembly + '.' + joint;
-    if (!this.bins.has(key)) this.bins.set(key, { assembly, joint, batch: [] });
-    this.bins.get(key)!.batch.push(piece);
+    if (!this.bins.has(key)) this.bins.set(key, { assembly, joint, items: new Map() });
+    const { items } = this.bins.get(key)!;
+    if (!items.has(label)) items.set(label, []);
+    items.get(label)!.push(piece);
   }
   detail(assembly: Assembly, joint: Joint, g: T.BufferGeometry, finish: number, atlas = false) {
     if (!g.attributes.normal) g.computeVertexNormals();
@@ -46,9 +72,19 @@ export class Workshop {
       atlas,
     });
   }
+  drill(assembly: Assembly, joint: Joint, carrier: string, seat: Point, normal: Point, radius: number) {
+    const surfaces = this.bins.get(assembly + '.' + joint)?.items.get(carrier);
+    if (!surfaces) throw Error('Missing fixing surface for ' + carrier);
+    for (let i = 0; i < surfaces.length; i++) {
+      const part = surfaces[i];
+      if (!part.atlas) surfaces[i] = bore(part, seat, normal, radius);
+    }
+  }
   finish(material: (assembly: Assembly, joint: Joint) => T.ShaderMaterial): Component[] {
     const result: Component[] = [];
-    for (const [key, { assembly, joint, batch }] of this.bins) {
+    for (const [key, { assembly, joint, items }] of this.bins) {
+      const batch = Array.from(items.values()).flat();
+      const articles: Article[] = [];
       const count = batch.reduce((n, s) => n + s.p.length / 3, 0);
       const indexCount = batch.reduce((n, s) => n + s.indices.length, 0);
       const geo = new T.BufferGeometry();
@@ -59,19 +95,27 @@ export class Workshop {
       const index = count > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
       let a = 0,
         b = 0;
-      for (const s of batch) {
-        const v = s.p.length / 3;
-        xyz.set(s.p, 3 * a);
-        for (let i = 0; i < s.n.length; i++) dirs[a * 3 + i] = Math.round(s.n[i] * 32767);
-        if (s.uv) uv.set(s.uv, a * 2);
-        for (let i = 0; i < v; i++) {
-          const ptr = (i + a) * 3;
-          tag[ptr] = s.finish;
-          tag[ptr + 1] = s.light?.[i] ?? 255;
-          tag[ptr + 2] = s.atlas ? 2 : s.uv ? 1 : 0;
+      for (const [name, surfaces] of items) {
+        const first = a,
+          start = b;
+        for (const s of surfaces) {
+          const v = s.p.length / 3;
+          xyz.set(s.p, 3 * a);
+          for (let i = 0; i < s.n.length; i++) dirs[a * 3 + i] = Math.round(s.n[i] * 32767);
+          if (s.uv) uv.set(s.uv, a * 2);
+          for (let i = 0; i < v; i++) {
+            const ptr = (i + a) * 3;
+            tag[ptr] = s.finish;
+            tag[ptr + 1] = s.light?.[i] ?? 255;
+            tag[ptr + 2] = s.atlas ? 2 : s.uv ? 1 : 0;
+          }
+          for (let i = 0; i < s.indices.length; i++) index[b++] = s.indices[i] + a;
+          a += v;
         }
-        for (let i = 0; i < s.indices.length; i++) index[b++] = s.indices[i] + a;
-        a += v;
+        const bounds = new T.Box3();
+        const pt = new T.Vector3();
+        for (let i = first; i < a; i++) bounds.expandByPoint(pt.fromArray(xyz, i * 3));
+        articles.push({ name, start, count: b - start, bounds });
       }
       geo.setAttribute('position', new T.BufferAttribute(xyz, 3));
       geo.setAttribute('normal', new T.BufferAttribute(dirs, 3, true));
@@ -86,6 +130,7 @@ export class Workshop {
       mesh.raycast = acceleratedRaycast;
       mesh.userData = { assembly, joint, part: groups[joint] };
       result.push({
+        articles,
         assembly,
         joint,
         part: groups[joint],
@@ -103,7 +148,7 @@ export function preparePicking(components: Component[]) {
   for (const { mesh } of components) {
     const g = mesh.geometry;
     if (g.attributes.position.count > 3600 && !g.boundsTree)
-      computeBoundsTree.call(g, { strategy: CENTER, targetLeafSize: 22 });
+      computeBoundsTree.call(g, { strategy: CENTER, targetLeafSize: 22, indirect: true });
   }
 }
 // Include actual extreme vertices in 26 different directions, not the corners
@@ -200,8 +245,10 @@ export function recover(buffer: ArrayBuffer) {
   const { palette, pieces } = readPieces(buffer);
   const bench = new Workshop(palette);
   for (const piece of pieces) {
+    if (replaced(piece.key)) continue;
     const [assembly, joint] = editorial(piece.key, piece.finish);
-    bench.insert(assembly, joint, piece);
+    const surface = serviceOpenings(piece.key, piece);
+    if (surface.indices.length) bench.insert(assembly, joint, surface, measuredItem(piece.key, joint));
   }
   return bench;
 }

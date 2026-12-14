@@ -76,6 +76,9 @@ export const markup = `<main id="room" aria-label="EOS M6 lens studio">
           </button>
         </div>
       </footer>
+      <div hidden id="sequence" role="group" aria-label="Assembly playback"></div>
+      <div hidden id="table-commands" role="group" aria-label="Assembly table"></div>
+      <aside hidden id="component" aria-labelledby="component-title"></aside>
       <button id="fit" hidden>Fit view</button>
       <aside id="panel" hidden></aside>
       <section id="extra" class="presentation" hidden aria-labelledby="extra-title"></section>

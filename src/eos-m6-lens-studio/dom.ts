@@ -1,3 +1,4 @@
+import controls from './assembly.css?inline';
 import styles from './studio.css?inline';
 import wordmark from './assets/wordmark.path?raw';
 import { markup } from './markup';
@@ -12,7 +13,7 @@ export class StudioDom {
     this.host.id = lensStudio.id;
     this.host.setAttribute('aria-busy', 'true');
     const sheet = document.createElement('style');
-    sheet.textContent = styles;
+    sheet.textContent = styles + '\n' + controls;
     const template = document.createElement('template');
     template.innerHTML = markup;
     this.root.append(sheet, template.content);

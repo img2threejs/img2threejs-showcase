@@ -14,6 +14,12 @@ The silver body, finder, kit zoom and adapter start with our earlier procedural 
 - [Mount Adapter EF–EOS M](https://asia.canon/en/business/mount-adapter-ef-eos-m/main/product) · 26 mm of extension. The detachable tripod foot is omitted.
 - [EVF-DC2 reference](https://www.cliftoncameras.co.uk/canon-evf-dc2) · detachable cylindrical finder
 
+## Assembly and mechanical references
+
+The Canon Store photos of the [silver underside](https://i1.adis.ws/i/canon/1725C041_EOS-M6_5?fmt=webp&qlt=95&w=940), [microphone side](https://i1.adis.ws/i/canon/1725C041_EOS-M6_3?fmt=webp&qlt=95&w=940) and [grip side](https://i1.adis.ws/i/canon/1725C041_EOS-M6_2?fmt=webp&qlt=95&w=940) informed the visible screw pattern, feet, stepped lid, latch, terminal positions and release controls. See the [EOS M6 Camera User Guide](https://gdlp01.c-wss.com/gds/0/0300026140/01/eosm6-cu-en.pdf), especially pages 4 and 19, for labelled parts and battery/card access.
+
+The three Canon lens references above and the [180mm specifications](https://www.usa.canon.com/support/p/ef-180mm-f-3-5l-macro-usm) informed the element and diaphragm counts. The 22mm, 15–45mm and 180mm models have 7, 10 and 14 individual glass elements respectively. Element profiles, coatings, clearances, internal screw placements, circuit layouts, button travel and the exploded sequence are our own interpretations. This is an interactive exhibition model. It does not establish an optical prescription, a factory bill of materials or a repair procedure. The simulated flower scene is drawn in code.
+
 ## Attribution for the macro artwork
 
 Our 180 mm asset was reconstructed from Lucasbosch's [Canon EF 180mm f3.5L Macro USM front angled](https://commons.wikimedia.org/wiki/File:Canon_EF_180mm_f3.5L_Macro_USM_front_angled.jpg) photograph on Wikimedia Commons. Its proportions were checked against the same photographer's [front side](https://commons.wikimedia.org/wiki/File:Canon_EF_180mm_f3.5L_Macro_USM_front_horizontal.jpg), [back side](https://commons.wikimedia.org/wiki/File:Canon_EF_180mm_f3.5L_Macro_USM_back_horizontal.jpg), [front element](https://commons.wikimedia.org/wiki/File:Canon_EF_180mm_f3.5L_Macro_USM_front_element.jpg) and [rear element](https://commons.wikimedia.org/wiki/File:Canon_EF_180mm_f3.5L_Macro_USM_rear_element.jpg). The photographs are licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

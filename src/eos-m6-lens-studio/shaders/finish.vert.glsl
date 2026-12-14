@@ -7,11 +7,24 @@ varying vec2 coord;
 varying float ambient;
 flat varying vec4 base;
 flat varying vec3 flags;
+#ifdef ASSEMBLY
+attribute float articleIndex;
+uniform highp sampler2D uMoves;
+flat varying vec4 articleState;
+#endif
 void main(){
+#ifdef ASSEMBLY
+  int i=int(articleIndex);
+  mat4 pose=mat4(texelFetch(uMoves,ivec2(0,i),0),texelFetch(uMoves,ivec2(1,i),0),texelFetch(uMoves,ivec2(2,i),0),texelFetch(uMoves,ivec2(3,i),0));
+  articleState=texelFetch(uMoves,ivec2(4,i),0);
+  if(articleState.x>=.999){gl_Position=vec4(2.,2.,2.,1.);return;}
+#else
+  mat4 pose=modelMatrix;
+#endif
   loc=position;
-  world=(modelMatrix*vec4(position,1.)).xyz;
-  nOut=mat3(modelMatrix)*normal;
-  localEye=(cameraPosition-world)*mat3(modelMatrix);
+  world=(pose*vec4(position,1.)).xyz;
+  nOut=mat3(pose)*normal;
+  localEye=(cameraPosition-world)*mat3(pose);
   coord=uv;
   ambient=treatment.y/255.;
   base=texture2D(swatches,vec2((treatment.x+.5)/256.,.25));
