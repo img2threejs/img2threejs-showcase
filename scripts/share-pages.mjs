@@ -80,9 +80,9 @@ export function catalogDiagnostics(catalog, homeDescription) {
     if (typeof id !== 'string' || !idPattern.test(id)) diagnostics.push(`C1 ${id}: unsafe id`);
     if (seen.has(id)) diagnostics.push(`C1 ${id}: duplicate id`);
     seen.add(id);
-    if (typeof title !== 'string' || !title.trim() || title.length > 70 || /TODO/i.test(title)) diagnostics.push(`C2 ${id}: title`);
+    if (typeof title !== 'string' || !title.trim() || title.length > 70 || /\bTODO\b/i.test(title)) diagnostics.push(`C2 ${id}: title`);
     const description = effectiveDescription(entry, homeDescription);
-    if (typeof description !== 'string' || description.trim().length < 50 || description.length > 200 || /TODO/i.test(description)) {
+    if (typeof description !== 'string' || description.trim().length < 50 || description.length > 200 || /\bTODO\b/i.test(description)) {
       diagnostics.push(`C3 ${id}: ${entry.shareDescription === undefined ? 'description' : 'shareDescription'}`);
     }
     const date = new Date(`${updatedAt}T00:00:00Z`);

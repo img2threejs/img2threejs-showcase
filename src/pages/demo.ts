@@ -92,7 +92,7 @@ export async function renderDemo(
     // for the exporters/GLTFLoader/source-download chunks pulled in by the export panel.
     const { renderRobotStudio } = await import('./robotStudio');
     const { mountRobotStudioExports } = await import('./robotStudioExports');
-    return renderRobotStudio(mount, demo, { mountExports: mountRobotStudioExports });
+    return renderRobotStudio(mount, demo, { galleryHref: BASE, mountExports: mountRobotStudioExports });
   }
   // Read structurally, like `toneMapping`, so this file stays independent of the fields being declared
   // on DemoEntry. `image` is the default because every demo predating the field was built from

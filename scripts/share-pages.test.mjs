@@ -133,6 +133,7 @@ test('invalid catalog never writes output; scaffold gets the site description', 
     [{ ...a, id: '../unsafe' }, /C1 \.\.\/unsafe: unsafe id/], [a, /C1 a: duplicate id/],
     [{ ...b, title: '   ' }, /C2 b: title/], [{ ...b, title: 'TODO replace title' }, /C2 b: title/],
     [{ ...b, shareDescription: 'short' }, /C3 b: shareDescription/],
+    [{ ...b, shareDescription: 'TODO: Write a description with enough space for a crawler to report it.' }, /C3 b: shareDescription/],
     [{ ...b, updatedAt: '2026-02-30' }, /C4 b: updatedAt/],
   ]) {
     await assert.rejects(writeSharePages(f.dir, { ...f.options, catalog: [a, entry] }), rule);
@@ -143,6 +144,38 @@ test('invalid catalog never writes output; scaffold gets the site description', 
   const head = parseHead(await readFile(f.page('b'), 'utf8'));
   assert.equal(head.entries.get('og:description')[0].value, baseline.meta.description);
   assert.deepEqual((await checkSharePages(f.dir, input)).issues, []);
+});
+
+test('a word containing TODO still produces its own title and description', async (t) => {
+  const mastodon = { ...a, title: 'Woolly Mastodon', blurb: 'Woolly Mastodon is a prehistoric showcase with articulated tusks, ears, and coat.' };
+  const f = await fixture(t, { catalog: [mastodon, b] });
+  await f.generate();
+  const { entries } = parseHead(await readFile(f.page('a'), 'utf8'));
+  assert.equal(entries.get('og:title')[0].value, mastodon.title);
+  assert.equal(entries.get('og:description')[0].value, mastodon.blurb);
+  assert.deepEqual((await f.check()).issues, []);
+});
+
+test('a partial review directory shows draft bytes without granting the old card approval', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'share-card-review-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const draft = `bmx-endurance.${cards.fallback.sha256.slice(0, 10)}.jpg`;
+  const approved = cards.cards.warhauler.file;
+  const wrongBytes = cards.cards['crown-chest'].file;
+  await Promise.all([
+    writeFile(path.join(dir, cards.fallback.file), goodJpeg),
+    writeFile(path.join(dir, draft), goodJpeg),
+    writeFile(path.join(dir, approved), await readFile(path.join(root, 'public/og', approved))),
+    writeFile(path.join(dir, wrongBytes), goodJpeg),
+  ]);
+  execFileSync(process.execPath, ['--import', 'tsx', 'scripts/make-og-demo.mjs', '--sheet', '--review-dir', dir], { cwd: root });
+  const sheet = await readFile(path.join(dir, 'og-sheet.html'), 'utf8');
+  assert.ok(sheet.includes(`src="${draft}"`));
+  assert.ok(!sheet.includes(cards.cards['bmx-endurance'].file));
+  assert.match(sheet, /bmx-endurance · Approval pending/);
+  assert.match(sheet, /warhauler · Recorded bytes/);
+  assert.match(sheet, /crown-chest · Approval pending/);
+  assert.match(sheet, /\(starship-super-heavy\) — no candidate in this review directory/);
 });
 
 test('structure probe rejects JPEG/PNG header-only, spoofed bytes, wrong size, 120001 bytes and wrong digest', () => {

@@ -218,20 +218,30 @@ async function writeSheet(catalog, record, directory) {
   await mkdir(folder, { recursive: true });
   const fallback = path.join(directory ?? path.join(root, 'public'), record.fallback.file);
   const renderRoot = directory ?? path.join(root, 'public/og');
-  const renders = await readdir(renderRoot).catch(missing) ?? [];
+  const drafts = directory ? (await readdir(directory)).sort() : [];
   const figures = [];
-  async function figure(title, file, note) {
+  async function figure(title, file, card, prefix = '') {
     const bytes = await readFile(file);
+    const digest = sha256(bytes);
+    const approved = card.approved && card.file === path.basename(file) && card.sha256 === digest;
     const src = escapeHtml(path.relative(folder, file));
+    const note = prefix + (approved ? 'Recorded bytes' : 'Approval pending');
     return `<figure><img width="1200" height="630" src="${src}" alt=""><figcaption>${escapeHtml(title)}
-      <br>${escapeHtml(note)} · ${bytes.length} bytes<br><code>${sha256(bytes)}</code></figcaption></figure>`;
+      <br>${escapeHtml(note)} · ${bytes.length} bytes<br><code>${digest}</code></figcaption></figure>`;
   }
-  figures.push(await figure('Shared fallback card', fallback, record.fallback.approved ? 'Recorded bytes' : 'Approval pending'));
+  figures.push(await figure('Shared fallback card', fallback, record.fallback));
   for (const { id, title } of catalog) {
     const card = Object.hasOwn(record.cards, id) ? record.cards[id] : undefined;
-    const candidate = card?.file ?? (directory && card ? renders.find((name) => name.slice(0, -15) === id && /\.[a-f0-9]{10}\.jpg$/.test(name)) : undefined);
-    if (candidate) figures.push(await figure(title, path.join(renderRoot, candidate), `${id} · ${card.approved ? 'Recorded bytes' : 'Approval pending'}`));
-    else figures.push(`<p><strong>${escapeHtml(title)}</strong> (${id}) — fallback card: ${escapeHtml(record.fallbackCard[id] ?? (card ? 'render approval pending' : 'not recorded'))}</p>`);
+    const candidates = directory
+      ? (card ? drafts.filter((name) => name.slice(0, -15) === id && /\.[a-f0-9]{10}\.jpg$/.test(name)) : [])
+      : (card?.file ? [card.file] : []);
+    if (candidates.length) {
+      for (const candidate of candidates) figures.push(await figure(title, path.join(renderRoot, candidate), card, `${id} · `));
+      continue;
+    }
+    const note = directory && card ? 'no candidate in this review directory'
+      : `fallback card: ${record.fallbackCard[id] ?? (card ? 'render approval pending' : 'not recorded')}`;
+    figures.push(`<p><strong>${escapeHtml(title)}</strong> (${id}) — ${escapeHtml(note)}</p>`);
   }
   const output = path.join(folder, 'og-sheet.html');
   await writeFile(output, `<!doctype html><html lang="en"><meta charset="utf-8"><title>Demo share cards</title>

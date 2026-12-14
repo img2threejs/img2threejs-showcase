@@ -51,7 +51,7 @@
 }
 .robot-back:hover { color: var(--robot-accent); }
 .robot-back > span:first-child { font-size: 18px; line-height: 1; }
-.robot-wordmark { display: flex; align-items: center; gap: 10px; color: #91a09c; font-size: 9px; font-weight: 700; letter-spacing: 0.17em; }
+.robot-wordmark { grid-column: 2; display: flex; align-items: center; gap: 10px; color: #91a09c; font-size: 9px; font-weight: 700; letter-spacing: 0.17em; }
 .robot-wordmark i { margin: 0 3px; color: #4a5854; font-style: normal; }
 .robot-mark {
   display: grid;
@@ -64,7 +64,7 @@
   font-size: 9px;
   letter-spacing: 0.02em;
 }
-.robot-header-state { display: flex; justify-self: end; align-items: center; gap: 8px; color: var(--robot-muted); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+.robot-header-state { grid-column: -2; display: flex; justify-self: end; align-items: center; gap: 8px; color: var(--robot-muted); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
 .robot-state-dot,
 .robot-source-dot { display: block; width: 7px; height: 7px; border-radius: 50%; background: #d39a61; box-shadow: 0 0 10px rgba(211, 154, 97, 0.45); }
 .robot-header-state[data-state="ready"] .robot-state-dot { background: var(--robot-accent); box-shadow: 0 0 12px rgba(117, 232, 200, 0.55); }

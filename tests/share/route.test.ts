@@ -124,14 +124,15 @@ test('a pathname selects its viewer even when there is no hash', () => {
   }
 });
 
-test('analytics preserves legacy path keys; a restore omits its referrer and advances the chain', async () => {
+test('analytics preserves legacy paths, referrers, and persisted consent on restore', async () => {
   const globals = globalThis as unknown as Record<string, unknown>;
   const server = await createServer({ root, configFile: false, logLevel: 'silent', server: { middlewareMode: true, hmr: false } });
   const events: unknown[][] = [];
+  let preference: string | null = null;
   try {
     const { initAnalytics, trackPageView, reportableLocation } = await server.ssrLoadModule('/src/analytics.ts');
     const location = new URL(`${site}/`);
-    globals.window = { location, gtag: (...args: unknown[]) => events.push(args), localStorage: { getItem: () => null } };
+    globals.window = { location, gtag: (...args: unknown[]) => events.push(args), localStorage: { getItem: () => preference } };
     globals.navigator = { webdriver: false };
     globals.document = { referrer: 'https://example.test/', querySelector: () => ({}) };
     initAnalytics();
@@ -147,6 +148,14 @@ test('analytics preserves legacy path keys; a restore omits its referrer and adv
       [`${site}/faq`, `${site}/demo/bmx-endurance`],
     ]);
     assert.equal(Object.hasOwn(views[1], 'page_referrer'), false);
+    preference = '1';
+    trackPageView('Disabled restore', `${site}/demo/bmx-endurance`, { restored: true });
+    trackPageView('Disabled navigation', `${site}/faq`);
+    preference = null;
+    trackPageView('Enabled restore', `${site}/demo/bmx-endurance`, { restored: true });
+    const laterViews = events.filter(([kind, name]) => kind === 'event' && name === 'page_view').slice(3)
+      .map(([, , payload]) => payload as Record<string, string>);
+    assert.deepEqual(laterViews.map(({ page_title, page_referrer }) => [page_title, page_referrer]), [['Enabled restore', undefined]]);
     for (const path of ['/demo/bmx-endurance/', '/demo/bmx-endurance/index.html', '/#/demo/bmx-endurance']) {
       location.href = `${site}${path}`;
       location.search = '?quality=low';

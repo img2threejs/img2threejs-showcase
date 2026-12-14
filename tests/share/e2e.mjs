@@ -372,6 +372,20 @@ async function views(browser, origin, bfcache) {
       return expectView(page, events, 6, origin + '/faq', origin + '/');
     });
   });
+  if (bfcache) await view('consent-on-restore', async (page, { events }) => {
+    await open(page, origin, demo(A));
+    await expectView(page, events, 1, location);
+    const mark = await marker(page);
+    await page.waitForLoadState('networkidle', { timeout: TIMEOUT });
+    await open(page, origin, '/?analytics=off'); await workbench(page);
+    await page.goBack({ waitUntil: 'commit' }); await lastPageshow(page, true, mark);
+    assert.equal(await page.evaluate(() => window.dataLayer.filter((entry) => entry[1] === 'page_view').length), 1);
+    await open(page, origin, '/?analytics=on'); await workbench(page);
+    assert.equal((await countEvents(page, events, 'page_view', 2)).payload.page_location, origin + '/?analytics=on');
+    await page.waitForLoadState('networkidle', { timeout: TIMEOUT });
+    await page.goBack({ waitUntil: 'commit' }); await lastPageshow(page, true, mark);
+    return expectView(page, events, 3, location);
+  });
   await view('reload', async (page, { events }) => {
     await open(page, origin, demo(A)); await expectView(page, events, 1, location);
     for (const i of [2, 3]) {
