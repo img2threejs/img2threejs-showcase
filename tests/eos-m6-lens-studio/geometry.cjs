@@ -159,6 +159,105 @@ async function run() {
       assert.ok(rows[key].iou >= view.previousIoU, 'The fit regressed on ' + key);
     }
 
+    // A silhouette cannot detect a crushed letter or the old shadow
+    // baked into the metal behind it. Sample the actual rendered ink in
+    // its local print plane. Use known physical widths, no automatic fit.
+    const results = await studio.evaluate(async (a) => {
+      const { neutralPose } = await import('/src/eos-m6-lens-studio/rig.ts');
+      const s = a.stage,
+        rig = s.rig,
+        cam = s.camera.clone();
+      rig.arrange('macro', { ...neutralPose(), finder: 1 });
+      for (const c of rig.components) if (c.assembly !== 'camera') c.mesh.visible = false;
+      s.ring.visible = false;
+      cam.clearViewOffset();
+      const buffer = document.createElement('canvas'),
+        W = (buffer.width = 1440),
+        H = (buffer.height = 960);
+      const ctx = buffer.getContext('2d', { willReadFrequently: true });
+      const w = 900,
+        h = 208;
+      ctx.save();
+      ctx.scale(4, 4);
+      ctx.fill(new Path2D(s.dom.get('wordmark').getAttribute('d')), 'evenodd');
+      ctx.restore();
+      const source = ctx.getImageData(0, 0, w, h).data;
+      s.renderer.setSize(W, H, false);
+      s.renderer.setClearColor(0x999999, 1);
+      cam.aspect = W / H;
+      cam.near = 100;
+      cam.far = 1300;
+      cam.zoom = 1;
+      const report = [];
+      for (const [joint, x, y, z, width, incline] of [
+        ['deck', 27.88, 30.9, -3.73, 21.1, -0.166],
+        ['finder', -0.205, 54.059, -4.49, 13.05, 0],
+      ]) {
+        const centre = rig.point(joint, [x, y, z]);
+        const p = centre.clone();
+        cam.fov = (2 * Math.atan((width * 0.801) / 1600) * 180) / Math.PI;
+        cam.updateProjectionMatrix();
+        for (const [yaw, pitch] of [
+          [0, 0],
+          [39, 32],
+          [-35, 8],
+        ]) {
+          const u = (yaw * Math.PI) / 180,
+            v = (pitch * Math.PI) / 180;
+          cam.position
+            .set(Math.sin(u) * Math.cos(v), Math.sin(v), Math.cos(u) * Math.cos(v))
+            .multiplyScalar(800)
+            .add(centre);
+          cam.lookAt(centre);
+          cam.updateMatrixWorld(true);
+          s.renderer.render(rig.scene, cam);
+          ctx.drawImage(s.canvas, 0, 0);
+          const frame = ctx.getImageData(0, 0, W, H).data;
+          let intersection = 0,
+            union = 0,
+            dark = 0,
+            samples = 0;
+          for (let j = 0; j < h; j++) {
+            const silver = [];
+            const dy = ((h / 2 - j - 0.5) * width) / w;
+            for (let i = 0; i < w; i++) {
+              p.set(((i + 0.5 - w / 2) * width) / w, dy, incline * dy)
+                .add(centre)
+                .project(cam);
+              const col = Math.floor(((1 + p.x) * W) / 2),
+                row = Math.floor(((1 - p.y) * H) / 2);
+              const g = frame[(row * W + col) * 4 + 1];
+              const ink = joint === 'deck' ? g < 65 : g > 150;
+              const ref = source[(j * w + i) * 4 + 3] >= 128;
+              if (ink || ref) union++;
+              if (ink && ref) intersection++;
+              if (joint === 'deck' && !ref && !ink) silver.push(g);
+            }
+            // Compare nearby metal in the same scan line. The studio
+            // reflection sweeps across the shoulder as the camera turns.
+            if (silver.length) {
+              silver.sort((a, b) => a - b);
+              const median = silver[Math.floor(silver.length / 2)];
+              for (const g of silver) if (g < 0.73 * median) dark++;
+              samples += silver.length;
+            }
+          }
+          report.push({
+            joint,
+            yaw,
+            iou: +(intersection / union).toFixed(4),
+            shadow: +(dark / Math.max(1, samples)).toFixed(5),
+          });
+        }
+      }
+      return report;
+    });
+    console.log('Printed marks', results);
+    for (const row of results) {
+      assert.ok(row.iou > 0.93, 'Logo detached or distorted ' + JSON.stringify(row));
+      assert.ok(row.shadow < 0.01, 'Dent visible under logo ' + JSON.stringify(row));
+    }
+
     await studio.evaluate((a) => a.dispose());
     await studio.dispose();
     assert.deepEqual(errors, []);

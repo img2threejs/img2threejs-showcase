@@ -4,6 +4,8 @@ import type { Ink } from './ink';
 import type { Point, Joint } from './parts';
 import { Station, panel, rounded, shell, hole, stock, blank } from './fabrication';
 import { rim } from './turning';
+import { popUpFlash } from './popup';
+import { deckMarks } from './deck';
 
 export const micHinge: Point = [48.29, -0.46, -22.74],
   hdmiHinge: Point = [-62.47, 7.93, -21.93];
@@ -162,83 +164,9 @@ function port(shop: Workshop, ink: Ink, mic: boolean) {
   }
 }
 
-export const flashPivot: Point = [26.45, 27.79, -22.23],
-  legLength = 11.65;
-function flash(shop: Workshop, ink: Ink) {
-  const station = (joint: Joint) => new Station(shop, ink, 'camera', joint);
-  const bed = station('flashBase'),
-    light = station('flashHead'),
-    leg = station('flashLeg'),
-    arm = station('flashArm');
-  const frame = 'Flash well',
-    head = 'Flash housing';
-  const x = 26.45,
-    z = -16.38;
-  bed.box(frame, 11, x, 26.92, z, 26.08, 0.86, 15.53);
-  for (const side of [-1, 1]) {
-    bed.box(frame, 1, x + side * 12.84, 30.98, z, 0.4, 8.4, 15.65);
-    bed.box(frame, 1, x, 30.98, z + 7.68 * side, 25.65, 8.4, 0.4);
-    const xx = x + side * 10.64;
-    const lever = 'Flash link ' + (side < 0 ? 'L' : 'R');
-    leg.box(lever, 11, xx, flashPivot[1], flashPivot[2] + legLength / 2, 1.47, 1.31, legLength, 0.34);
-    arm.box(
-      'Flash yoke',
-      11,
-      xx - side * 1.42,
-      flashPivot[1] + 0.4,
-      flashPivot[2] + legLength / 2,
-      1.33,
-      1.4,
-      legLength,
-      0.39,
-    );
-    arm.add(
-      'Flash yoke',
-      15,
-      rim(0, 0.659, -1.1, 1.1, 0.063, 26)
-        .rotateY(quarter)
-        .translate(xx - side * 1.42, flashPivot[1] + 0.4, flashPivot[2]),
-    );
-    for (const [j, d] of [0, legLength].entries()) {
-      leg.add(
-        lever,
-        7,
-        rim(0.46, 1.18, -0.86, 0.86, 0.13, 32)
-          .rotateY(quarter)
-          .translate(xx, flashPivot[1], flashPivot[2] + d),
-      );
-      leg.add(
-        lever + ' pin ' + (j + 1),
-        15,
-        rim(0, 0.46, -1.36, 1.36, 0.09, 32)
-          .rotateY(quarter)
-          .translate(xx, flashPivot[1], flashPivot[2] + d),
-      );
-    }
-  }
-  light.box(head, 11, x, 31.56, z, 24.99, 6.97, 14.67, 0.89);
-  light.box(head, 1, x, 35.16, z, 26.31, 0.43, 16.08, 0.18);
-  light.box('Flash cap', 6, x, 35.361, z, 26.14, 0.51, 15.91, 0.23);
-  light.add(head, 13, rim(0, 0.42, -9.4, 9.4, 0.07, 36).rotateY(quarter).translate(x, 35.14, -24.05));
-  light.box('Reflector', 15, x, 31.39, -9.036, 21.9, 5.04, 0.69, 0.32);
-  light.box('Xenon tube', stock.porcelain, x, 31.39, -8.679, 20.96, 4.43, 0.2, 0.093);
-  for (let i = 0; i < 64; i++)
-    light.box(
-      'Fresnel lens',
-      i % 2 ? stock.silk : stock.steelInk,
-      x - 10.14 + i * 0.322,
-      31.39,
-      -8.556,
-      0.263,
-      4.28,
-      0.18,
-      0.081,
-    );
-  for (let i = 0; i < 3; i++)
-    light.box('Fresnel lens', stock.silk, x, 30.43 + i * 0.95, -8.414, 20.44, 0.096, 0.144, 0.034);
-}
 export function serviceHardware(shop: Workshop, ink: Ink) {
   port(shop, ink, true);
   port(shop, ink, false);
-  flash(shop, ink);
+  popUpFlash(shop, ink);
+  deckMarks(shop, ink);
 }

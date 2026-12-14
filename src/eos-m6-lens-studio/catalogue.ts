@@ -60,7 +60,7 @@ export function detail(part: Part, lens: Lens, p: Pose): Detail {
         'M-Fn',
       );
     case 'flash':
-      return entry(angle(53, 23), angle(37, 14), 41, 'Flash', 'Built-in', 'Mechanism', 'Pop-up');
+      return entry(angle(53, 32), angle(35, p.flash > 0.4 ? 16 : 54), 43, 'Flash', 'Built-in', 'Mechanism', 'Pop-up');
     case 'release':
       return entry(angle(57, 12), angle(34, 8), 27, 'Release', 'Push', 'Mount', 'EF-M');
     case 'electronics':

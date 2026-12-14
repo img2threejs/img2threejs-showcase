@@ -2,6 +2,8 @@ import * as T from 'three';
 import type { Workshop } from './archive';
 import type { Assembly, Joint, Point } from './parts';
 import { rim, tau, turn } from './turning';
+import { shoeScrews, shoeY, shoeZ } from './accessory-shoe';
+import { pocket } from './flash-profile';
 
 export type Drive = 'cross' | 'hex' | 'slot';
 export type Screw = {
@@ -65,7 +67,17 @@ function specs() {
   body([48.92, 21.85, -18.72], [0.973, 0, -0.231], 1.37, 3.6);
   body([-61.824, 20.19, -14.12], [-0.99, 0.04, 0.16], 1.26, 3.6);
   body([-62.255, -23.1, -15.88], [-1, 0, 0.01], 1.26, 3.6);
-  bank('camera', 'deck', 'Magnesium deck', 'Shoe', 15)([11.74, 35.255, -15.73], [-0.09, 1, 0], 0.92, 3.4);
+  // The circled line on the silver shoulder is a focal-plane mark.
+  // The actual shoe screws are inside the rails under the removable EVF.
+  const shoe = bank('camera', 'shoe', 'Shoe bed', 'Shoe', 15);
+  for (const x of shoeScrews) shoe([x, shoeY, shoeZ], [0, 1, 0], 1.212, 3.21);
+  bank(
+    'camera',
+    'flashHead',
+    'Flash housing',
+    'Flash',
+    13,
+  )([pocket.right - 0.81, 31.74, -21.4], [1, 0, 0], 1.164, 2.91);
   const mount = bank('camera', 'socket', 'EF-M register', 'Mount', 51);
   for (const x of [-20.96, 20.96]) for (const y of [-15.77, 15.77]) mount([x, y, 0], front, 1.48, 4.8);
   const basePlate = bank('camera', 'board', 'Logic board', 'Logic', 15);
@@ -110,10 +122,7 @@ function head(drive: Drive, angle: number) {
   const path = new T.Path();
   const pts: [number, number][] =
     drive === 'hex'
-      ? Array.from({ length: 6 }, (_, i) => [
-          0.47 * Math.cos((tau * i) / 6),
-          0.47 * Math.sin((tau * i) / 6),
-        ])
+      ? Array.from({ length: 6 }, (_, i) => [0.47 * Math.cos((tau * i) / 6), 0.47 * Math.sin((tau * i) / 6)])
       : drive === 'slot'
         ? [
             [-0.76, -0.12],

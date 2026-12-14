@@ -77,7 +77,117 @@ async function run() {
         ok(Math.max(...radii) - Math.min(...radii) < 0.001, a.name + ' eccentric contour');
         return centre.add(seat);
       }
+      // Independent top-view registration. In the store photograph the
+      // flash spans about a quarter of the body. Its front outer corner is
+      // rounder than the inner one. The deck, not the lid, receives this cut.
+      function checkFlash() {
+        const c = rig.piece('flashHead'),
+          deck = rig.piece('deck');
+        const cap = c.articles.find((a) => a.name === 'Flash cap');
+        const size = cap.bounds.getSize(V());
+        const mid = cap.bounds.getCenter(V());
+        const top = (part, x, z) => {
+          rig.cast.set(V().set(x, 80, z), V().set(0, -1, 0));
+          const h = rig.cast.intersectObject(part.mesh, false)[0];
+          return (
+            h && {
+              y: h.point.y,
+              article: part.articles.find(
+                (a) => h.faceIndex * 3 >= a.start && h.faceIndex * 3 < a.start + a.count,
+              )?.name,
+            }
+          );
+        };
+        const set = (flash) => rig.arrange('macro', { ...neutralPose(), flash, finder: 1 });
+        set(0);
+        ok(
+          size.x > 27 && size.x < 29 && size.z > 18 && size.z < 21 && Math.abs(mid.x - 29.1) < 0.8,
+          'Flash outline does not match the original M6',
+        );
+        ok(
+          top(c, 42.25, -8.35)?.article !== 'Flash cap' && top(c, 16.6, -8.75)?.article === 'Flash cap',
+          'Incorrect handedness of flash corners',
+        );
+        const rim = [
+          [14.7, -16],
+          [29, -6.8],
+          [43.8, -15],
+          [40, -26.81],
+          [42.6, -8.24],
+        ];
+        const height = top(c, mid.x, mid.z).y;
+        for (const [x, z] of rim) {
+          const neighbour = top(deck, x, z);
+          ok(
+            neighbour && Math.abs(neighbour.y - height) < 0.07,
+            'Gap at flash corner ' + [x, z] + ' ' + neighbour?.y,
+          );
+        }
+        for (const [x, z] of [
+          [16, -16],
+          [40, -24],
+          [39, -8.3],
+          [42.4, -15],
+          [27, -25.9],
+        ]) {
+          ok(top(c, x, z)?.article === 'Flash cap', 'Missing cap at ' + [x, z]);
+          ok((top(deck, x, z)?.y ?? 0) < 28, 'Uncut silver beneath flash ' + [x, z]);
+        }
+        // No remnant of the old rectangular lid's baked shadow on the
+        // exposed shoulder. Check the final GPU attributes, including cuts.
+        const a = deck.articles.find((a) => a.name === 'Magnesium deck');
+        const g = deck.mesh.geometry;
+        for (let i = a.start; i < a.start + a.count; i++) {
+          const k = g.index.getX(i);
+          const p = V().fromBufferAttribute(g.attributes.position, k);
+          if (p.y > 35.34 && p.x > 14.5 && p.z < -6.4 && g.attributes.normal.getY(k) > 0.98)
+            ok(g.attributes.treatment.getY(k) > 220, 'Stale flash shadow at ' + p.toArray());
+        }
+        const shut = c.mesh.matrixWorld.clone();
+        const tab = rig.piece('flashArm'),
+          leg = rig.piece('flashLeg');
+        const axisOf = (n) => {
+          const [left, right] = ['L', 'R'].map((side) =>
+            leg.articles.find((a) => a.name === 'Flash link ' + side + ' pin ' + n).bounds.getCenter(V()),
+          );
+          return left.lerp(right, 0.5);
+        };
+        const root = axisOf(1),
+          elbow = axisOf(2);
+        // The far shaft is part of the yoke. Locate it from the two
+        // journal centres in the closed assembly.
+        const wrist = V().set(mid.x, 28.28, -20.71);
+        const gapAt = (point, a, b) =>
+          point
+            .clone()
+            .applyMatrix4(a.mesh.matrixWorld)
+            .distanceTo(point.clone().applyMatrix4(b.mesh.matrixWorld));
+        for (let i = 0; i <= 60; i++) {
+          set(i / 60);
+          ok(gapAt(root, leg, rig.piece('flashBase')) < 0.0001, 'Loose flash pivot at ' + i);
+          ok(gapAt(elbow, tab, leg) < 0.0001, 'Detached centre hinge at ' + i);
+          ok(gapAt(wrist, tab, c) < 0.0001, 'Detached flash head at ' + i);
+          if (c.mesh.position.y < 7.2)
+            ok(Math.abs(c.mesh.position.z) < 0.15, 'Head moves into front lip before clearing deck');
+        }
+        ok(c.mesh.position.y > 16 && c.mesh.position.z > 7, 'Flash did not rise and unfold towards the lens');
+        ok(top(rig.piece('flashBase'), mid.x, mid.z)?.y < 28, 'Missing flash pocket');
+        set(0.36);
+        set(0);
+        ok(shut.equals(c.mesh.matrixWorld), 'Lid drift on retraction');
+        const shoe = rig.piece('shoe');
+        for (const x of [-8.98, 8.98]) {
+          const rail = top(shoe, x, -16.8);
+          ok(rail && rail.y - height > 1.22 && rail.y - height < 1.56, 'Wrong shoe height ' + rail?.y);
+        }
+        ok(
+          shoe.articles.filter((a) => a.name.startsWith('Shoe screw ')).length === 2,
+          'Missing shoe fasteners',
+        );
+        ok(!deck.articles.some((a) => a.name.startsWith('Shoe screw ')), 'False screw at sensor plane mark');
+      }
       try {
+        checkFlash();
         for (const c of rig.components) {
           let offset = 0;
           for (const a of c.articles) {
@@ -244,12 +354,12 @@ async function run() {
         stage.dispose();
       }
     });
-    assert.equal(result.fixes.length, 45);
-    assert.equal(new Set(result.fixes.map((s) => s.id)).size, 45);
+    assert.equal(result.fixes.length, 47);
+    assert.equal(new Set(result.fixes.map((s) => s.id)).size, 47);
     assert.deepEqual(errors, []);
     console.log(result.assemblies);
     console.log(
-      'PASS 45 fastener centres, inward seats, final drive and reversible fits. Max radial offset',
+      'PASS 47 fastener centres, inward seats, final drive and reversible fits. Max radial offset',
       Math.max(...result.fixes.map((s) => s.error)).toFixed(7),
       'mm',
     );

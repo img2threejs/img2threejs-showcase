@@ -29,19 +29,6 @@ set(93, [
   'M-Fn seal',
   'M-Fn button',
 ]);
-set(105, [
-  'Accessory shoe',
-  'Shoe bed',
-  'Left guide rail',
-  'Left spring',
-  'Sync pin 1',
-  'Sync pin 2',
-  'Right guide rail',
-  'Right spring',
-  'Sync pin 3',
-  'Sync pin 4',
-  'Centre contact',
-]);
 map(120, 128, 'Mode face');
 map(129, 149, 'EV face');
 map(150, 151, 'Magnesium deck');
@@ -239,9 +226,11 @@ export function measuredItem(key: number, joint: Joint) {
 // machinings include both halves of each interface, including the holes.
 export const replaced = (k: number) =>
   k === 4 ||
+  // Replace the warped front and finder inscriptions with screen prints.
+  k === 269 ||
+  k === 331 ||
   (k >= 7 && k <= 82) ||
-  (k >= 102 && k <= 104) ||
-  (k >= 116 && k <= 119) ||
+  (k >= 102 && k <= 119) ||
   (k >= 158 && k <= 167) ||
   (k >= 180 && k <= 183) ||
   (k >= 437 && k <= 451) ||

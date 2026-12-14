@@ -3,6 +3,7 @@ import { electronicsPalette } from './fabrication';
 import { electronics } from './electronics';
 import { opticalStack } from './optical-stack';
 import { serviceHardware } from './mechanisms';
+import { accessoryShoe } from './accessory-shoe';
 import { baseMachining } from './sole';
 import { installScrews, rearHinges } from './fasteners';
 import * as T from 'three';
@@ -198,6 +199,7 @@ export function machine(shop: Workshop) {
   electronicsPalette(shop);
   baseMachining(shop, ink);
   serviceHardware(shop, ink);
+  accessoryShoe(shop, ink);
   electronics(shop, ink);
   opticalStack(shop, ink);
 
@@ -439,15 +441,6 @@ export function machine(shop: Workshop) {
   shop.item('Rear gasket', () =>
     body('screen', 7, new RoundedBoxGeometry(71.55, 48.55, 0.54, 2, 0.25).translate(7.48, -1.81, -28.84)),
   );
-  // Tiny machined index rivets and a recessed shoe contact strip.
-  for (let i = 0; i < 8; i++)
-    shop.item('Shoe contact ' + (i + 1), () =>
-      body(
-        'shoe',
-        25,
-        new RoundedBoxGeometry(0.68, 0.24, 1.78, 1, 0.09).translate(-4.55 + i * 1.09, 36.99, -9.38),
-      ),
-    );
   // A second, reflective low-pass layer presents the silicon colour from
   // oblique angles. The measured silicon stays at the 18 mm flange distance.
   body('sensor', 1, new RoundedBoxGeometry(27.55, 20.47, 1.09, 3, 0.45).translate(0, 0, -6.56));

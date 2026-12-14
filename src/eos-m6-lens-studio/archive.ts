@@ -72,6 +72,12 @@ export class Workshop {
       atlas,
     });
   }
+  skin(assembly: Assembly, joint: Joint, carrier: string, finish: number) {
+    const surfaces = this.bins.get(assembly + '.' + joint)?.items.get(carrier);
+    const face = surfaces?.find((p) => p.finish === finish && !p.atlas);
+    if (!face) throw Error('Missing print surface for ' + carrier);
+    return face;
+  }
   drill(assembly: Assembly, joint: Joint, carrier: string, seat: Point, normal: Point, radius: number) {
     const surfaces = this.bins.get(assembly + '.' + joint)?.items.get(carrier);
     if (!surfaces) throw Error('Missing fixing surface for ' + carrier);

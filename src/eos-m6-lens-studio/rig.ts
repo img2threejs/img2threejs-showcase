@@ -1,7 +1,9 @@
 import { disposeBoundsTree } from 'three-mesh-bvh';
 import * as T from 'three';
 import { doorPivot } from './sole';
-import { micHinge, hdmiHinge, flashPivot, legLength } from './mechanisms';
+import { micHinge, hdmiHinge } from './mechanisms';
+import { shoeInset } from './accessory-shoe';
+import { flashPivot, flashX, lowerLink, unfoldFlash } from './flash-profile';
 import type { Component } from './archive';
 import type { StudioLight } from './light';
 import {
@@ -246,15 +248,15 @@ export class Rig {
           case 'flashLeg':
           case 'flashArm':
           case 'flashHead': {
-            const angle = 1.11 * ease(between(p.flash, 0.19, 1)),
-              rise = legLength * Math.sin(angle);
-            if (j === 'flashLeg') pivot(mesh, flashPivot, -angle, 'x');
+            const q = unfoldFlash(p.flash);
+            if (j === 'flashLeg') pivot(mesh, flashPivot, -q.lower, 'x');
             if (j === 'flashArm') {
               const [x, y, z] = flashPivot;
-              pivot(mesh, [x, y + 0.4, z + legLength], angle, 'x');
-              mesh.position.add(new T.Vector3(0, rise, legLength * (Math.cos(angle) - 1)));
+              pivot(mesh, [x, y, z + lowerLink], q.upper, 'x');
+              mesh.position.y += q.elbowY;
+              mesh.position.z += q.elbowZ;
             }
-            if (j === 'flashHead') mesh.position.y = 2 * rise;
+            if (j === 'flashHead') mesh.position.set(0, q.rise, q.reach);
             mesh.position.y += s * (j === 'flashHead' ? 22 : 10);
             break;
           }
@@ -284,7 +286,7 @@ export class Rig {
             if (j === 'eject')
               mesh.position.x = -0.79 * Math.max(push, Math.sin(Math.PI * ease(between(amount, 0, 0.65))));
             mesh.position.z = -27 * ease(between(amount, 0, 0.6));
-            mesh.position.y = 18 * ease(between(amount, 0.46, 1)) + 31 * s;
+            mesh.position.y = 18 * ease(between(amount, 0.46, 1)) + 31 * s - shoeInset;
             visibility *= 1 - smooth(between(amount, 0.61, 1));
             break;
           }
@@ -306,7 +308,7 @@ export class Rig {
             mesh.position.set(-20 * s, 0, 23 * s);
             break;
           case 'shoe':
-            mesh.position.y = 7 * s;
+            mesh.position.y = 7 * s - shoeInset;
             break;
           case 'screen':
             pivot(mesh, hinge, p.tilt * DEG, 'x');
@@ -348,8 +350,7 @@ export class Rig {
         }
         visibility *= 1 - smooth(between(p.service, 0.05, 0.55));
         if (j === 'ring') mesh.rotation.z += 2.88 * (p.focus - 0.38);
-        if (j === 'zoom' || j === 'zoomLock')
-          mesh.rotation.z -= (1.08 * (p.focal - 15)) / 30 - 0.42 * p.lock;
+        if (j === 'zoom' || j === 'zoomLock') mesh.rotation.z -= (1.08 * (p.focal - 15)) / 30 - 0.42 * p.lock;
         if (j === 'zoomLock') mesh.position.z -= 2.12 * Math.sin(Math.PI * p.lock);
         if (j === 'lensKey') mesh.position.z -= 1.85 * push;
         if (j === 'limiter') mesh.position.z -= 2.02 * p.limiter;
@@ -387,7 +388,7 @@ export class Rig {
       case 'power':
         return P('power', [-28.22, 35.9, -26.74]);
       case 'flash':
-        return P('flashHead', [26.45, 30.58, -12]);
+        return P('flashHead', [flashX, 32.03, -12.3]);
       case 'release':
         return P('release', [36.98, -0.16, -0.45]);
       case 'electronics':

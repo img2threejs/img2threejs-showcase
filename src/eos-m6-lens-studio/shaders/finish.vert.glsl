@@ -30,4 +30,7 @@ void main(){
   base=texture2D(swatches,vec2((treatment.x+.5)/256.,.25));
   flags=vec3(treatment.x,texture2D(swatches,vec2((treatment.x+.5)/256.,.75)).r,treatment.z);
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+  // A screen print shares the alloy's triangles. Bias only its depth in
+  // both passes so it cannot flicker or float above a curved shoulder.
+  if(treatment.z>1.5)gl_Position.z-=gl_Position.w*1e-6;
 }
