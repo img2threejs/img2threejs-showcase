@@ -144,6 +144,38 @@ test('all film chapters seek identically in either direction, including the fram
     );
   }
 });
+test('the shutter fires once even when a suspended tab skips the last part of the film', () => {
+  for (const reduced of [false, true]) {
+    const { m, go } = clock(reduced);
+    const photos: number[] = [];
+    const capture = () => photos.push(m.p.playback);
+    m.beginTour(true, capture);
+    go((exposureTime - 0.4) * 1000);
+    assert.equal(photos.length, 0);
+    go(12_000);
+    assert.equal(m.touring, false);
+    assert.deepEqual(photos, [1]);
+    go(88_000);
+    assert.equal(photos.length, 1);
+    m.beginTour(true, capture);
+    m.pause();
+    m.seek(exposureTime + 0.01);
+    m.seek(exposureTime + 0.25);
+    assert.deepEqual(photos, [1, 1]);
+    m.seek(2.5);
+    m.seek(exposureTime + 0.01);
+    assert.deepEqual(photos, [1, 1, 1]);
+    m.interrupt();
+    m.beginTour(true, capture);
+    m.seek(36);
+    m.interrupt();
+    go(100_000);
+    m.beginTour(false, capture);
+    go(100_000);
+    assert.deepEqual(photos, [1, 1, 1]);
+  }
+});
+
 test('film cancellation restores the selected lens and the user’s open covers, with no late motion', () => {
   for (let s = 0; s < storyLength; s += 0.37) {
     const { m, go } = clock();

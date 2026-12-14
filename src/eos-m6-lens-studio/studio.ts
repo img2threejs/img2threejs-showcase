@@ -1,7 +1,6 @@
 import * as T from 'three';
 import type { Stage } from './stage';
 import { Timeline } from './timeline';
-import { exposureTime } from './story';
 import { homeLook } from './composition';
 import {
   type Lens,
@@ -26,7 +25,6 @@ export class Studio implements Controller {
   readonly ui: Interface;
   readonly extras: Exhibits;
   readonly desk: Timeline;
-  private shotTaken = false;
   private frame = 0;
   private readonly lifetime = new AbortController();
   private readonly observer: ResizeObserver;
@@ -110,13 +108,6 @@ export class Studio implements Controller {
         m.to({ panX: 0, panY: 0 }, 0);
       }
       m.home = home;
-    }
-    if (m.extended) {
-      if (m.elapsed < exposureTime) this.shotTaken = false;
-      else if (!this.shotTaken) {
-        this.shotTaken = true;
-        this.extras.photograph();
-      }
     }
     u.hasPhoto = this.extras.hasPhoto;
     u.update();
@@ -417,8 +408,7 @@ export class Studio implements Controller {
           break;
         }
         this.dismiss(false, false);
-        this.shotTaken = false;
-        m.beginTour(key === 'tour');
+        m.beginTour(key === 'tour', () => this.extras.photograph());
         this.zoomGoal = 1;
         u.say('Tour started. Press Escape to stop.');
         break;

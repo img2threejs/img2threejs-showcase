@@ -257,6 +257,29 @@ async function visit(browser, w, h) {
     await page.keyboard.press('Escape');
     await find('#sequence').waitFor({ state: 'hidden' });
     assert.equal(await find('#tour').getAttribute('aria-label'), 'Play tour');
+    if (w === 1440) {
+      // Reload without a previous manual photograph. Emulate the first
+      // frame after tab suspension landing beyond the end of the film.
+      await page.goto('about:blank');
+      const start = new Date('2026-01-01T00:00:00Z');
+      await page.clock.install({ time: start });
+      await page.goto(new URL(route, root).href);
+      await page.locator(host + '[data-ready=yes]').waitFor({ timeout: 26000 });
+      await page.clock.pauseAt(new Date(+start + 40000));
+      const activate = (selector) => find(selector).evaluate((button) => button.click());
+      await activate('#tour');
+      await page.clock.fastForward(73050);
+      assert.equal(await find('#tour').getAttribute('aria-label'), 'Stop tour');
+      await page.clock.fastForward(10200);
+      await page.clock.runFor(66);
+      assert.equal(await find('#tour').getAttribute('aria-label'), 'Play tour');
+      await activate('#tools');
+      await page.clock.runFor(352);
+      await activate('[data-do=photo]');
+      assert.deepEqual(await find('#saved-frame canvas').evaluate((c) => [c.width, c.height]), [1440, 960]);
+      assert.match(await find('#settings').textContent(), /^180 mm/);
+      console.log('PASS photograph retained when the final frames of the tour are skipped');
+    }
     assert.deepEqual(errors, []);
     console.log('PASS service controls, table, reverse, capture, chapters and cancel', w, h);
   } catch (error) {

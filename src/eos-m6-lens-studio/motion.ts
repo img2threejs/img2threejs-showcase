@@ -2,7 +2,7 @@
  * This module owns all mechanical and camera motion. Time is monotonic and
  * injected. The tour has no setTimeout callbacks that can outlive cancellation.
  */
-import { story, storyLength, type Framing } from './story';
+import { exposureTime, story, storyLength, type Framing } from './story';
 import { type Keypad, keys, type Lens, type Part, clamp, mix, between, ease, smooth } from './parts';
 import { type Pose, neutralPose } from './rig';
 import { type Look } from './composition';
@@ -25,6 +25,8 @@ interface Swap {
 interface Tour {
   start: number;
   extended: boolean;
+  capture?: () => void;
+  exposed: boolean;
   suspended: number | null;
   original: Pose;
   lens: Lens;
@@ -434,7 +436,7 @@ export class Motion {
     if (this.lens !== 'macro') this.select('macro');
     else this.travel();
   }
-  beginTour(extended = false) {
+  beginTour(extended = false, capture?: () => void) {
     this.interrupt();
     this.swap = null;
     this.tweens.clear();
@@ -455,6 +457,8 @@ export class Motion {
     this.tour = {
       start: this.at,
       extended,
+      capture,
+      exposed: false,
       suspended: null,
       original: {
         ...this.p,
@@ -529,6 +533,14 @@ export class Motion {
     if (stored.extended) {
       Object.assign(this.p, stored.pose, this.home);
       this.framing = story(this.p, this.lens, t, this.home, this.reduced);
+      // A background tab can step past both the shutter and the final
+      // frame in one tick. Fire at the crossing before releasing the tour.
+      // Seeking behind the shutter arms it again.
+      if (t < exposureTime) stored.exposed = false;
+      else if (!stored.exposed) {
+        stored.exposed = true;
+        stored.capture?.();
+      }
       if (t >= storyLength) {
         this.options.mounted = true;
         this.options.mode = this.p.mode;
