@@ -575,23 +575,21 @@ export class Studio implements Controller {
         this.push('release');
         break;
       case 'shutter': {
-        m.press();
-        u.say('Shutter released');
         const message = !m.options.power
           ? 'Switch the camera on'
           : m.p.door > 0.05 || m.options.door
             ? 'Close the battery hatch'
-            : m.lens === 'kit' && m.options.lock
-              ? 'Extend the lens'
-              : '';
+            : !m.lensReady
+              ? 'Mount a lens to take a photo'
+              : m.lens === 'kit' && m.options.lock
+                ? 'Extend the lens'
+                : '';
+        m.press(!message);
         if (message) {
           u.toast(message);
           break;
         }
-        if ((!m.mounted || (m.lens === 'macro' && m.options.ef)) && u.extra !== 'viewer') {
-          u.toast('Mount a lens to take a photo');
-          break;
-        }
+        u.say('Shutter released');
         e.photograph();
         u.toast('Photo captured · Simulated');
         if (u.extra === 'viewer') e.open('photo', keyboard);

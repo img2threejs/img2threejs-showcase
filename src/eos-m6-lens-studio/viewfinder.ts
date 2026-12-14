@@ -130,6 +130,17 @@ function defocus(source: HTMLCanvasElement, radius: number) {
   return image;
 }
 
+// Both paths see a 3:2 sensor. Only the loupe magnifies the live view.
+function framing(lens: Lens, focal: number, aperture: number, ev: number) {
+  const { mm, wide } = atFocal(lens, focal);
+  return {
+    mm,
+    crop: Math.max(1.04, 0.9 + 0.59 * Math.pow(mm / 180, 0.8)),
+    opening: wide / Math.max(wide, aperture),
+    gain: Math.pow(2, clamp(ev, -3, 3) * 0.57),
+  };
+}
+
 export class Viewfinder {
   private layers: HTMLCanvasElement[] = [];
   private depths = [1, 0.88, 0.71, 0.38, 0.04];
@@ -185,18 +196,16 @@ export class Viewfinder {
   /** Freeze the five depth planes at the shutter settings. Inspection zoom
    * is not part of the saved frame. No device camera or network access. */
   expose(lens: Lens, focal: number, focus: number, aperture: number, ev: number) {
-    const { mm, wide } = atFocal(lens, focal);
-    const crop = Math.max(1.04, 0.9 + 0.59 * Math.pow(mm / 180, 0.8));
+    const { mm, crop, opening, gain } = framing(lens, focal, aperture, ev);
     const shot = document.createElement('canvas');
     const w = (shot.width = 1440),
       h = (shot.height = 960);
     const ctx = shot.getContext('2d')!;
     ctx.fillStyle = '#143332';
     ctx.fillRect(0, 0, w, h);
-    const gain = Math.pow(2, clamp(ev, -3, 3) * 0.57);
     const native = typeof ctx.filter === 'string';
     for (let i = 0; i < this.layers.length; i++) {
-      const amount = (this.blur(i, focus, wide / Math.max(wide, aperture), mm) * w) / 935;
+      const amount = (this.blur(i, focus, opening, mm) * w) / 935;
       const plane = this.layers[i];
       if (native) ctx.filter = 'blur(' + amount.toFixed(2) + 'px) brightness(' + gain.toFixed(3) + ')';
       ctx.drawImage(
@@ -226,15 +235,15 @@ export class Viewfinder {
       Math.abs(focus - this.depths[i]) * opening ** 0.78 * (24 + Math.sqrt(mm) * 2.38)
     );
   }
-  update(lens: Lens, focal: number, focus: number, aperture: number, magnify: number) {
-    const { mm, wide } = atFocal(lens, focal);
-    const crop = (0.9 + 0.59 * Math.pow(mm / 180, 0.8)) * magnify;
-    const opening = wide / Math.max(wide, aperture);
-    this.root.style.transform = 'scale(' + crop + ')';
-    const flex = clamp(this.root.clientWidth / 935, 0.32, 1.52);
+  update(lens: Lens, focal: number, focus: number, aperture: number, ev: number, magnify: number) {
+    const { mm, crop, opening, gain } = framing(lens, focal, aperture, ev);
+    this.root.style.transform = 'scale(' + crop * magnify + ')';
+    // CSS filters precede the optical crop, whereas the photo's canvas
+    // filter runs in output pixels. Convert to the same blur radius.
+    const scale = this.root.clientWidth / (935 * crop);
     for (let i = 0; i < this.layers.length; i++) {
-      const blur = this.blur(i, focus, opening, mm);
-      this.layers[i].style.filter = 'blur(' + Math.min(36, flex * blur).toFixed(2) + 'px)';
+      const blur = this.blur(i, focus, opening, mm) * scale;
+      this.layers[i].style.filter = 'blur(' + blur.toFixed(2) + 'px) brightness(' + gain.toFixed(3) + ')';
     }
   }
 }

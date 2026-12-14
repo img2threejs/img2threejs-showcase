@@ -176,6 +176,129 @@ test('the shutter fires once even when a suspended tab skips the last part of th
   }
 });
 
+test('capture waits for the body mount and the macro adapter to seat', () => {
+  const { m, go } = clock();
+  assert.equal(m.lensReady, false);
+  m.setMount(true);
+  go(times.slide / 2);
+  assert.ok(m.mounted && !m.lensReady);
+  m.press(false);
+  go(148);
+  assert.deepEqual([m.p.press, m.p.curtain], [1, 0]);
+  go(times.slide);
+  assert.ok(m.lensReady);
+
+  m.detachEF();
+  assert.equal(m.lensReady, false);
+  go(1500);
+  m.detachEF();
+  go(400);
+  assert.ok(!m.options.ef && !m.lensReady);
+  go(1200);
+  assert.ok(m.lensReady);
+
+  m.mask('sensor');
+  assert.equal(m.lensReady, false);
+  go(1800);
+  m.mask(null);
+  assert.equal(m.lensReady, false);
+  go(1800);
+  assert.ok(m.lensReady);
+
+  m.detachEF();
+  go(1400);
+  assert.ok(!m.lensReady);
+  m.select('prime');
+  assert.ok(m.exchanging && !m.lensReady);
+  go(3000);
+  go(1600);
+  assert.equal(m.lens, 'prime');
+  assert.ok(m.options.ef && m.lensReady, 'A native lens does not use the EF adapter');
+  m.setMount(false);
+  assert.equal(m.lensReady, false);
+});
+
+test('quick tour restores the selected hardware when it ends or hands back control', () => {
+  for (const reduced of [false, true]) {
+    for (const ms of [3200, 4100, 8170, 9360, 16300, 21800, 21870, times.tour, times.tour + 6000]) {
+      const { m, go } = clock(reduced);
+      m.setMount(true);
+      m.finder(false);
+      m.hood(true);
+      m.eject('cell', true);
+      m.eject('card', true);
+      m.tilt(32);
+      m.mode(1);
+      m.exposure(-1);
+      m.focus(0.78);
+      m.focal(31);
+      for (const lever of ['flash', 'audio', 'remote', 'limiter', 'lock'] as const) m.lever(lever, true);
+      m.lever('power', false);
+      m.lever('af', false);
+      m.detachEF();
+      go(2400);
+      const expected = { ...m.p };
+      m.beginTour();
+      go(ms);
+      const { yaw, pitch, roll, mount } = m.p;
+      const lens = m.lens;
+      const finished = ms >= times.tour;
+      assert.equal(m.touring, !finished);
+      assert.equal(m.p.door, ms < 21800 ? 0 : 1, 'Restore covers at the handoff');
+      if (!finished) m.interrupt();
+      assert.ok(!m.hidden);
+      go(2500);
+      assert.ok(!m.moving);
+      assert.equal(m.requested, lens);
+      assert.equal(m.lens, lens);
+      assert.deepEqual(
+        [m.p.yaw, m.p.pitch, m.p.roll],
+        finished ? [m.home.yaw, m.home.pitch, m.home.roll] : [yaw, pitch, roll],
+      );
+      assert.equal(m.options.mounted, finished || mount >= 0.55);
+      assert.equal(m.p.mount, Number(m.options.mounted));
+      for (const k of [
+        'finder',
+        'hood',
+        'cell',
+        'card',
+        'door',
+        'power',
+        'audio',
+        'remote',
+        'flash',
+        'tilt',
+        'af',
+        'limiter',
+        'mode',
+        'ev',
+      ] as const) {
+        assert.equal(m.p[k], expected[k], `${k} did not return at ${ms} ms`);
+        assert.equal(m.p[k], Number(m.options[k]));
+      }
+      assert.equal(m.p.ef, lens === 'macro' ? 1 : 0);
+      assert.equal(m.p.lock, lens === 'kit' ? 1 : 0);
+      assert.equal(m.p.focus, m.options.focus[lens]);
+      assert.equal(m.p.focal, 31);
+    }
+  }
+});
+
+test('quick tour returns to the requested state if a cover was still moving', () => {
+  const { m, go } = clock();
+  m.hatch(true);
+  m.lever('flash', true);
+  go(50);
+  assert.ok(m.p.door > 0 && m.p.door < 1);
+  m.beginTour();
+  go(times.tour);
+  assert.deepEqual([m.p.door, m.p.flash, m.p.mount], [1, 1, 0]);
+  m.hatch(false);
+  m.lever('flash', false);
+  go(2000);
+  assert.deepEqual([m.p.door, m.p.flash], [0, 0]);
+});
+
 test('film cancellation restores the selected lens and the user’s open covers, with no late motion', () => {
   for (let s = 0; s < storyLength; s += 0.37) {
     const { m, go } = clock();

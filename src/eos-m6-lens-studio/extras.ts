@@ -117,8 +117,8 @@ export class Exhibits {
     } else {
       this.root.innerHTML =
         this.bar('Viewfinder') +
-        '<div class="screen-frame"><div id="flower"></div>' +
-        '<div class="finder-grid"></div><button id="aim" aria-label="Focus on flower" title="Focus on flower" data-do="refocus"></button><span id="hud-name"></span><span id="hud"></span></div>' +
+        '<div class="screen-frame"><div class="sensor"><div id="flower"></div>' +
+        '<div class="finder-grid"></div><button id="aim" aria-label="Focus on flower" title="Focus on flower" data-do="refocus"></button><span id="hud-name"></span><span id="hud"></span></div></div>' +
         '<div class="finder-controls">' +
         slider('view-focus', 'Manual focus', 38, 100, '') +
         slider('aperture', 'Aperture', 3.5, 22, '', 2, 0.1) +
@@ -197,14 +197,16 @@ export class Exhibits {
     }
     if (this.ui.extra === 'viewer') {
       const l = this.lens();
-      const { wide, mm } = atFocal(l, o.focal);
-      const focus = o.focus[l];
+      const focal = m.p.focal;
+      const { wide, mm } = atFocal(l, focal);
+      const focus = l === m.lens ? m.p.focus : o.focus[l];
       this.stop[l] = Math.max(wide, this.stop[l]);
       const stop = this.stop[l];
-      const stamp = [l, mm, stop, focus, this.zoom, this.root.offsetWidth].join('-');
+      const ev = parseFloat(evLabel(m.p.ev));
+      const stamp = [l, mm, stop, focus, ev, this.zoom, this.viewer?.root.clientWidth].join('-');
       if (this.last === stamp) return;
       this.last = stamp;
-      this.viewer?.update(l, o.focal, focus, stop, this.zoom);
+      this.viewer?.update(l, focal, focus, stop, ev, this.zoom);
       const fmt = distanceLabel(l, focus),
         ap = 'f/' + Number(stop.toFixed(1));
       setText(this.stage.dom.get('hud-name'), mm + ' mm · ' + (l === 'macro' ? 'USM' : 'STM'));

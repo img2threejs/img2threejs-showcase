@@ -97,10 +97,91 @@ async function visit(browser, w, h) {
     }, host);
     assert.deepEqual(overflow, []);
   };
+  async function missingLens() {
+    await tools('viewer');
+    await action('shutter');
+    await ready();
+    assert.equal(await find('#saved-frame canvas').count(), 0, 'A detached lens produced a photo');
+    assert.ok(await find('#flower').isVisible());
+    assert.notEqual(await find('#sr').textContent(), 'Shutter released');
+    assert.equal(await find('#toast').textContent(), 'Mount a lens to take a photo');
+    await action('close-extra');
+  }
+  async function verifyFraming(lens) {
+    await press('[data-lens=' + lens + ']');
+    await tools('viewer');
+    await ready();
+    // Measure the image that survives clipping, including CSS layout and
+    // transforms. The 3:2 source layers should fill the same field as the JPEG.
+    const preview = await find('#flower').evaluate((el) => {
+      const screen = el.parentElement.getBoundingClientRect();
+      const canvas = el.querySelector('canvas');
+      const plane = canvas.getBoundingClientRect();
+      return {
+        width: screen.width,
+        height: screen.height,
+        cropX: plane.width / screen.width,
+        cropY: plane.height / screen.height,
+        dx: plane.left + plane.width / 2 - screen.left - screen.width / 2,
+        dy: plane.top + plane.height / 2 - screen.top - screen.height / 2,
+      };
+    });
+    assert.ok(
+      Math.abs(preview.width - 1.5 * preview.height) < 1,
+      'Preview is not a 3:2 sensor frame ' + JSON.stringify(preview),
+    );
+    const expected = lens === 'macro' ? 1.49 : 1.04;
+    assert.ok(
+      Math.abs(preview.cropX - expected) < 0.005 && Math.abs(preview.cropY - expected) < 0.005,
+      lens + ' preview crop',
+    );
+    assert.ok(Math.abs(preview.dx) < 1 && Math.abs(preview.dy) < 1, lens + ' off-centre image');
+    // Compare rendered pixels as well as the CSS bounds. A saved crop can
+    // drift independently even if the preview has the expected aspect ratio.
+    const visible = await find('#flower').locator('..').screenshot({
+      style: '#aim, .finder-grid, #hud, #hud-name { visibility: hidden !important; }',
+    });
+    await action('shutter');
+    const saved = await ink('#saved-frame canvas');
+    const difference = await find('#saved-frame canvas').evaluate(async (shot, png) => {
+      const live = new Image();
+      live.src = 'data:image/png;base64,' + png;
+      await live.decode();
+      const c = document.createElement('canvas');
+      c.width = 300;
+      c.height = 200;
+      const ctx = c.getContext('2d');
+      const sample = (image) => {
+        ctx.drawImage(image, 0, 0, c.width, c.height);
+        return ctx.getImageData(3, 3, 294, 194).data;
+      };
+      const a = sample(live);
+      const b = sample(shot);
+      let error = 0;
+      for (let i = 0; i < a.length; i++) if (i % 4 !== 3) error += Math.abs(a[i] - b[i]);
+      return error / (a.length * 0.75);
+    }, visible.toString('base64'));
+    assert.ok(difference < 10, lens + ' mean channel difference ' + difference);
+    assert.deepEqual([saved.w, saved.h], [1440, 960]);
+    assert.ok(saved.range > 110);
+    await action('close-extra');
+    if (lens === 'macro') {
+      await tools('viewer');
+      await press('#plus');
+      await page.waitForFunction(
+        ([el, threshold]) => el.getBoundingClientRect().width > threshold,
+        [await find('#flower').elementHandle(), preview.width * expected * 1.1],
+      );
+      await action('shutter');
+      assert.equal((await ink('#saved-frame canvas')).hash, saved.hash, 'Magnification changed the exposure');
+      await action('close-extra');
+    }
+  }
   try {
     await page.goto(new URL(route, root).href);
     await page.locator(host + '[data-ready=yes]').waitFor({ timeout: 26000 });
     await ready();
+    await missingLens();
     await part('battery');
     const shut = await view('#detail-image');
     const lock = find('[data-input=interlock]');
@@ -200,9 +281,13 @@ async function visit(browser, w, h) {
     await page.keyboard.press('Escape');
     await find('#sequence').waitFor({ state: 'hidden' });
     await press('#mount');
+    for (const lens of ['prime', 'kit', 'macro']) await verifyFraming(lens);
     await part('adapter');
     await action('press-lensKey');
     await actText('press-lensKey', 'Attach EF lens');
+    await close();
+    await missingLens();
+    await part('adapter');
     await action('press-lensKey');
     await actText('press-lensKey', 'Release EF lens');
     await close();

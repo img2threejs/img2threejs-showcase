@@ -31,9 +31,6 @@ interface Tour {
   original: Pose;
   lens: Lens;
   pose: Pose;
-  mounted: boolean;
-  focus: number;
-  focal: number;
 }
 export const preferences = () => ({
   finder: true,
@@ -133,6 +130,14 @@ export class Motion {
   }
   get mounted() {
     return this.touring ? this.p.mount > 0.47 : this.options.mounted && !this.covered;
+  }
+  get lensReady() {
+    return (
+      this.mounted &&
+      !this.exchanging &&
+      this.p.mount === 1 &&
+      (this.lens !== 'macro' || (!this.options.ef && this.p.ef === 0))
+    );
   }
   get progress() {
     return this.elapsed / (this.extended ? storyLength : times.tour / 1000);
@@ -297,12 +302,12 @@ export class Motion {
     this.p.playback = Number(key === 'play');
     if (key === 'wheel') this.to({ wheel: this.p.wheel + 22.5 }, 210);
   }
-  press() {
+  press(expose = true) {
     this.bounce = !this.reduced;
     if (!this.reduced) {
       if (this.p.press >= 0.999) this.to({ press: 0 }, 0);
       this.to({ press: 1 }, 106);
-      this.to({ curtain: 1 }, 90, false, 44);
+      if (expose) this.to({ curtain: 1 }, 90, false, 44);
     }
   }
   focus(value: number, duration = 0) {
@@ -499,33 +504,29 @@ export class Motion {
       },
       lens: this.lens,
       pose: p,
-      mounted: this.options.mounted,
-      focus: p.focus,
-      focal: p.focal,
     };
     this.readTour(this.at);
   }
   cancelTour() {
-    if (!this.tour) return;
-    if (this.tour.extended) {
-      this.lens = this.requested = this.tour.lens;
-      Object.assign(this.p, this.tour.original, this.home);
-      this.framing = undefined;
-      this.hidden = false;
-      this.tour = null;
+    const tour = this.tour;
+    if (!tour) return;
+    this.tour = null;
+    this.framing = undefined;
+    this.hidden = false;
+    const { yaw, pitch, roll, mount } = this.p;
+    Object.assign(this.p, tour.original, this.home);
+    if (tour.extended) {
+      this.lens = this.requested = tour.lens;
       return;
     }
-    this.tour = null;
+    // Retain the current quick-tour viewpoint and finish the nearest
+    // mount position. The displayed lens can differ from the original,
+    // so restore its own focus, lock and adapter state.
+    Object.assign(this.p, { yaw, pitch, roll, mount });
     this.requested = this.lens;
-    this.hidden = false;
-    this.p.opacity = 1;
-    this.p.handoff = 0;
-    this.p.withdraw = 0;
-    this.options.mounted = this.p.mount >= 0.55;
+    this.change(this.lens);
+    this.options.mounted = mount >= 0.55;
     this.travel();
-    this.options.tilt = this.p.tilt;
-    this.p.finder = Number(this.options.finder);
-    this.p.hood = Number(this.options.hood);
   }
   private readTour(time: number) {
     const stored = this.tour!;
@@ -580,9 +581,11 @@ export class Motion {
     const hinge = { yaw: -222, pitch: 32, roll: 0 };
     const last = { yaw: -133, pitch: 17, roll: 0 };
     const p = this.p;
-    Object.assign(p, stored.pose, this.home);
-    p.tilt = 0;
+    // Restore the original hardware under the fade, before the final
+    // view appears. This includes the intended end of any pending motion.
+    Object.assign(p, t < 21.8 ? stored.pose : stored.original, this.home);
     if (t < 21.8) {
+      p.tilt = 0;
       Object.assign(p, view(this.home, straight, s(0, 3.35)));
       p.mount = linear(3.35, 4.55);
       if (t >= 4.55) Object.assign(p, view(straight, mounted, s(4.55, 7.8)));
@@ -601,9 +604,6 @@ export class Motion {
         p.tilt = 58 * (s(14.95, 16.15) - s(17.22, 18.15));
       }
       if (t >= 17.22) Object.assign(p, view(hinge, last, s(17.22, 19.56)));
-    } else {
-      p.mount = Number(stored.mounted);
-      p.tilt = stored.pose.tilt;
     }
     if (t >= 19.56) {
       Object.assign(p, view(last, this.home, s(19.56, 23.72)));
@@ -612,11 +612,6 @@ export class Motion {
     }
     this.lens = t >= 9.25 && t < 21.8 ? alt : stored.lens;
     this.requested = this.lens;
-    if (t >= 24) {
-      this.tour = null;
-      this.requested = stored.lens;
-      this.options.mounted = stored.mounted;
-      Object.assign(this.p, { ...stored.pose, ...this.home, mount: Number(stored.mounted) });
-    }
+    if (t >= times.tour / 1000) this.tour = null;
   }
 }
