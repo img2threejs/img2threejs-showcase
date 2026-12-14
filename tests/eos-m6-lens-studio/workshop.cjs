@@ -172,6 +172,15 @@ async function visit(browser, w, h) {
         ([el, threshold]) => el.getBoundingClientRect().width > threshold,
         [await find('#flower').elementHandle(), preview.width * expected * 1.1],
       );
+      // With reduced motion, the live field must match the new scale on
+      // the very first render, even if a second zoom arrives immediately.
+      const ratio = await find('#flower').evaluate(async (field) => {
+        const before = field.getBoundingClientRect().width;
+        field.getRootNode().getElementById('plus').click();
+        await new Promise(requestAnimationFrame);
+        return field.getBoundingClientRect().width / before;
+      });
+      assert.ok(ratio > 1.1, 'The first frame after zoom still shows the previous crop');
       await action('shutter');
       assert.equal((await ink('#saved-frame canvas')).hash, saved.hash, 'Magnification changed the exposure');
       await action('close-extra');

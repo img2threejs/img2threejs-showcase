@@ -1253,6 +1253,9 @@ input[type='range']::-moz-range-thumb {
 }
 #flower,
 #flower canvas {
+  /* The reduced-motion rule sets a duration even for otherwise static
+     elements. Apply crop and focus in the same frame as the shutter. */
+  transition-property: none;
   position: absolute;
   inset: 0;
   width: 100%;
