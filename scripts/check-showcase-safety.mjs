@@ -6,6 +6,7 @@
 //   node scripts/check-showcase-safety.mjs --files a.ts,b.png   (self-test: skip git diff)
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 const MAX_REFERENCE_IMAGE_BYTES = 800 * 1024;
+const MAX_SHARE_IMAGE_BYTES = 120_000;
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
 const BANNED_PATTERNS = [
@@ -103,6 +105,23 @@ function scanReferenceImage(relPath, violations) {
   }
 }
 
+function scanShareImage(file, violations) {
+  const absPath = join(ROOT, file);
+  if (!existsSync(absPath)) return;
+  const match = /^(?:public\/og\/[a-z0-9]+(?:-[a-z0-9]+)*|public\/og-fallback)\.([a-f0-9]{10})\.jpg$/.exec(file);
+  if (!match) {
+    violations.push({ file, message: 'share card filename must contain its id and ten lowercase SHA-256 hex digits' });
+    return;
+  }
+  const size = statSync(absPath).size;
+  if (size > MAX_SHARE_IMAGE_BYTES) {
+    violations.push({ file, message: `share card is ${size} bytes, over the ${MAX_SHARE_IMAGE_BYTES} byte cap` });
+    return;
+  }
+  const actual = createHash('sha256').update(readFileSync(absPath)).digest('hex').slice(0, 10);
+  if (match[1] !== actual) violations.push({ file, message: 'share card filename SHA-256 prefix does not match its bytes' });
+}
+
 function checkRegistryFolderCrossReference(violations) {
   const kebabCase = /^[a-z0-9]+(-[a-z0-9]+)*$/;
   const demosDir = join(ROOT, 'src/demos');
@@ -164,6 +183,8 @@ function main() {
       scanDemoFile(norm, violations);
     } else if (norm.startsWith('public/references/')) {
       scanReferenceImage(norm, violations);
+    } else if (norm.startsWith('public/og/') || norm.startsWith('public/og-fallback.')) {
+      scanShareImage(norm, violations);
     }
   }
 

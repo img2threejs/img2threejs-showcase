@@ -39,9 +39,9 @@ function replaceRegion(source, region, replacement) {
   return source.slice(0, a.index + start.length) + '\n' + replacement + '\n    ' + source.slice(b.index);
 }
 
-export async function loadShareCatalog(directory = root) {
+export async function loadShareCatalog(directory = root, mode = 'production') {
   const vite = await createServer({ root: directory, configFile: false, logLevel: 'silent',
-    mode: 'production', server: { middlewareMode: true, hmr: false }, define: { 'import.meta.env.DEV': 'false' },
+    mode, server: { middlewareMode: true, hmr: false }, define: { 'import.meta.env.DEV': 'false' },
   });
   try {
     const { shareCatalog: catalog } = await vite.ssrLoadModule('/src/share-catalog.ts');

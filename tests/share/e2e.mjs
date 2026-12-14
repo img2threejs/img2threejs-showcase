@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startPagesServer } from './pages-server.mjs';
 import { expectedDemo, loadShareCatalog, loadShareInputs } from '../../scripts/share-pages.mjs';
-import { launchChrome, sha256 } from '../../scripts/make-og-demo.mjs';
+import { FALLBACK_INPUTS, FALLBACK_TEMPLATE, launchChrome, sha256, writeFallback, writeRenderCard } from '../../scripts/make-og-demo.mjs';
 
 const TIMEOUT = 180_000;
 const A = 'bmx-endurance', B = 'warhauler';
@@ -68,7 +70,7 @@ export async function waitForDemoReady(page, id, { timeout = TIMEOUT, flat = tru
       return data.frame > frame ? null : 'no frame drawn';
     }, id);
     if (diagnostic) throw new Error(diagnostic);
-    if (id === 'monster-tree') await page.locator('.groot-local-readiness[data-ready=true]').waitFor({ timeout });
+    if (id === 'monster-tree') await page.locator('.groot-local-readiness[data-ready=true]').waitFor({ state: 'attached', timeout });
   }
   const canvas = page.locator(special?.canvas ?? '#demo-canvas-mount canvas');
   await canvas.waitFor({ timeout });
@@ -93,7 +95,8 @@ async function step(name, run) {
 async function withPage(browser, origin, options, run) {
   const { sink = false, reducedMotion = 'reduce', route } = options;
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion, serviceWorkers: 'block' });
-  const events = [], requests = { answered: 0, blocked: 0, external: 0 };
+  const events = [], requests = { answered: 0, blocked: 0 };
+  const externalResponses = [];
   try {
     await context.route('**/*', async (intercept) => {
       const request = intercept.request();
@@ -108,7 +111,13 @@ async function withPage(browser, origin, options, run) {
         await intercept.abort();
       }
     });
-    if (sink) await context.exposeBinding('recordEvent', ({ frame }, entry) => events.push({ url: frame.url(), ...entry }));
+    if (sink) {
+      context.on('response', (response) => {
+        const url = new URL(response.url());
+        if ((url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== origin) externalResponses.push(response);
+      });
+      await context.exposeBinding('recordEvent', ({ frame }, entry) => events.push({ url: frame.url(), ...entry }));
+    }
     await context.addInitScript(({ sink }) => {
       window.__shareShows = [];
       window.addEventListener('pageshow', (event) => window.__shareShows.push(event.persisted));
@@ -119,7 +128,7 @@ async function withPage(browser, origin, options, run) {
         const data = [];
         data.push = function (...entries) {
           for (const entry of entries) {
-            if (entry[0] === 'event') window.__shareEventAck = window.recordEvent({ name: entry[1], payload: entry[2], documentUrl: location.href });
+            if (entry[0] === 'event') void window.recordEvent({ name: entry[1], payload: entry[2], documentUrl: location.href });
           }
           return Array.prototype.push.apply(this, entries);
         };
@@ -128,7 +137,12 @@ async function withPage(browser, origin, options, run) {
     }, { sink });
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
-    return await run(page, { context, events, requests });
+    const result = await run(page, { context, events, requests });
+    for (const response of externalResponses) {
+      assert.equal(new URL(response.url()).hostname, 'www.googletagmanager.com', 'unexpected off-origin response');
+      assert.equal(await response.serverAddr(), null, 'gtag.js must be fulfilled by the test, not the network');
+    }
+    return result;
   } finally { await context.close(); }
 }
 
@@ -275,8 +289,14 @@ async function nav(browser, origin, bfcache, dir, metadata) {
 
 async function countEvents(page, events, name, count) {
   await page.waitForFunction((key) => window.dataLayer?.some((entry) => entry[1] === key), name, { timeout: 10_000 });
-  await page.evaluate(() => window.__shareEventAck);
-  const matched = events.filter((entry) => entry.name === name);
+  // A promise created in a previous document can stay suspended across a cache restore.
+  // Wait for delivery on the Node side instead of evaluating the old binding promise.
+  const deadline = Date.now() + 2_000;
+  let matched = events.filter((entry) => entry.name === name);
+  while (matched.length < count && Date.now() < deadline) {
+    await delay(25);
+    matched = events.filter((entry) => entry.name === name);
+  }
   assert.equal(matched.length, count, 'count +1');
   return matched.at(-1);
 }
@@ -285,12 +305,12 @@ async function liveSink(browser, origin, kind) {
   await withPage(browser, origin, { sink: true }, async (page, { events, requests }) => {
     const localScript = page.waitForResponse((response) => response.url().includes('www.googletagmanager.com/gtag/js') && response.ok(), { timeout: 10_000 });
     await open(page, origin, '/'); await workbench(page);
-    await localScript;
+    const response = await localScript;
     await countEvents(page, events, 'page_view', 1);
     assert.ok(requests.answered > 0, 'gtag.js answered locally');
-    assert.equal(requests.external, 0, 'requests off the machine');
-    console.log(`PASS ${kind}-sink-live: home page_view = 1; gtag.js answered locally; requests off the machine = 0`);
+    assert.equal(await response.serverAddr(), null, 'no network peer for gtag.js');
   }).catch((error) => { throw new Error(`SETUP sink not live: ${error.message}`); });
+  console.log(`PASS ${kind}-sink-live: home page_view = 1; gtag.js answered locally with no network peer`);
 }
 
 async function views(browser, origin, bfcache) {
@@ -377,7 +397,8 @@ async function links(browser, origin, ids, onlyStandalone) {
         } else {
           assert.ok(standalone.has(id), `${id} is a standalone destination`);
           assert.equal(href, origin + standalone.get(id));
-          assert.equal((await fetch(href)).status, 200);
+          // The hostname alias only exists in Chromium; a Node fetch here would use real DNS.
+          assert.equal(await page.evaluate(async (url) => (await fetch(url)).status, href), 200);
           others.push(id);
         }
       }
@@ -420,7 +441,7 @@ async function links(browser, origin, ids, onlyStandalone) {
       const before = events.filter(({ name }) => name === 'outbound_click').length;
       await clickArchiveCard(page, A); await page.waitForURL(origin + demo(A), { waitUntil: 'commit' });
       await page.waitForFunction(() => window.dataLayer?.some((entry) => entry[1] === 'page_view'));
-      await page.evaluate(() => window.__shareEventAck);
+      await countEvents(page, events, 'page_view', events.filter(({ name, documentUrl }) => name === 'page_view' && documentUrl !== origin + demo(A)).length + 1);
       assert.equal(events.filter(({ name }) => name === 'outbound_click').length, before);
       assert.equal(events.filter(({ name, documentUrl }) => name === 'page_view' && documentUrl === origin + demo(A)).length, 1);
     });
@@ -544,6 +565,137 @@ async function groot(browser, origin, mode) {
   });
 }
 
+async function images(browser, origin, dir, metadata) {
+  const inputs = await loadShareInputs(dir, metadata);
+  const base = JSON.parse(await readFile(new URL('../../scripts/share-home-baseline.json', import.meta.url), 'utf8'));
+  const files = new Map([[base.image.file, base.image]]);
+  for (const entry of metadata.catalog) {
+    const { image } = expectedDemo(entry, inputs);
+    files.set(image.file, image);
+  }
+  const { checkImage } = await import('../../scripts/check-share-pages.mjs');
+  await withPage(browser, origin, {}, async (page) => {
+    await open(page, origin, '/sitemap.xml');
+    for (const [file, expected] of files) await step(`image ${file}`, async () => {
+      const response = await fetch(`${origin}/${file}`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), expected.type);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      assert.deepEqual(checkImage(bytes, expected), []);
+      assert.deepEqual(await bitmapInfo(page, bytes, expected.type), { width: expected.width, height: expected.height });
+      return `${bytes.length} bytes, ${sha256(bytes)}`;
+    });
+    const jpeg = await readFile(path.join(dir, inputs.cards.fallback.file));
+    const sos = jpeg.indexOf(Buffer.from([0xff, 0xda]));
+    const headerJpeg = jpeg.subarray(0, sos + 2 + jpeg.readUInt16BE(sos + 2));
+    const png = await readFile(path.join(dir, 'og-cover.png'));
+    const fixture = await mkdtemp(path.join(tmpdir(), 'og-image-negative-'));
+    try {
+      for (const [bytes, type, ext] of [[headerJpeg, 'image/jpeg', 'jpg'], [png.subarray(0, 33), 'image/png', 'png']]) {
+        await step(`image-header-only-${ext}`, async () => {
+          const hash = sha256(bytes), id = `header-only-${ext}`;
+          const file = `${id}.${hash.slice(0, 10)}.${ext}`;
+          await writeFile(path.join(fixture, file), bytes);
+          const strict = await startPagesServer(fixture);
+          try {
+            const response = await fetch(`${strict.origin}/${file}`);
+            assert.equal(response.headers.get('content-type'), type);
+            const served = Buffer.from(await response.arrayBuffer());
+            const dims = ext === 'jpg' ? [1200, 630] : [2400, 1260];
+            assert.match(checkImage(served, { id, file, sha256: hash, type, width: dims[0], height: dims[1] })[0], /^V7a /);
+            await assert.rejects(bitmapInfo(page, served, type), /decode|source image/i);
+            return 'rejected';
+          } finally { await strict.close(); }
+        });
+      }
+    } finally { await rm(fixture, { recursive: true, force: true }); }
+  });
+}
+
+async function cards(browser) {
+  const tmp = await mkdtemp(path.join(tmpdir(), 'og-cards-fixture-'));
+  const documentDir = path.join(tmp, 'demo', A);
+  const output = path.join(tmp, 'output');
+  const pageFile = path.join(documentDir, 'index.html');
+  await mkdir(documentDir, { recursive: true });
+  await mkdir(output);
+  const server = await startPagesServer(tmp);
+  try {
+    const fixture = (state = {}) => `<!doctype html><canvas width="1200" height="630"></canvas>${state.external ?? ''}
+<script>
+const canvas = document.querySelector('canvas'), g = canvas.getContext('2d');
+g.fillStyle = '#32bdd1'; g.fillRect(0,0,1200,630);
+g.fillStyle = '#883454'; g.fillRect(300,120,250,350);
+canvas.parentElement.id = 'demo-canvas-mount';
+const view = window.__IMG2THREEJS_PARTS__ = {
+  model: ${JSON.stringify(state.id ?? A)},
+  prewarm: ${JSON.stringify(state.prewarm ?? 'none')},
+  subject: { triangles: ${state.triangles ?? 1} }, frame: 1,
+};
+if (${!state.paused}) requestAnimationFrame(function next() { view.frame++; requestAnimationFrame(next); });
+</script>`;
+    await writeFile(pageFile, fixture());
+    await step('cards-render-positive', async () => {
+      const info = await writeRenderCard(browser, server.origin, A, output);
+      assert.ok(info.bytes <= 120_000);
+      assert.equal(await bitmapFile(info.file), info.sha256);
+    });
+    async function bitmapFile(file) {
+      return withPage(browser, server.origin, {}, async (page) => {
+        const bytes = await readFile(path.join(output, file));
+        assert.deepEqual(await bitmapInfo(page, bytes, 'image/jpeg'), { width: 1200, height: 630 });
+        await rm(path.join(output, file));
+        return sha256(bytes);
+      });
+    }
+    for (const [name, change, message] of [
+      ['off-origin', { external: '<img src="https://example.invalid/x.png">' }, /off-origin request/],
+      ['wrong-model', { id: 'crown-chest' }, /^model mismatch \(crown-chest\)$/],
+      ['prewarm', { prewarm: 'failed' }, /^prewarm failed$/],
+      ['empty-subject', { triangles: 0 }, /^no subject geometry$/],
+      ['no-frame', { paused: true }, /^no frame drawn$/],
+    ]) await step(`cards-${name}`, async () => {
+      await writeFile(pageFile, fixture(change));
+      await assert.rejects(writeRenderCard(browser, server.origin, A, output), { message });
+      assert.deepEqual(await readdir(output), [], 'no JPEG written');
+    });
+    await step('cards-compose-off-origin', async () => {
+      const template = path.join(tmp, 'bad-compose.html');
+      await writeFile(template, '<img src="render.png"><link rel="stylesheet" href="https://example.invalid/css">');
+      await writeFile(pageFile, fixture());
+      await assert.rejects(writeRenderCard(browser, server.origin, A, output, { template }), /off-origin request/);
+      assert.deepEqual(await readdir(output), []);
+    });
+    for (const input of FALLBACK_INPUTS) {
+      const file = path.join(tmp, input);
+      await mkdir(path.dirname(file), { recursive: true });
+      await copyFile(new URL(`../../${input}`, import.meta.url), file);
+    }
+    const template = path.join(tmp, FALLBACK_TEMPLATE);
+    const fallback = await readFile(template, 'utf8');
+    const options = { template, directory: tmp, output };
+    await step('cards-fallback-positive', async () => {
+      const { record, bytes } = await writeFallback(browser, options);
+      assert.ok(bytes <= 120_000);
+      assert.equal(await bitmapFile(record.file), record.sha256);
+    });
+    await writeFile(path.join(tmp, 'extra.css'), 'body { color: red; }');
+    for (const [name, source, error] of [
+      ['network', fallback.replace('</head>', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro"></head>'), /off-origin request/],
+      ['extra-file', fallback.replace('</head>', '<link rel="stylesheet" href="../extra.css"></head>'), /unexpected local input/],
+      ['missing-face', fallback.replace(/^\s*@font-face[^\n]+font-weight: 600[^\n]+\n/m, '\n'), /font not loaded/],
+    ]) await step(`cards-fallback-${name}`, async () => {
+      assert.notEqual(source, fallback);
+      await writeFile(template, source);
+      await assert.rejects(writeFallback(browser, options), error);
+      assert.deepEqual(await readdir(output), [], 'no JPEG written');
+    });
+  } finally {
+    await server.close();
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const [, , flag, directory, mode, ...args] = process.argv;
   if (flag !== '--dist' || !directory || !mode) throw new Error('SETUP usage: e2e.mjs --dist <dir> <mode>');
@@ -570,6 +722,8 @@ async function main() {
       case '--all': await all(browser, origin, dir, ids); break;
       case '--gate-controls': await gateControls(browser, origin); break;
       case '--groot': await groot(browser, origin, args[0]); break;
+      case '--images': await images(browser, origin, dir, metadata); break;
+      case '--cards': await cards(browser); break;
       default: throw new Error(`SETUP unknown mode ${mode}`);
     }
     if (failures) process.exitCode = 1;
@@ -577,5 +731,5 @@ async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await main().catch((error) => { console.error(error.message.startsWith('SETUP') ? error.message : `SETUP ${error.stack}`); process.exitCode = 2; });
+  void main().catch((error) => { console.error(error.message.startsWith('SETUP') ? error.message : `SETUP ${error.stack}`); process.exitCode = 2; });
 }

@@ -34,7 +34,7 @@ function typecheck(target) {
   return { status, diagnostics: stdout + stderr };
 }
 
-for (const id of ids) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) for (const id of ids) {
   test(`extracted ${id} package exposes both mount surfaces and still accepts no options`, async (t) => {
     const target = await mkdtemp(path.join(tmpdir(), 'showcase-zip-'));
     t.after(() => rm(target, { recursive: true, force: true }));

@@ -1,9 +1,14 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inspectJpeg } from './share-html.mjs';
+import { escapeHtml, loadShareCatalog } from './share-pages.mjs';
+import { demoPath } from '../src/share.ts';
+import { startPagesServer } from '../tests/share/pages-server.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 export const WIDTH = 1200;
@@ -105,9 +110,173 @@ export async function writeFallback(browser, options = {}) {
   return { record, bytes: bytes.length };
 }
 
+export function admitRender(id, catalog, cards) {
+  const entry = catalog.find((entry) => entry.id === id);
+  if (!entry) throw new Error(`outside production catalog: ${id}`);
+  if (!Object.hasOwn(cards, id) || !cards[id].basis?.trim()) throw new Error(`no render clearance: ${id}`);
+  return entry;
+}
+
+function missing(error) {
+  if (error.code !== 'ENOENT') throw error;
+  return undefined;
+}
+
+export async function assertCleanTree(directory = root) {
+  if (execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: directory, encoding: 'utf8' }).trim()) {
+    throw new Error('dirty tree: commit or remove changes before capturing');
+  }
+  for (const input of ['public/baseline', 'public/mesh']) {
+    if (await lstat(path.join(directory, input)).catch(missing)) throw new Error(`ignored input exists: ${input}`);
+  }
+  const models = await readdir(path.join(directory, 'public/models')).catch(missing) ?? [];
+  const ignored = models.find((name) => /\.glb$/i.test(name));
+  if (ignored) throw new Error(`ignored input exists: public/models/${ignored}`);
+}
+
+async function isolatedContext(browser, allow, run, viewport = { width: WIDTH, height: HEIGHT }) {
+  const denied = [];
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    await context.route('**/*', (route) => {
+      const url = route.request().url();
+      if (allow(url)) return route.continue();
+      denied.push(url);
+      return route.abort();
+    });
+    const result = await run(await context.newPage()).catch((error) => {
+      if (denied.length) throw new Error(`off-origin request: ${denied[0]}`);
+      throw error;
+    });
+    if (denied.length) throw new Error(`off-origin request: ${denied[0]}`);
+    return result;
+  } finally {
+    await context.close();
+  }
+}
+
+export async function composeRenderCard(browser, picture, template = path.join(root, 'scripts/og-demo.template.html')) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'showcase-og-compose-'));
+  try {
+    const html = path.join(directory, 'index.html');
+    const render = path.join(directory, 'render.png');
+    await Promise.all([copyFile(template, html), writeFile(render, picture)]);
+    const url = pathToFileURL(html).href;
+    const allowed = new Set([url, pathToFileURL(render).href]);
+    return await isolatedContext(browser, (request) => allowed.has(request), async (page) => {
+      await page.goto(url, { waitUntil: 'load' });
+      await page.locator('img').evaluate((image) => image.decode());
+      return encodeCard(page);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+export async function captureRenderCard(browser, origin, id, { template } = {}) {
+  const url = new URL(origin);
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.origin !== origin) throw new Error('capture origin must be loopback');
+  const { waitForDemoReady } = await import('../tests/share/e2e.mjs');
+  const picture = await isolatedContext(browser, (request) => new URL(request).origin === origin, async (page) => {
+    const result = await page.goto(new URL(demoPath(id, '/'), origin).href, { waitUntil: 'domcontentloaded', timeout: 180_000 });
+    if (!result?.ok()) throw new Error(`capture document HTTP ${result?.status()}`);
+    const canvas = await waitForDemoReady(page, id);
+    // Hide DOM chrome without changing canvas size, authored camera, materials or lighting.
+    await canvas.evaluate((surface) => {
+      const visible = new Set();
+      for (let node = surface; node; node = node.parentElement ?? node.getRootNode().host) visible.add(node);
+      for (const root of new Set([...visible].map((node) => node.getRootNode()))) {
+        for (const element of root.querySelectorAll('body *')) {
+          if (!visible.has(element) && element instanceof HTMLElement) element.style.visibility = 'hidden';
+        }
+        if (root instanceof ShadowRoot) {
+          for (const element of root.querySelectorAll('*')) {
+            if (!visible.has(element) && element instanceof HTMLElement) element.style.visibility = 'hidden';
+          }
+        }
+      }
+    });
+    return canvas.screenshot({ timeout: 30_000, type: 'png' });
+  }, { width: 1200, height: 630 });
+  return composeRenderCard(browser, picture, template);
+}
+
+export async function writeRenderCard(browser, origin, id, output, options) {
+  const bytes = await captureRenderCard(browser, origin, id, options);
+  const sha = sha256(bytes);
+  const file = `${id}.${sha.slice(0, 10)}.jpg`;
+  await mkdir(output, { recursive: true });
+  await writeFile(path.join(output, file), bytes);
+  for (const old of await readdir(output)) {
+    if (old !== file && old.slice(0, -15) === id && /\.[a-f0-9]{10}\.jpg$/.test(old)) await unlink(path.join(output, old));
+  }
+  return { id, file, sha256: sha, bytes: bytes.length };
+}
+
+async function writeSheet(catalog, record, directory) {
+  const folder = directory ?? path.join(root, '.render-review');
+  await mkdir(folder, { recursive: true });
+  const fallback = path.join(directory ?? path.join(root, 'public'), record.fallback.file);
+  const renderRoot = directory ?? path.join(root, 'public/og');
+  const renders = await readdir(renderRoot).catch(missing) ?? [];
+  const figures = [];
+  async function figure(title, file, note) {
+    const bytes = await readFile(file);
+    const src = escapeHtml(path.relative(folder, file));
+    return `<figure><img width="1200" height="630" src="${src}" alt=""><figcaption>${escapeHtml(title)}
+      <br>${escapeHtml(note)} · ${bytes.length} bytes<br><code>${sha256(bytes)}</code></figcaption></figure>`;
+  }
+  figures.push(await figure('Shared fallback card', fallback, record.fallback.approved ? 'Recorded bytes' : 'Approval pending'));
+  for (const { id, title } of catalog) {
+    const card = Object.hasOwn(record.cards, id) ? record.cards[id] : undefined;
+    const candidate = card?.file ?? (directory && card ? renders.find((name) => name.slice(0, -15) === id && /\.[a-f0-9]{10}\.jpg$/.test(name)) : undefined);
+    if (candidate) figures.push(await figure(title, path.join(renderRoot, candidate), `${id} · ${card.approved ? 'Recorded bytes' : 'Approval pending'}`));
+    else figures.push(`<p><strong>${escapeHtml(title)}</strong> (${id}) — fallback card: ${escapeHtml(record.fallbackCard[id] ?? (card ? 'render approval pending' : 'not recorded'))}</p>`);
+  }
+  const output = path.join(folder, 'og-sheet.html');
+  await writeFile(output, `<!doctype html><html lang="en"><meta charset="utf-8"><title>Demo share cards</title>
+<style>body{margin:48px auto;max-width:1050px;padding:0 24px;font:16px/1.5 system-ui}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(295px,1fr));gap:20px}figure{margin:0}img{width:100%;height:auto}code{overflow-wrap:anywhere}p{margin:0}</style>
+<h1>Demo share cards</h1><p>Review the exact bytes below; a candidate does not indicate release approval.</p><main>${figures.join('\n')}</main></html>`);
+  return output;
+}
+
+async function main([mode, ...args]) {
+  if (mode === '--fallback' && !args.length) {
+    const browser = await launchChrome();
+    try { console.log(JSON.stringify(await writeFallback(browser), null, 2)); }
+    finally { await browser.close(); }
+    return;
+  }
+  const reuse = args.includes('--reuse-dist');
+  const reviewAt = args.indexOf('--review-dir');
+  const directory = reviewAt < 0 ? undefined : args[reviewAt + 1] && path.resolve(args[reviewAt + 1]);
+  if (!mode || mode === '--fallback' || (reviewAt >= 0 && !directory) || (reuse && directory)
+    || args.some((arg, index) => arg !== '--reuse-dist' && arg !== '--review-dir' && !(reviewAt >= 0 && index === reviewAt + 1))) {
+    throw new Error('Usage: make-og-demo.mjs --fallback | <id>|--all [--reuse-dist | --review-dir <directory>] | --sheet [--review-dir <directory>]');
+  }
+  const record = JSON.parse(await readFile(path.join(root, 'scripts/share-cards.json'), 'utf8'));
+  const { catalog } = await loadShareCatalog();
+  if (mode === '--sheet' && !reuse) {
+    console.log(await writeSheet(catalog, record, directory));
+    return;
+  }
+  const ids = mode === '--all' ? Object.keys(record.cards) : [mode];
+  for (const id of ids) admitRender(id, catalog, record.cards);
+  await assertCleanTree();
+  if (!reuse) execFileSync('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
+  const output = directory ?? path.join(root, reuse ? '.render-review/og-draft' : 'public/og');
+  const server = await startPagesServer(path.join(root, 'dist'));
+  let browser;
+  try {
+    browser = await launchChrome();
+    for (const id of ids) console.log(JSON.stringify(await writeRenderCard(browser, server.origin, id, output)));
+    if (directory) await copyFile(path.join(root, 'public', record.fallback.file), path.join(directory, record.fallback.file));
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.argv[2] !== '--fallback') throw new Error('Usage: make-og-demo.mjs --fallback');
-  const browser = await launchChrome();
-  try { console.log(JSON.stringify(await writeFallback(browser), null, 2)); }
-  finally { await browser.close(); }
+  void main(process.argv.slice(2)).catch((error) => { console.error(error.message); process.exitCode = 1; });
 }

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFile, writeFile, mkdir, rm, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { createServer } from 'vite';
 import { checkDemoHtml, checkHome, checkImage, checkSharePages, sha256 } from './check-share-pages.mjs';
 import { expectedDemo, loadShareCatalog, loadShareInputs, root, writeSharePages } from './share-pages.mjs';
 import { parseHead, parseFallback } from './share-html.mjs';
 import { startPagesServer } from '../tests/share/pages-server.mjs';
+import { admitRender, assertCleanTree } from './make-og-demo.mjs';
 
 const cards = JSON.parse(await readFile(new URL('./share-cards.json', import.meta.url)));
 const baseline = JSON.parse(await readFile(new URL('./share-home-baseline.json', import.meta.url)));
@@ -219,6 +222,62 @@ test('a new catalog demo gets a page, fallback card and canonical share URL with
   await verify((await f.check({ only: 'V11' })).issues, `V11 ${id}: shareUrl missing`);
   await rm(f.page(id));
   await verify((await f.check({ only: 'V1' })).issues, `V1 ${id}: missing page`);
+});
+
+test('render admission rejects unknown and non-cleared demos', async () => {
+  const { catalog } = await loadShareCatalog();
+  const approved = ['starship-super-heavy', 'low-poly-humanoid', 'bmx-endurance', 'issaca-shotgun', 'warhauler', 'crown-chest'];
+  assert.deepEqual(Object.keys(cards.cards).sort(), approved.sort());
+  assert.equal(admitRender('bmx-endurance', catalog, cards.cards).id, 'bmx-endurance');
+  assert.throws(() => admitRender('unknown', catalog, cards.cards), /outside production catalog: unknown/);
+  assert.throws(() => admitRender('robin-nami-sunny', catalog, cards.cards), /outside production catalog: robin-nami-sunny/);
+  assert.throws(() => admitRender('sora', catalog, cards.cards), /no render clearance: sora/);
+});
+
+test('a DEV-only entry cannot produce a page, sitemap link, or capture admission in either mode', async (t) => {
+  const src = await mkdtemp(path.join(tmpdir(), 'share-dev-catalog-'));
+  t.after(() => rm(src, { recursive: true, force: true }));
+  await mkdir(path.join(src, 'src'));
+  const id = 'dev-fixture-private';
+  await writeFile(path.join(src, 'src/share-catalog.ts'), `
+export const shareCatalog = [${JSON.stringify(a)}, ...(import.meta.env.DEV ? [${JSON.stringify({ ...a, id })}] : [])];
+`);
+  await writeFile(path.join(src, 'src/site-data.ts'), `export const SITE_URL = ${JSON.stringify(site)};`);
+  const control = await createServer({ root: src, configFile: false, logLevel: 'silent',
+    server: { middlewareMode: true, hmr: false }, define: { 'import.meta.env.DEV': 'true' } });
+  try {
+    const { shareCatalog } = await control.ssrLoadModule('/src/share-catalog.ts');
+    assert.ok(shareCatalog.some((entry) => entry.id === id), 'the fixture really exists when DEV is true');
+  } finally { await control.close(); }
+  for (const mode of ['development', 'production']) {
+    const { catalog } = await loadShareCatalog(src, mode);
+    const f = await fixture(t, { catalog, cardRecords: { ...cards, cards: {}, fallbackCard: {} } });
+    await f.generate();
+    assert.deepEqual(await readdir(path.join(f.dir, 'demo')), [a.id]);
+    assert.ok(!(await readFile(path.join(f.dir, 'sitemap.xml'), 'utf8')).includes(id));
+    assert.ok(!(await readdir(f.dir)).some((file) => file.includes(id)));
+    assert.throws(() => admitRender(id, catalog, { [id]: record }), /outside production catalog/);
+    assert.throws(() => admitRender('robin-nami-sunny', catalog, cards.cards), /outside production catalog/);
+  }
+});
+
+test('capture tree guard rejects both dirty files and ignored local inputs', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'og-tree-fixture-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  execFileSync('git', ['init', '--quiet'], { cwd: dir });
+  await writeFile(path.join(dir, '.git/info/exclude'), 'public/baseline/\npublic/mesh/\npublic/models/*.glb\n');
+  await assertCleanTree(dir);
+  await writeFile(path.join(dir, 'dirty'), 'dirty');
+  await assert.rejects(assertCleanTree(dir), /dirty tree/);
+  await rm(path.join(dir, 'dirty'));
+  for (const directory of ['public/baseline', 'public/mesh']) {
+    await mkdir(path.join(dir, directory), { recursive: true });
+    await assert.rejects(assertCleanTree(dir), { message: `ignored input exists: ${directory}` });
+    await rm(path.join(dir, directory), { recursive: true });
+  }
+  await mkdir(path.join(dir, 'public/models'), { recursive: true });
+  await writeFile(path.join(dir, 'public/models/private.glb'), '');
+  await assert.rejects(assertCleanTree(dir), /ignored input exists: public\/models\/private.glb/);
 });
 
 test('release requires recorded reasons and byte-bound provenance; revocation changes the page to fallback', async (t) => {
