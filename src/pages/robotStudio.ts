@@ -38,7 +38,7 @@ const REST_CROSSFADE = 0.35;
 const STUDIO_MARKUP = [
   '<main class="robot-studio" aria-label="Man robot segment color studio">',
   '  <header class="robot-topbar">',
-  '    <a class="robot-back" href="#/" aria-label="Back to showcase gallery"><span aria-hidden="true">←</span><span>Gallery</span></a>',
+  `    <a class="robot-back" href="${import.meta.env.BASE_URL}" aria-label="Back to showcase gallery"><span aria-hidden="true">←</span><span>Gallery</span></a>`,
   '    <div class="robot-wordmark"><span class="robot-mark">3D</span><span>IMG2THREEJS <i>/</i> SHOWCASE</span></div>',
   '    <div class="robot-header-state" id="robot-header-state"><span class="robot-state-dot"></span><span>Loading source surface</span></div>',
   '  </header>',

@@ -21,3 +21,5 @@ export const lensStudio = {
   linkLabel: 'Open Lens Studio',
   viewLabel: 'Live 3D on open',
 } as const;
+
+export const lensDocumentTitle = lensStudio.title + ' · img2threejs';

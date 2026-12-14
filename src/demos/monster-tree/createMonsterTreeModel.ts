@@ -148,7 +148,7 @@ function populate(group: THREE.Group, options: RigOptions): void {
   group.userData.mountViewerInteraction=(viewer:Viewer):(()=>void)=>{
     // Preview/workbench still pumps scenery: always register model teardown, even
     // though keyboard capture and HUD belong only to the dedicated game route.
-    if(disposed||window.location.hash.split('?')[0]!=='#/demo/monster-tree')return disposeModel;
+    if(disposed||viewer.surface!=='viewer')return disposeModel;
     game=new GrootGame(actor,runner,vfx,viewer);
     group.userData.sculptRuntime.diagnostics.game=game;
     return disposeModel;

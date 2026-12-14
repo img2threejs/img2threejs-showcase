@@ -1,5 +1,5 @@
 import { StudioDom } from './dom';
-import { lensStudio } from './exhibit';
+import { lensDocumentTitle } from './exhibit';
 import { makeStage, type Stage } from './stage';
 import { Studio } from './studio';
 
@@ -7,7 +7,7 @@ import { Studio } from './studio';
  * renderer is waiting for its local surface data, or after a failed load. */
 export function renderLensStudio(mount: HTMLElement, _id: string, current: () => boolean) {
   const priorTitle = document.title;
-  const title = lensStudio.title + ' · img2threejs';
+  const title = lensDocumentTitle;
   let session: AbortController | undefined;
   let dom: StudioDom | undefined;
   let studio: Studio | undefined;

@@ -17,7 +17,7 @@ export const markup = `<main id="room" aria-label="EOS M6 lens studio">
         <button data-part="focus" aria-label="Inspect focus ring"><span></span></button>
       </div>
       <header>
-        <a class="brand" href="#/" aria-label="Canon EOS M6 · Back to img2threejs" title="Back to img2threejs">
+        <a class="brand" href="${import.meta.env.BASE_URL}" aria-label="Canon EOS M6 · Back to img2threejs" title="Back to img2threejs">
           <svg viewBox="0 0 225 52" role="img" aria-label="Canon">
             <path id="wordmark" fill-rule="evenodd" />
           </svg>

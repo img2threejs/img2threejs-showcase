@@ -4,7 +4,7 @@
  * - `home`      → the workbench (`#/`), the landing experience.
  * - `workbench` → the workbench focused on one exhibit (`#/x/:id`), so an exhibit is shareable
  *                 without leaving the workbench.
- * - `demo`      → a dedicated full-screen study (`#/demo/:id`). Three.js entries use the
+ * - `demo`      → a dedicated full-screen study (`/demo/:id/` or a legacy hash). Three.js entries use the
  *                 inspector and capture globals published by `pages/demo.ts`:
  *                 `__IMG2THREEJS_VIEWER__` / `__IMG2THREEJS_RUNTIME__` / `__IMG2THREEJS_PARTS__`.
  *                 PixiJS entries use `pages/pixi-demo.ts`, without Three.js camera/capture
@@ -44,14 +44,21 @@ export function parseRoute(hash: string): Route {
   return { name: 'home' };
 }
 
-export function currentRoute(): Route {
-  return parseRoute(window.location.hash);
+export function demoIdFromPath(pathname: string, base = '/'): string | undefined {
+  const prefix = `${base}demo/`;
+  if (!pathname.startsWith(prefix)) return undefined;
+  return /^([^/]+)(?:\/(?:index\.html)?)?$/.exec(pathname.slice(prefix.length))?.[1];
 }
 
-export function onRouteChange(handler: (route: Route) => void): () => void {
-  const listener = (): void => handler(currentRoute());
-  window.addEventListener('hashchange', listener);
-  return () => window.removeEventListener('hashchange', listener);
+export function currentRoute(base = '/'): Route {
+  const { pathname, hash } = window.location;
+  const id = demoIdFromPath(pathname, base);
+  return id === undefined ? parseRoute(hash) : { name: 'demo', id };
+}
+
+export function onRouteChange(handler: () => void): () => void {
+  window.addEventListener('hashchange', handler);
+  return () => window.removeEventListener('hashchange', handler);
 }
 
 export function navigate(hash: string): void {

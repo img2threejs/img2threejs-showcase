@@ -4,6 +4,8 @@ import { isCaptureRun } from './capture-run';
 import { initAnalytics, reportableLocation, trackPageView } from './analytics';
 import { getPixiDemo } from './pixi/registry';
 import { lensStudio } from './eos-m6-lens-studio/exhibit';
+import { needsDemoCatalog, planNavigation } from './share';
+import { BASE } from './site-data';
 
 const app = document.getElementById('app')!;
 
@@ -51,7 +53,7 @@ function renderRouteFallback(route: Route): void {
     app.setAttribute('aria-busy', 'true');
     app.innerHTML = `<main class="seo-fallback-main" aria-live="polite"
       style="width:100%;height:100dvh;padding:2rem;display:grid;place-items:center;background:#f1f2f8;color:#121216">
-      <a href="#/" style="position:absolute;left:2.5vw;top:3vh">Back to the showcase</a>
+      <a href="${BASE}" style="position:absolute;left:2.5vw;top:3vh">Back to the showcase</a>
       <p style="margin:0;color:#575b66;text-align:center">Loading ${escapeHtml(lensStudio.title)}…</p>
     </main>`;
     return;
@@ -72,7 +74,7 @@ function renderRouteFallback(route: Route): void {
   app.setAttribute('aria-busy', 'true');
   app.innerHTML = `
     <header class="seo-fallback-head">
-      <a href="#/" aria-label="img2threejs home">img<span>2</span>threejs</a>
+      <a href="${BASE}" aria-label="img2threejs home">img<span>2</span>threejs</a>
       <a href="https://github.com/img2threejs/img2threejs">View the Open-Source Project</a>
     </header>
     <main class="seo-fallback-main" aria-live="polite">
@@ -80,10 +82,10 @@ function renderRouteFallback(route: Route): void {
       <h1>${escapeHtml(subject)}</h1>
       <p>${description}</p>
       <nav aria-label="Showcase shortcuts">
-        ${isDemo ? '<a href="#/">Back to the showcase</a>' : ''}
-        <a href="#/x/awp-medusa-v2">AWP Medusa procedural model</a>
-        <a href="#/x/warrior">Rigged mouse warrior character</a>
-        <a href="#/x/girl-character">Dual-sword procedural character</a>
+        ${isDemo ? `<a href="${BASE}">Back to the showcase</a>` : ''}
+        <a href="${BASE}#/x/awp-medusa-v2">AWP Medusa procedural model</a>
+        <a href="${BASE}#/x/warrior">Rigged mouse warrior character</a>
+        <a href="${BASE}#/x/girl-character">Dual-sword procedural character</a>
       </nav>
     </main>`;
 }
@@ -124,8 +126,8 @@ function routeTitle(route: Route): string {
  * Reports each browser navigation exactly once and immediately. Passing the location explicitly
  * also makes the event immune to a later hash change in the same task.
  */
-function reportRouteView(route: Route): void {
-  trackPageView(routeTitle(route), reportableLocation());
+function reportRouteView(route: Route, options?: { restored?: boolean }): void {
+  trackPageView(routeTitle(route), reportableLocation(), options);
 }
 
 async function mountRoute(route: Route, generation: number): Promise<void> {
@@ -227,20 +229,44 @@ function render(route: Route): void {
   }, ROUTE_TRANSITION_MS);
 }
 
-/**
- * Before the first render, so an event fired during mount is queued on `dataLayer` rather than
- * dropped. Sends nothing on a capture run, an automated browser, a non-production host, or for a
- * visitor who has opted out — `analytics.ts` owns all four decisions.
- */
-initAnalytics();
+let navigationGeneration = 0;
 
-function handleRoute(route: Route): void {
-  render(route);
-  reportRouteView(route);
+function handleNavigation(cold: boolean): void {
+  const generation = ++navigationGeneration;
+  const { pathname, hash, search } = window.location;
+  const address = { pathname, hash, search };
+  const flags = { cold, capture: isCaptureRun(), base: BASE };
+
+  function applyPlan(hasDemo: (id: string) => boolean): void {
+    if (generation !== navigationGeneration) return;
+    const plan = planNavigation(address, flags, hasDemo);
+    if (plan.kind === 'leave') {
+      window.location.replace(plan.url);
+      return;
+    }
+    if (plan.kind === 'tidy') window.history.replaceState(null, '', plan.url);
+    // Before mounting, but never on a document that is only redirecting.
+    initAnalytics();
+    render(plan.route);
+    reportRouteView(plan.route);
+  }
+
+  if (needsDemoCatalog(address, flags)) {
+    void import('./share-catalog').then(({ hasDemo }) => applyPlan(hasDemo), (error: unknown) => {
+      if (generation !== navigationGeneration) return;
+      console.error('Failed to load the demo catalog', error);
+      renderRouteLoadError(currentRoute(BASE));
+    });
+  } else {
+    applyPlan(() => false);
+  }
 }
 
-onRouteChange(handleRoute);
-handleRoute(currentRoute());
+onRouteChange(() => handleNavigation(false));
+handleNavigation(true);
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) reportRouteView(currentRoute(BASE), { restored: true });
+});
 
 /**
  * Page views follow the route rather than the mount. The workbench deliberately stays mounted

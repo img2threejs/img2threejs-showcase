@@ -8,6 +8,7 @@ export interface DemoMetadata {
   subjectClass: 'object' | 'character';
   /** 1-2 sentences */
   blurb: string;
+  shareDescription?: string;
   referenceImage: string;
   /**
    * WHAT THE RECONSTRUCTION WAS MEASURED FROM, which is the single most important thing to know when

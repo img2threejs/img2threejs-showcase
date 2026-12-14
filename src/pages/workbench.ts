@@ -1022,6 +1022,7 @@ export function renderWorkbench(
 
     if (token !== loadToken || disposed) return;
     const v = new Viewer(canvasMount, {
+      surface: 'workbench',
       cameraPosition: demo.cameraPosition,
       cameraTarget: demo.cameraTarget,
       cameraFov: demo.cameraFov,

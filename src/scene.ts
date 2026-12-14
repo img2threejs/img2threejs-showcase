@@ -4,6 +4,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { fitDistance, fitScale, subjectExtent, type SubjectExtent } from './framing';
 
 export interface ViewerOptions {
+  /** Embedded workbench by default; only a dedicated viewer may take stage-level input. */
+  surface?: 'viewer' | 'workbench';
   /** Install per-demo lights into the scene. Falls back to a neutral studio rig. */
   installLights?: (scene: THREE.Scene) => void;
   cameraPosition?: [number, number, number];
@@ -172,6 +174,7 @@ function makeGradientBackground(inner: string, outer: string): THREE.CanvasTextu
  * Call dispose() before mounting a different demo to free GPU resources.
  */
 export class Viewer {
+  readonly surface: NonNullable<ViewerOptions['surface']>;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
@@ -284,6 +287,7 @@ export class Viewer {
   private fogBase: { near: number; far: number } | null = null;
 
   constructor(mount: HTMLElement, options: ViewerOptions = {}) {
+    this.surface = options.surface ?? 'workbench';
     this.mount = mount;
 
     // A mask capture keeps the same camera and draw list as the white studio

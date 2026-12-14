@@ -3,7 +3,7 @@ import { getDemo, loadDemo } from '../demos/registry';
 import { Viewer, type PartInfo } from '../scene';
 import { navigate } from '../router';
 
-import { brand, extractVersion, escapeAttr, GITHUB_CORE as GITHUB_URL } from '../site-data';
+import { BASE, brand, extractVersion, escapeAttr, GITHUB_CORE as GITHUB_URL } from '../site-data';
 import { createLoader, whenViewerReady } from '../loader';
 import {
   EXPORT_FORMATS,
@@ -106,7 +106,7 @@ export async function renderDemo(
   mount.innerHTML = `
     <div class="demo-page" data-inspector-open="${expanded}">
       <div class="demo-canvas-mount" id="demo-canvas-mount"></div>
-      <a class="back-link" href="#/" aria-label="Back to Showcase">
+      <a class="back-link" href="${BASE}" aria-label="Back to Showcase">
         <span class="back-arrow" aria-hidden="true">&larr;</span>
         <span class="back-text">Back to Showcase</span>
       </a>
@@ -467,6 +467,7 @@ export async function renderDemo(
     : createLoader(canvasMount, demo.prewarm ? 'Precomputing field' : 'Building geometry');
 
   const viewer = new Viewer(canvasMount, {
+    surface: 'viewer',
     cameraPosition,
     cameraTarget: demo.cameraTarget,
     cameraFov: demo.cameraFov,

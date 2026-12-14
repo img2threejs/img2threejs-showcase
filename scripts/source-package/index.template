@@ -42,6 +42,7 @@ async function buildShowcase(scene: THREE.Scene, demo: DemoEntry, installLights:
 export async function mountShowcase(host: HTMLElement, options: ViewerOptions = {}) {
   const demo = await loadShowcase();
   const viewer = new Viewer(host, {
+    surface: 'viewer',
     cameraPosition: demo.cameraPosition,
     cameraTarget: demo.cameraTarget,
     cameraFov: demo.cameraFov,

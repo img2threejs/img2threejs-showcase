@@ -23,8 +23,10 @@
  */
 
 import { isCaptureRun } from './capture-run';
+import { reportablePath } from './share';
 import {
   ANALYTICS_HOSTS,
+  BASE,
   CURRENT_VERSION,
   GA_MEASUREMENT_ID,
   GA_MEASUREMENT_ID_PLACEHOLDER,
@@ -288,14 +290,11 @@ export function resetExhibitOnceKeys(exhibitId: string): void {
  * report that lists every exhibit and content page, and one that lists `/` eleven thousand times.
  */
 export function reportableLocation(): string {
-  const { origin, pathname, hash, search } = window.location;
-  const route = hash.replace(/^#\/?/, '').split('?')[0];
-  const base = pathname.endsWith('/') ? pathname : `${pathname}/`;
-  return `${origin}${base}${route}${search}`;
+  return window.location.origin + reportablePath(window.location, BASE);
 }
 
-export function trackPageView(title: string, pageLocation = reportableLocation()): void {
-  const pageReferrer = previousPageLocation
+export function trackPageView(title: string, pageLocation = reportableLocation(), { restored = false } = {}): void {
+  const pageReferrer = restored ? undefined : previousPageLocation
     ?? (initialPageViewHandled ? undefined : document.referrer || undefined);
   const sent = track('page_view', {
     page_location: pageLocation,

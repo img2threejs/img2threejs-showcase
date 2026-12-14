@@ -2,7 +2,7 @@
 import 'pixi.js/browser';
 import { Application } from 'pixi.js';
 import type { Container } from 'pixi.js';
-import type { PixiDemoMetadata } from './registry';
+import { pixiDocumentTitle, type PixiDemoMetadata } from './registry';
 
 export interface PixiShowcaseArtwork {
   root: Container;
@@ -58,7 +58,8 @@ export async function mountPixiShowcase(
   const compact = matchMedia('(max-width: 860px), (max-height: 520px)');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const previousTitle = document.title;
-  document.title = `${metadata.title} — PixiJS Showcase`;
+  const title = pixiDocumentTitle(metadata);
+  document.title = title;
 
   let expanded = !compact.matches;
   let userToggled = false;
@@ -116,7 +117,7 @@ export async function mountPixiShowcase(
     root.removeEventListener('keydown', onKey);
     await disposeRendering();
     root.dataset.state = 'disposed';
-    if (document.title === `${metadata.title} — PixiJS Showcase`) {
+    if (document.title === title) {
       document.title = previousTitle;
     }
   })();
