@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
-import { createSourceArchive, sourceCatalog } from '../../scripts/source-archives.mjs';
+import { createSourceArchive, filesBelow, sourceCatalog } from '../../scripts/source-archives.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
 const ids = ['bmx-endurance', 'monster-tree'];
@@ -15,8 +15,7 @@ export async function extractSource(id, target) {
   const catalog = await sourceCatalog(root);
   const entry = catalog.find((item) => item.id === id);
   assert.ok(entry, id);
-  const publicFiles = execFileSync('git', ['ls-files', '-z', 'public/'], { cwd: root, encoding: 'utf8' })
-    .split('\0').filter(Boolean).map((file) => file.slice('public/'.length));
+  const publicFiles = await filesBelow(path.join(root, 'public'));
   const zip = await createSourceArchive(root, entry, publicFiles);
   for (const [name, bytes] of Object.entries(unzipSync(zip))) {
     const file = path.join(target, name);
