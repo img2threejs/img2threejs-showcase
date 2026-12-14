@@ -250,6 +250,7 @@ const THIRD_PARTY: Array<{ holder: string; subjects: string }> = [
     subjects: 'the characters and house in “Doraemon House”',
   },
   { holder: 'Sony Group Corporation', subjects: 'WF-1000XM3 earbuds and charging case' },
+  { holder: 'Canon Inc.', subjects: 'Canon EOS M6, EVF-DC2, EF–EOS M adapter and EF and EF-M lenses' },
   { holder: 'Gerber Gear', subjects: 'the Paracord Knife' },
 ];
 
@@ -279,6 +280,18 @@ function attributionDrawer(): string {
     </p>
 
     <dl class="dr-defs">${rows}</dl>
+
+    <h3 class="dr-h3">Canon EOS M6 · Lens Studio</h3>
+    <p class="dr-copy">
+      The <a href="#/demo/eos-m6-lens-studio">Lens Studio</a> study uses the
+      <a href="https://www.canon.co.uk/store/canon-eos-m6-body-silver/1725C041/" target="_blank" rel="noopener noreferrer">Canon Store</a>
+      and <a href="https://www.cameralabs.com/canon-eos-m6-review/" target="_blank" rel="noopener noreferrer">CameraLabs</a>
+      as references for the silver body. The macro model adapts Lucasbosch’s photograph
+      <a href="https://commons.wikimedia.org/wiki/File:Canon_EF_180mm_f3.5L_Macro_USM_front_angled.jpg" target="_blank" rel="noopener noreferrer">Canon EF 180mm f3.5L Macro USM front angled</a>.
+      We reconstructed its profile, markings and glass and lit the model in a virtual studio.
+      The adapted macro artwork and its renderings, including the gallery preview, use
+      <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>.
+    </p>
 
     <h3 class="dr-h3">What is actually licensed under Apache 2.0</h3>
     <p class="dr-copy">
