@@ -2,7 +2,9 @@
   "fallback": {
     "file": "og-fallback.899f6df25e.jpg",
     "sha256": "899f6df25e5279630a6cf60ad43657375c1fa1b95003ec4ece2e1755a0022320",
-    "approval": "pending",
+    "approved": "2026-12-14",
+    "clearance": "owner",
+    "reference": "item 321 e7317",
     "basis": "item 321 e7137: first-party picture, no render and no reference",
     "generator": "scripts/make-og-demo.mjs --fallback",
     "inputs": {
@@ -13,12 +15,42 @@
     "alt": "The img2threejs wordmark over an abstract wireframe landscape: live Three.js model showcases."
   },
   "cards": {
-    "starship-super-heavy": { "basis": "item 321 e7137" },
-    "low-poly-humanoid": { "basis": "item 321 e7137" },
-    "bmx-endurance": { "basis": "item 321 e7137" },
-    "issaca-shotgun": { "basis": "item 321 e7137" },
-    "warhauler": { "basis": "item 321 e7137" },
-    "crown-chest": { "basis": "item 321 e7137" }
+    "starship-super-heavy": {
+      "basis": "item 321 e7137", "clearance": "owner", "reference": "item 321 e7317", "approved": "2026-12-14",
+      "credit": "Jinliang Guo",
+      "file": "starship-super-heavy.dbf1e8f685.jpg",
+      "sha256": "dbf1e8f685dc7d5da09565c0651b8ed8a9831543377ed1dc9ebb5df8a068a7e0"
+    },
+    "low-poly-humanoid": {
+      "basis": "item 321 e7137", "clearance": "owner", "reference": "item 321 e7317", "approved": "2026-12-14",
+      "credit": "Hoài Nhớ",
+      "file": "low-poly-humanoid.1fe4bae8bb.jpg",
+      "sha256": "1fe4bae8bb78eadd8781aa6f01c82a9813c3ea00d49832483152de2f65d9fb43"
+    },
+    "bmx-endurance": {
+      "basis": "item 321 e7137", "clearance": "owner", "reference": "item 321 e7317", "approved": "2026-12-14",
+      "credit": "Hoài Nhớ",
+      "file": "bmx-endurance.a71c544eb4.jpg",
+      "sha256": "a71c544eb4046d8bc4f519b1a9386cf401355f136f3c19035f5b0d9cd6f4324f"
+    },
+    "issaca-shotgun": {
+      "basis": "item 321 e7137", "clearance": "owner", "reference": "item 321 e7317", "approved": "2026-12-14",
+      "credit": "Hoài Nhớ",
+      "file": "issaca-shotgun.4d3cd2d0ce.jpg",
+      "sha256": "4d3cd2d0ce8e36fbe97323ad55938b09d2185c5bed1a05889e6c83c17151c902"
+    },
+    "warhauler": {
+      "basis": "item 321 e7137", "clearance": "owner", "reference": "item 321 e7317", "approved": "2026-12-14",
+      "credit": "Hoài Nhớ",
+      "file": "warhauler.fe47218f64.jpg",
+      "sha256": "fe47218f64a7fcda79e222ddb0ebdfd21215df111d18c24415e3767da1651870"
+    },
+    "crown-chest": {
+      "basis": "item 321 e7137", "clearance": "owner", "reference": "item 321 e7317", "approved": "2026-12-14",
+      "credit": "Hoài Nhớ",
+      "file": "crown-chest.2220c28fde.jpg",
+      "sha256": "2220c28fdecaeecad907f065eb90c5d509d8510b287ed7c91fb9183e95446530"
+    }
   },
   "fallbackCard": {
     "eos-m6-lens-studio": "Licence needs attribution",

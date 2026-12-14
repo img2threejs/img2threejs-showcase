@@ -208,6 +208,8 @@ test('a new catalog demo gets a page, fallback card and canonical share URL with
   const { catalog } = await loadShareCatalog();
   const id = 'new-catalog-fixture';
   const f = await fixture(t, { catalog: [...catalog, { ...a, id }], cardRecords: cards });
+  await mkdir(path.join(f.dir, 'og'));
+  for (const { file } of Object.values(cards.cards)) if (file) await writeFile(path.join(f.dir, 'og', file), await readFile(path.join(root, 'public/og', file)));
   assert.equal(await f.generate(), catalog.length + 1);
   const html = await readFile(f.page(id), 'utf8');
   const { entries } = parseHead(html);
