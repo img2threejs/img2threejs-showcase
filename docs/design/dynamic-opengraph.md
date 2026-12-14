@@ -1,9 +1,10 @@
 # Dynamic OpenGraph per showcase demo
 
 Status: design, not implemented. Base `8f79d4fe6bfe1af02e44bff94e25b62f629b6111` (`origin/main`, 2026-12-14).
-Revision 2 (2026-12-14) answers the second independent review, of revision 1 (`5958719`).
-Revision 1 answered the review of revision 0 (`922b259`). The outcome per finding is in
-section 11.
+Revision 3 (2026-12-14) answers the third independent review, of revision 2 (`c79947e`), and
+records the owner's decisions on image rights, the fallback card and the home page (item 321,
+event e7137; section 10). Revision 2 answered the review of revision 1 (`5958719`), revision 1
+the review of revision 0 (`922b259`). The outcome per finding is in section 11.
 
 Evidence labels used below: **[observed]** = read from the repo or measured in this session,
 **[probe]** = result of a throwaway run outside the repo (`/tmp`), **[unverified]** = not
@@ -16,12 +17,15 @@ established here; the test plan or the owner must confirm it.
 The page behind a demo link serves that demo's own title, description and image, so the link
 pasted into Slack, Facebook, X, Discord, Zalo or iMessage can show them. Which of those fields a
 client displays is the client's choice (section 3, "What each client can be promised"). The home
-page keeps the current default card.
+page keeps its current head and its current card, unchanged.
 
-"That demo's image" means a card made from the demo's own render, when the owner has recorded
-that this exact picture may be redistributed. Every other demo serves its own title and
-description over the default image; each such demo is listed with a reason and approved by the
-owner (section 4, sign-off S1).
+Three images, never mixed up below:
+
+- **Render card**: a card made from a demo's own render. Exactly six demos have one, cleared by
+  the owner (section 10, D1).
+- **Fallback card**: one new shared picture with no render, no reference and no third-party
+  artwork in it. The other 26 demos serve their own title and description over it (D2).
+- **Home card**: `public/og-cover.png`, used by the home page only, as today (D3).
 
 ### Non-goals
 
@@ -29,7 +33,7 @@ owner (section 4, sign-off S1).
   reaches the server as `GET /`; no change on our side can give it a per-demo card (see 2.1).
   Such links keep opening the right demo for people.
 - Per-exhibit cards for the workbench route `#/x/<id>` and the drawer routes. They are the home
-  surface and keep the default card (Q3).
+  surface and keep the home card (Q3).
 - OG tags for the seven standalone experiences (`iphone-duo.html`, `greenvale.html`,
   `skybound-adventure.html`, `/phoenix/`, `/living-room/`, `/modern-bedroom/`,
   `/warm-modern-house/`). Acceptance covers the **32 catalog viewer routes**, not all 39 archive
@@ -37,8 +41,9 @@ owner (section 4, sign-off S1).
 - Moving off GitHub Pages, adding a server, an edge function, a paid API or a third-party
   prerender service.
 - Rendering images during the CI build.
-- Publishing any reference photo, supplied or private. Cards are made from the render only, and
-  only from a render the owner has cleared (section 4).
+- Publishing any reference photo, supplied or private. Render cards are made from the render
+  only, and only for the six ids the owner has cleared (section 4).
+- Changing the home page's head or its image, or using the home card on any demo page (D3).
 - Any change to repository policy, Cloudflare settings or cache purging.
 
 ### Files in scope for the implementation
@@ -48,24 +53,25 @@ owner (section 4, sign-off S1).
 | `src/share.ts` (new) | Pure helpers, no `import.meta.env`: `demoPath(id, base)`, `planNavigation`, `reportablePath`, `shareDescription`. |
 | `src/share-catalog.ts` (new) | The one union of the three catalogs as `ShareEntry[]`, plus `hasDemo(id)`. |
 | `src/router.ts`, `src/main.ts` | Demo route addressable by path; `planNavigation` applied before the first render and on `hashchange`; fallback links rooted at `BASE`. |
-| `src/scene.ts`, `src/pages/demo.ts`, `src/pages/workbench.ts` | `ViewerOptions.surface?: 'viewer' \| 'workbench'`, default `'workbench'`; both pages pass it explicitly. |
+| `src/scene.ts`, `src/pages/demo.ts`, `src/pages/workbench.ts` | `ViewerOptions.surface?: 'viewer' \| 'workbench'`, default `'workbench'`; both pages pass it explicitly. `Viewer.subjectStats()`, the model-root geometry measure of the identity gate (8.3). |
 | `src/demos/monster-tree/createMonsterTreeModel.ts` | Game decision reads `viewer.surface`, not `location.hash` (B1). |
 | `scripts/source-package/index.template` | `mountShowcase` supplies `surface: 'viewer'`. Its signature does not change; `example.template` and `scripts/source-archives.mjs` are not edited and are covered by the new ZIP test (R2-1). |
 | `scripts/test-groot-streaming-ownership.mjs` | Line 71 passes `{surface:'workbench'}` explicitly. |
 | `tests/share/source-zip.test.mjs` (new) | Generates generic source ZIPs in memory, extracts them to a temp directory and typechecks them. Publishes nothing. |
 | `src/pages/workbench.ts`, `src/eos-m6-lens-studio/exhibit.ts`, `src/content.ts` | Demo anchors emit the canonical path; in-site click rule; one copy-link control. |
-| `src/pages/demo.ts`, `src/pages/pixi-demo.ts`, `src/pages/robotStudio.ts`, `src/eos-m6-lens-studio/markup.ts` | Back links point at `BASE`, not `#/`. The three non-generic shells put `data-demo-id` on their route root; `demo.ts` adds a `prewarm` state to the QA part manifest (R2-7). |
-| `src/eos-m6-lens-studio/index.ts`, `src/pixi/showcase.ts` | The document-title string each one writes becomes an exported value shared with the generator (R2-3). |
-| `src/analytics.ts`, `src/main.ts` | `reportableLocation()` keeps reporting `/demo/<id>` (no new GA rows); one page view when a document is restored from the back/forward cache (R2-3). |
+| `src/pages/demo.ts`, `src/pages/pixi-demo.ts`, `src/pages/robotStudio.ts`, `src/eos-m6-lens-studio/markup.ts` | Back links point at `BASE`, not `#/`. The three non-generic shells put `data-demo-id` on their route root; `demo.ts` adds `prewarm` and `subject` to the QA part manifest; `workbench.ts` publishes the same two facts for its preview (R2-7, R3-C). |
+| `src/eos-m6-lens-studio/exhibit.ts`, `src/pixi/registry.ts` | Each exports its document title from metadata that imports no renderer. `src/eos-m6-lens-studio/index.ts` and `src/pixi/showcase.ts` import it from there; nothing imports a title from a renderer (R3-B). |
+| `src/analytics.ts`, `src/main.ts` | `reportableLocation()` keeps reporting `/demo/<id>` (no new GA rows); one page view, without `page_referrer`, when a document is restored from the back/forward cache (R2-3, R3-D). |
 | `src/demos/registry.ts`, `src/pixi/registry.ts` | `shareDescription?: string` on the existing entry types. |
 | `index.html` | Markers around the per-page head block (canonical through JSON-LD) and the fallback body; intro bootstrap reads the path. |
 | `scripts/share-pages.mjs` (new) | Generator: `dist/demo/<id>/index.html`, `dist/sitemap.xml`. |
 | `scripts/check-share-pages.mjs`, `scripts/share-html.mjs` (new) | Build-failing check over `dist/`; strict head tokenizer used only by the check. |
-| `scripts/share-cards.json` (new) | Owner-held record: approval of the default image, each cleared card with its rights and SHA-256, each default-image id with its reason. |
-| `scripts/share-home-baseline.json` (new) | Pinned social/SEO values of the home document and the default image's SHA-256 and size (R2-5). |
+| `scripts/share-cards.json` (new) | Owner-held record: the fallback card with its provenance and SHA-256, each of the six render cards with its clearance, credit and SHA-256, each fallback-card id with its reason. |
+| `scripts/share-home-baseline.json` (new) | Pinned social/SEO values of the home document and the home card's SHA-256 and size (R2-5). |
 | `scripts/check-pages-size.mjs` | Also prints the remaining margin in bytes (R2-8). |
-| `scripts/make-og-demo.mjs`, `scripts/og-demo.template.html` (new) | Offline 1200×630 card generator. |
-| `public/og/<id>.<hash>.jpg` (new) | Committed cards. |
+| `scripts/make-og-demo.mjs`, `scripts/og-demo.template.html`, `scripts/og-fallback.template.html` (new) | Offline 1200×630 generator: render cards, and `--fallback` for the shared fallback card. |
+| `public/og/<id>.<hash>.jpg` (new) | The six committed render cards. |
+| `public/og-fallback.<hash>.jpg` (new) | The committed fallback card. It sits outside `public/og/`, so that directory holds only `<catalog id>.<hash>.jpg`. |
 | `tests/share/pages-server.mjs`, `tests/share/route.test.ts`, `tests/share/http.test.mjs`, `tests/share/e2e.mjs`, `scripts/share-pages.test.mjs` (new) | Strict static server and tests. |
 | `tests/eos-m6-lens-studio/browser.cjs` | `archive()` split into a cross-document navigation test and an in-document teardown test (R2-2). |
 | `scripts/demos-json.mjs`, `scripts/demos-json.test.mjs` | Adds `shareUrl`; `url` unchanged. |
@@ -203,7 +209,8 @@ No demo has a poster or thumbnail other than `referenceImage` **[observed, `sips
 | Aspect (width ÷ height) | 0.47 (`girl-character`, 620×1332) to 1.83 (`leesin`, 1408×768). None is 1.91:1. Seven are 16:9 (1.78: `awp-medusa-v2`, `m9-doppler`, `talon-doppler-ruby` at 2560×1440; `bmx-endurance`, `issaca-shotgun` at 1920×1080; `warhauler` 2000×1125; `glock-ghost-protocol` 1200×675). `tropical-island` (995×630) is 1.58. Seven are square. Six are portrait. |
 | Smallest | `crown-chest.png` 256×256, `sora.png` 512×768. |
 | Format | 8 of 32 are `.webp`. |
-| Default card | `public/og-cover.png` 2400×1260, 862,812 B, generated by `scripts/make-og-cover.mjs`; its template loads Google Fonts (`scripts/og-cover.template.html:5-7`). |
+| Home card | `public/og-cover.png` 2400×1260, 862,812 B, generated by `scripts/make-og-cover.mjs`; its template loads Google Fonts (`scripts/og-cover.template.html:5-7`). |
+| Fonts in the repo | `public/greenvale/fonts/be-vietnam-pro-{400,500,600,700}-{lat,ext,vi}.woff2` with `OFL.txt` (SIL OFL 1.1; `README.md:157`), and Press Start 2P for Skybound. The gallery itself ships no font file: `src/styles.css:37-38` is a system font stack. |
 
 The reference images are not a source for cards in this design, whatever their shape (section 4).
 
@@ -507,8 +514,21 @@ model reads the route from the hash (2.5).
   the previous value on teardown: Lens Studio writes `lensStudio.title + ' · img2threejs'`
   (`src/eos-m6-lens-studio/index.ts:10,33`) and Pixi writes `` `${metadata.title} — PixiJS
   Showcase` `` (`src/pixi/showcase.ts:61`). Neither equals the generic
-  `{title} — img2threejs`. Each of those two strings becomes one exported value that both the
-  renderer and `share-catalog.ts` use (`documentTitle` on `ShareEntry`); the generator writes
+  `{title} — img2threejs`. Each of those two strings is defined once, **in metadata that imports
+  no renderer**, and the renderer imports it from there:
+
+  | Value | Lives in | Imported by |
+  |---|---|---|
+  | `lensDocumentTitle = lensStudio.title + ' · img2threejs'` | `src/eos-m6-lens-studio/exhibit.ts` | `index.ts` (which already imports `lensStudio` from it, line 2) and `share-catalog.ts` |
+  | `pixiDocumentTitle(metadata)` → `` `${metadata.title} — PixiJS Showcase` `` | `src/pixi/registry.ts` | `showcase.ts` and `share-catalog.ts` |
+
+  The direction is one way: renderer → metadata. Revision 2 exported the strings from the
+  renderers. A static import of `src/pixi/showcase.ts` runs its top-level
+  `import 'pixi.js/browser'` (lines 1-3), which the lazy `loadRenderer()` boundary in
+  `src/pixi/registry.ts:37-40` exists to avoid, and it stops the generator before the first page
+  is written **[probe, 8.2]**: `navigator is not defined`. `registry.ts` imports only a *type* from
+  `showcase.ts` (line 2), which is erased, so the new value import creates no cycle.
+  `share-catalog.ts` puts the value in `documentTitle` on `ShareEntry`; the generator writes
   `entry.documentTitle ?? title + ' — img2threejs'`. Expected `<title>` today:
 
   | Document | `<title>`, static and live |
@@ -541,10 +561,16 @@ model reads the route from the hash (2.5).
   Chrome on the base build **[probe, 8.2]**: after Back, the same document returns with
   `pageshow.persisted = true` and no new `page_view`. Once home ↔ viewer is a page load, that is
   the ordinary Back path. `main.ts` adds one `pageshow` listener: when `event.persisted` is true
-  it calls `reportRouteView(currentRoute())` once. Nothing is remounted. That page view carries
-  no `page_referrer`, because a history restore has none and the in-memory previous location
-  would name the document itself. A fresh load is unchanged: one page view on mount.
-  `docs/ANALYTICS.md` records both.
+  it calls `reportRouteView(currentRoute(), { restored: true })` once. Nothing is remounted.
+  The mode is passed down, because the plain call would send the wrong payload: `trackPageView`
+  takes `page_referrer` from `previousPageLocation` and then stores the new location there
+  (`src/analytics.ts:297-306`), so a second view of the same document names itself. Seen on the
+  base build **[probe, 8.2]**: the second `page_view` for `/` has `page_referrer` = `…/`.
+  `trackPageView(title, location, { restored: true })` therefore **omits `page_referrer`** (a
+  history restore has none; `track` drops an undefined parameter, `analytics.ts:246`) and still
+  sets `initialPageViewHandled` and `previousPageLocation`, so the next in-document route change
+  reports this page as its referrer, as today. A fresh load is unchanged: one page view on mount,
+  with the referrer rule it has now. `docs/ANALYTICS.md` records both.
 - The viewer's panel preference is module state (`src/pages/demo.ts:39-43`). It survives a
   restored document and resets on a fresh one. Accepted, stated in Q8.
 
@@ -554,8 +580,10 @@ model reads the route from the hash (2.5).
   `tests/source-download.test.ts:35-48`: `createServer({ configFile: false, root, logLevel:
   'silent', server: { middlewareMode: true, hmr: false }, define: { 'import.meta.env.DEV':
   'false' } })`, `ssrLoadModule`, and `server.close()` in `finally`. It reads metadata fields only
-  and never calls `loadRuntime`, `loadRenderer` or `loadArtwork`. This evaluates repo modules at
-  build time, which `postbuild` already does through `test:source`; no new privilege.
+  and never calls `loadRuntime`, `loadRenderer` or `loadArtwork`. `share-catalog.ts` imports the
+  three catalog modules and nothing that evaluates a renderer; it must load in plain Node with no
+  `navigator`, `window` or `document` (AC6). This evaluates repo modules at build time, which
+  `postbuild` already does through `test:source`; no new privilege.
 - Validation runs **before any output path is created** (rules C1-C4, section 6).
 - It removes `dist/demo/` and rewrites it, so a page from an earlier run cannot survive. It never
   writes `dist/index.html`.
@@ -566,7 +594,8 @@ model reads the route from the hash (2.5).
 - Per page: `<title>` (the document title above), description, self canonical and `hreflang`,
   `og:type`, `og:site_name`, `og:url`, `og:title` (the demo title alone), `og:description`, the
   image block (section 4), `og:locale`, `twitter:card`, `twitter:site`, `twitter:creator`, the
-  JSON-LD above. The fallback body gets the demo's `h1`, description and a link to `/`.
+  JSON-LD above. The fallback body gets the demo's `h1`, description, a link to `/` and, on a
+  page with a render card, the credit line (section 4).
 - Two encodings, never mixed. Text and attribute values are HTML-escaped (`&`, `<`, `>`, `"`).
   JSON-LD is not HTML text: it is `JSON.stringify` of the graph, with `<`, `>`, `&`, U+2028 and
   U+2029 then written as `\uXXXX`, so the script cannot be closed early and holds no entity. A
@@ -584,64 +613,118 @@ model reads the route from the hash (2.5).
 
 ## 4. Image plan
 
-### Source: the render, and only a cleared render
+### Which image a page uses
 
-A card is a picture of **the demo's ready render surface**, taken from a production build. No
-other source is designed. Revision 0's `--from-reference` mode is removed: a file being reachable
-under `public/` is not permission to redistribute it on a new channel, `.gitignore:15-17`
-reserves ignored local material under `public/`, and submitted references are ownerless
-(`.github/CODEOWNERS:10`). If the owner later approves one specific source that is not a render,
-that is a design change with its own review, not a flag.
+A render card is a picture of **the demo's ready render surface**, taken from a production
+build. No other source of demo pictures is designed. Revision 0's `--from-reference` mode is
+removed: a file being reachable under `public/` is not permission to redistribute it on a new
+channel, `.gitignore:15-17` reserves ignored local material under `public/`, and submitted
+references are ownerless (`.github/CODEOWNERS:10`).
 
-"Render" says where the picture comes from. It does not say the picture may be redistributed.
-Two facts in the repo show the difference **[observed]**:
+"Render" says where a picture comes from. It does not say the picture may be redistributed, and
+the repo cannot answer that by inspection **[observed]**:
 
-- Lens Studio opens on the 180 mm macro (`src/eos-m6-lens-studio/motion.ts:69-70`,
-  `markup.ts:48`). `src/eos-m6-lens-studio/CREDITS.md:27-31` puts "the adapted macro artwork and
-  its renderings" under CC BY-SA 3.0 and says "Preserve this attribution with copies, including
-  the gallery preview"; the gallery says the same at `src/content.ts:289-293`. No client is known
-  to show attribution next to an `og:image`.
-- "Procedural" is not a provenance class. `src/demos/leesin/buildSourceMeshes.ts:66-92` decodes
-  source texture bytes into the materials it draws, with no network request. Twelve more demos
-  draw file or embedded images (S1 table, section 10).
+- Lens Studio opens on the 180 mm macro, whose renderings are CC BY-SA 3.0 with attribution
+  (`src/eos-m6-lens-studio/CREDITS.md:27-31`).
+- A demo can draw source pixels without decoding any image in the browser. Revision 2 proposed
+  17 render cards from a search for image decoders; that search misses colour sampled offline
+  into the mesh data: `src/demos/tropical-island/createTropicalIslandModel.ts:21` ("Source
+  textures are sampled offline into vertex colour"), `src/demos/raz/meshCodec.ts:17-18`,
+  `src/demos/mars-cat/surfaceData.ts:62`.
+- A credit is not a permission: `src/demos/doraemon-house/createDoraemonHouseModel.ts:4` names
+  the illustration and its artist.
+
+So the list is not derived; it is the owner's decision (D1, item 321 event e7137):
 
 | Case | Image |
 |---|---|
-| Id is in `cards` with a recorded SHA-256, and the committed file has that hash | that card |
-| The render is under a licence or attribution condition (the Lens macro) | default image. A card would need the owner to record the licence and how the shared image carries the attribution (`rights: "licensed"`, `terms`). Not proposed for launch. |
-| The render draws image bytes whose origin and rights the repo does not record: textures, projections, atlases, embedded images, and the Pixi study `coffee-house` (`README.md:228,382`) | default image until the owner records rights for that id |
-| Unknown, unclear, or not yet decided | default image |
-| A reference photo, supplied or private | never. This is not an exception the owner is offered. |
+| `starship-super-heavy`, `low-poly-humanoid`, `bmx-endurance`, `issaca-shotgun`, `warhauler`, `crown-chest`, when the committed file has the recorded SHA-256 | its render card |
+| One of those six with no recorded file yet, or revoked | fallback card |
+| Each of the other 26 catalog ids | fallback card |
+| A reference photo, supplied or private | never, on any page |
 | Not in the production catalog (`robin-nami-sunny`, any dev-only entry) | no page, no image; capture refuses the id |
+
+No demo page uses the home card. A seventh render card is a new owner decision recorded the same
+way, never a default and never inferred from the renderer type.
 
 `scripts/share-cards.json` is the owner's record, outside the ownerless contribution surface:
 
 ```json
 {
-  "fallback": { "file": "og-cover.png", "sha256": "<64 hex>", "approved": "YYYY-MM-DD" },
+  "fallback": {
+    "file": "og-fallback.<hash>.jpg", "sha256": "<64 hex>", "approved": "YYYY-MM-DD",
+    "basis": "item 321 e7137: first-party picture, no render and no reference",
+    "generator": "scripts/make-og-demo.mjs --fallback",
+    "inputs": { "scripts/og-fallback.template.html": "<64 hex>",
+                "public/greenvale/fonts/be-vietnam-pro-600-lat.woff2": "<64 hex>",
+                "public/greenvale/fonts/be-vietnam-pro-400-lat.woff2": "<64 hex>" },
+    "alt": "<the alt text below>"
+  },
   "cards": {
-    "<id>": { "rights": "own-render", "approved": "YYYY-MM-DD",
+    "<id>": { "basis": "item 321 e7137", "approved": "YYYY-MM-DD",
               "file": "<id>.<hash>.jpg", "sha256": "<64 hex>" }
   },
-  "defaultImage": { "<id>": "<reason>" }
+  "fallbackCard": { "<id>": "<reason>" }
 }
 ```
 
-- `rights` is `"own-render"` (the owner states that this picture carries no third-party licence
-  condition) or `"licensed"`, which also needs `terms`: the licence or permission, and how the
-  attribution travels with the image.
-- The approval is for bytes. A `cards` entry without `file` and `sha256` only allows the card to
-  be generated; the id stays on the default image, listed as unapproved. After the owner has
-  looked at the final JPEG, its name and SHA-256 are recorded. A re-render has new bytes and needs
-  a new record.
-- `fallback`: the default image is itself a render. `public/og-cover.png` shows the AWP | Medusa
-  model with baked text ("SHOWN: AWP | MEDUSA") and has been the home card since `ca46b13`
-  (2026-08-24) **[observed, viewed]**. `awp-medusa-v2` draws projection images
-  (`awpMedusaV2Core.ts:1795,1851`). Serving that picture on every default-image demo page is a
-  wider use than the home card, so the owner approves it once, by hash (S1). Without that record
-  `--release` fails.
+- **`basis`** is what the clearance rests on: the owner's decision, by event id. For the six it
+  is the owner's answer in e7137; nothing here infers ownership from who maintains the gallery.
+  A card under a licence would also need `terms` (the licence and how its attribution travels);
+  none of the six has one, and the Lens macro stays on the fallback card.
+- **Clearance is bound to bytes.** A `cards` entry without `file` and `sha256` only allows the
+  card to be generated; the id stays on the fallback card. After the owner has looked at the
+  final JPEG, its name and SHA-256 are recorded. A re-render has new bytes and needs a new record.
+- **Credit travels where the channel allows.** The credit is the catalog's own `author` field,
+  not a second copy: `Jinliang Guo` for `starship-super-heavy` (`src/demos/registry.ts:725`),
+  `Hoài Nhớ` for the other five. It is written into `og:image:alt` and into the page's fallback
+  body ("Model by …"). No client is known to show a credit next to an `og:image`, and platforms
+  re-encode images, so nothing is claimed beyond those two places.
+- **Revoking an id** is one change by the owner: delete its `cards` entry and its file under
+  `public/og/`, and add the id to `fallbackCard` with the reason. The check fails if only one of
+  the two is done (a card file for an id not in `cards`), `make-og-demo` refuses the id, and the
+  page serves the fallback card from the next deploy. Copies a platform already stored cannot be
+  recalled; the old image URL returns 404 (R14).
+- **`fallbackCard`** lists the other ids with a reason each (section 10, S1). A new contributed
+  demo is in neither list until the owner adds it; it ships on the fallback card and is reported
+  as "not yet recorded".
 
-### How a card is made (`scripts/make-og-demo.mjs <id>|--all`)
+### The fallback card (D2)
+
+One picture, shared by every demo page without a render card. It contains **no render of any
+demo, no reference image and no third-party artwork**, so no demo's rights question reaches it.
+
+| | |
+|---|---|
+| Content | The wordmark `img2threejs` as the gallery header sets it: weight 600, letter-spacing −0.02em, the `2` in amber (`src/pages/workbench.ts:438-440`, `src/styles.css:266-281`). One line, "Live Three.js model showcases" (the home title's own words, `index.html:77`). The host name. |
+| Background | An abstract wireframe sheet over a height field, drawn on a canvas by the template's own script from a fixed seed (a sum of sine waves, a 32-bit PRNG). Colours are the site palette (`--ink`, `--amber`, `--paper`). No image file is read. |
+| Inputs | `scripts/og-fallback.template.html` (markup, CSS, the drawing script, the seed) and two font files already committed in this repo, `public/greenvale/fonts/be-vietnam-pro-600-lat.woff2` and `…-400-lat.woff2`. Nothing else. |
+| Font licence | Be Vietnam Pro, SIL OFL 1.1, licence text at `public/greenvale/fonts/OFL.txt`. The font is the one input not authored here. The OFL governs the font files; lines 76-78 say the requirement to stay under the licence "does not apply to any document created using the Font Software". The site already ships these files. |
+| Output | `public/og-fallback.<first 10 hex of its SHA-256>.jpg`, 1200×630 JPEG, ≤ 120,000 bytes, no APP1/APP13 metadata. |
+| Alt text | `The img2threejs wordmark over an abstract wireframe landscape: live Three.js model showcases.` |
+
+Made by `npm run og:demo -- --fallback`, offline, never in CI, with no site build and no demo
+opened:
+
+1. Open the template from `file://`. The browser context aborts and records every request that
+   is not `file:`; one such request fails the run. There is no Google Fonts link in the template.
+2. Fail unless `document.fonts.check()` is true for both weights. Without this a missing font
+   file would be replaced by a system font, silently.
+3. Screenshot the 1200×630 page at device scale 1; encode as in step 6 of the render card; apply
+   the same metadata rule; write the file, delete the previous fallback file in the same change.
+4. Print the file's SHA-256 and the SHA-256 of each input. The owner looks at the JPEG in the
+   PR; the record above is filled with those values.
+
+A draft made this way outside the repo **[probe, 8.2]**: 1200×630, quality 84, 83,332 bytes,
+two `file:` font requests, no request denied, decodes in Chrome. Two runs on one machine gave
+different bytes (83,332 and 83,407), so the script is a recipe, not a reproducible build: the
+clearance is for the committed bytes, and CI never regenerates them (V7b).
+
+Two limits, stated: Apple advises against text baked into a preview image (section 3); the
+owner chose a wordmark card, and the text is limited to the name, one line and the host. And the
+card is the same for 26 demos, so on those links the title and description carry the identity.
+
+### How a render card is made (`scripts/make-og-demo.mjs <id>|--all`)
 
 Offline, on the owner's or a maintainer's machine, never in CI. Three reasons, as before:
 `scripts/make-og-cover.mjs:9-13` keeps the browser toolchain out of `devDependencies` so the
@@ -659,10 +742,11 @@ tens of megabytes; a committed image is reviewable.
 3. **No network.** The browser context aborts and records every request that is not to that
    loopback origin; any such request fails the run.
 4. **Ready surface only.** Open `/demo/<id>/` and wait for the identity gate of AC12 (8.3): the
-   page reports the requested id, its prewarm did not fail, the subject has geometry and a frame
-   has been drawn. A viewer that merely exists does not pass: `src/pages/demo.ts:496-506` swallows
-   a rejected prewarm and `:1465-1495` then removes the loader over an empty scene. No gate, no
-   screenshot; a screenshot of one flat colour is rejected. Then hide every element that is not
+   page reports the requested id, its prewarm settled without failing, the mounted model root
+   holds visible geometry, and a frame was drawn after that. A viewer that merely exists does not
+   pass: `src/pages/demo.ts:496-506` swallows a rejected prewarm and `:1465-1495` then removes
+   the loader. No gate, no screenshot. A screenshot of one flat colour is also rejected, as a
+   second check only: an empty stage is not flat (8.2). Then hide every element that is not
    the render surface or one of its ancestors
    (`visibility: hidden`, see `make-og-cover.mjs:34-37`), and screenshot **that element**:
    the canvas in `#demo-canvas-mount` (Three.js viewer), the robot studio's renderer canvas
@@ -672,21 +756,22 @@ tens of megabytes; a committed image is reviewable.
 5. **Compose.** A local `file://` page (`scripts/og-demo.template.html`) places the capture
    centred, cover-fit, in 1200×630. The template has **no text and no external request**; the
    compose context aborts anything that is not `file:`. If the owner chooses a wordmark (Q7), its
-   font is a file committed next to the template, never a Google Fonts request.
+   font is the bundled file the fallback card uses, never a Google Fonts request.
 6. **Encode.** JPEG, quality stepped down from 84 until the file is ≤ 120,000 bytes; fail below
    quality 60. Fail if the file carries an EXIF, XMP or IPTC segment (APP1, APP13).
 7. **Write.** `public/og/<id>.<first 10 hex of the file's SHA-256>.jpg`; delete the id's previous
    card in the same change.
 8. **Review.** `--sheet` writes `.render-review/og-sheet.html` from the **committed bytes** in
-   `public/og/` without regenerating anything. It lists all catalog ids: the card, or "default
-   image: approved (reason)", or "default image: not approved", and prints each card's SHA-256.
-   The owner reviews this sheet and the exact files in the PR, then records `file` and `sha256`.
+   `public/` without regenerating anything. It shows the fallback card first, then all catalog
+   ids: the render card, or "fallback card (reason)", or "fallback card: not recorded", and
+   prints each file's SHA-256. The owner reviews this sheet and the exact files in the PR, then
+   records `file` and `sha256`.
 
 Driver: `playwright-core` resolved from outside the repo, as in 8.5.
 
 ### Tags
 
-Custom card:
+Render card:
 
 ```html
 <meta property="og:image" content="https://img2threejs.io/og/<id>.<hash>.jpg" />
@@ -694,17 +779,23 @@ Custom card:
 <meta property="og:image:type" content="image/jpeg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="Rendered view of <title> from the img2threejs showcase." />
+<meta property="og:image:alt" content="Rendered view of <title> from the img2threejs showcase. Model by <author>." />
 <meta name="twitter:card" content="summary_large_image" />
 ```
 
-The alt text is true by construction, because a card can only be a render. URLs are absolute and
-built from `SITE_URL` (`index.html:66-68` explains why). `twitter:title`,
-`twitter:description`, `twitter:image` and `twitter:image:alt` are **not** emitted on demo pages:
-the home values at `index.html:102-108` would otherwise override the demo's `og:*` on X.
+The alt text is true by construction, because a render card can only be a render, and it
+carries the credit. URLs are absolute and built from `SITE_URL` (`index.html:66-68` explains
+why). `twitter:title`, `twitter:description`, `twitter:image` and `twitter:image:alt` are **not**
+emitted on demo pages: the home values at `index.html:102-108` would otherwise override the
+demo's `og:*` on X.
 
-Default image: the page keeps its own title, description and canonical and uses the home image
-block unchanged (`og-cover.png`, `image/png`, 2400×1260, the existing alt).
+Fallback card: the page keeps its own title, description and canonical. The image block has the
+same six properties with the fallback's values: `https://img2threejs.io/og-fallback.<hash>.jpg`
+(twice), `image/jpeg`, `1200`, `630`, and the fallback's alt text. `og-cover.png` appears on no
+demo page.
+
+Home: untouched. `index.html` keeps `og-cover.png`, `image/png`, 2400×1260 and its `twitter:*`
+tags (D3).
 
 ### Updates and caches
 
@@ -712,8 +803,9 @@ block unchanged (`og-cover.png`, `image/png`, 2400×1260, the existing alt).
   the content hash is in the file name. That is what Meta asks for, and it does not depend on any
   cache setting: the proxy and browsers hold an image for hours (2.3), platforms for longer, and
   re-scraping an unchanged URL is not a general fix.
-- Retention: exactly one card per id in the repo. The superseded file is deleted with the change,
-  so the budget is bounded at 32 × 120,000 bytes. **The old image URL then returns 404.** The
+- Retention: exactly one render card per id and one fallback card in the repo. The superseded
+  file is deleted with the change, so the budget is bounded at 33 × 120,000 bytes. **The old
+  image URL then returns 404.** For the fallback card that is every one of its pages at once. The
   10-minute lifetime in 2.3 bounds how long our own HTML is served from a cache. It does not
   bound unfurl metadata a platform stored earlier, and it is no promise that a platform keeps the
   image bytes. A consumer that asks for the old URL again gets no image until the page is scraped
@@ -728,8 +820,10 @@ block unchanged (`og-cover.png`, `image/png`, 2400×1260, the existing alt).
 |---|---|
 | Headroom on the finished base artifact (2.2) | 6,297,883 |
 | 32 pages (estimate) | ≈ 370,000 |
-| 32 images at the cap | 32 × 120,000 = 3,840,000 |
-| Projected margin | ≈ 2,087,883 |
+| At launch: 6 render cards + 1 fallback card, at the cap | 7 × 120,000 = 840,000 |
+| Projected margin at launch | ≈ 5,087,883 |
+| Ceiling, if the owner later clears every id: 32 + 1 images at the cap | 33 × 120,000 = 3,960,000 |
+| Projected margin at the ceiling | ≈ 1,967,883 |
 
 Per-image cap: **120,000 bytes**, enforced by the check. `scripts/check-pages-size.mjs` runs last
 in `postbuild`, after `demos.json` and the share output, and its limit is not changed. Today it
@@ -741,21 +835,21 @@ prints size and limit only (`scripts/check-pages-size.mjs:22`); it gains the dif
 `check-share-pages.mjs` always prints three lists that partition the catalog:
 
 ```text
-custom card:               <n>  <ids>
-default image, approved:   <n>  <ids>
-default image, unapproved: <n>  <ids>
+render card:                 <n>  <ids>
+fallback card, recorded:     <n>  <ids>
+fallback card, not recorded: <n>  <ids>
 ```
 
 - Every build: fails on a card with no catalog id, an id in both lists, two cards for one id, a
-  card for an id that is not in `cards`, a card whose SHA-256 is not the recorded one, or a bad
-  file. An unapproved default **does not** fail, so a contributed demo can ship honestly on the
-  default image (Q1).
-- `--release`: also fails, naming each id, unless *unapproved* is empty, that is,
-  `custom + approved default = all catalog ids`, and `fallback` is recorded with the hash of the
-  shipped `og-cover.png`. The feature is complete only when this passes (AC19). A build where
-  every demo is on the default image is complete once the owner has approved each id in
-  `defaultImage`.
-- At launch, a card is made for every id the owner has cleared in S1, and for no other.
+  card for an id that is not in `cards`, a card or fallback file whose SHA-256 is not the
+  recorded one, a demo page that references `og-cover.png`, or a bad file. An id that is not
+  recorded **does not** fail, so a contributed demo can ship honestly on the fallback card (Q1).
+- `--release`: also fails, naming each id, unless *not recorded* is empty, that is,
+  `render + recorded fallback = all catalog ids`; and unless `fallback` is recorded with `basis`,
+  the SHA-256 of the shipped `og-fallback.<hash>.jpg`, and `inputs` whose hashes equal the files
+  in the tree. A record that names inputs the tree no longer has would claim a provenance that
+  is not there. The feature is complete only when this passes (AC19).
+- At launch that is 6 + 26 = 32: a render card for each of the six ids of D1, and for no other.
 
 ## 5. Share links in the UI, canonical URL
 
@@ -780,8 +874,8 @@ drive the page; the id drives the URL. `src/share-catalog.ts` is a union of the 
 exports, not a list of demos. `scripts/share-cards.json` is not a second catalog: it holds only
 the owner's image decisions.
 
-**What a new demo must add**: nothing beyond today's steps. It ships on the default image and is
-listed as "unapproved" until the owner adds a card or an approval.
+**What a new demo must add**: nothing beyond today's steps. It ships on the fallback card and is
+listed as "not recorded" until the owner records it.
 
 **`shareDescription?: string`** is added to the types contributors already use: `DemoMetadata`
 (`src/demos/registry.ts:4`), the `Pick` list of `PixiDemoMetadata` (`src/pixi/registry.ts:4-6`),
@@ -810,13 +904,13 @@ Built-output rules:
 | Rule | Fails when |
 |---|---|
 | V1 | The directories under `dist/demo/` are not exactly the catalog ids (missing or extra), or a directory holds anything but `index.html`. |
-| V2 | Any of these is absent, present twice, or not equal to the value expected **for that id**: `<title>`, `meta[name=description]`, `link[rel=canonical]`, both `hreflang` alternates, `og:type`, `og:site_name`, `og:url`, `og:title`, `og:description`, `og:locale`, `og:image`, `og:image:secure_url`, `og:image:type`, `og:image:width`, `og:image:height`, `og:image:alt`, `twitter:card`, `twitter:site`, `twitter:creator`. The image fields are compared with the id's own card, or with the six default values when the id is on the default image. |
-| V3 | A demo page carries `twitter:title`, `twitter:description`, `twitter:image` or `twitter:image:alt`, or any `og:`/`twitter:` property outside the V2 list. |
+| V2 | Any of these is absent, present twice, or not equal to the value expected **for that id**: `<title>`, `meta[name=description]`, `link[rel=canonical]`, both `hreflang` alternates, `og:type`, `og:site_name`, `og:url`, `og:title`, `og:description`, `og:locale`, `og:image`, `og:image:secure_url`, `og:image:type`, `og:image:width`, `og:image:height`, `og:image:alt`, `twitter:card`, `twitter:site`, `twitter:creator`. The image fields are compared with the id's own render card, whose alt ends with the catalog `author`, or with the six fallback values when the id is on the fallback card. |
+| V3 | A demo page carries `twitter:title`, `twitter:description`, `twitter:image` or `twitter:image:alt`, any `og:`/`twitter:` property outside the V2 list, or any reference to the home card `og-cover.png`. |
 | V4 | The JSON-LD script text, read raw with no entity decoding, is not valid JSON; it contains a `CollectionPage`; the `WebPage` node's `url`, `name` or `description`, as parsed strings, differ from the canonical URL, the title or the effective description in the catalog; or its `isPartOf` does not point at the `WebSite` node. |
 | V5 | The last required head element ends after byte 16,384. "Last" is by position in the file, whichever of `<title>`, `meta[name=description]`, the canonical link and the V2 `og:`/`twitter:` tags comes last, so a reordered head cannot pass. |
-| V6 | The fallback body's `h1` is not the title, its paragraph is not the effective description, or it has no link to `/`. For a scaffolded entry (C3) the expected description, here and in V2, is the site description. |
-| V7a | **Structure, not a pixel decode.** A referenced image is not in `dist/`. A JPEG does not run from SOI through a frame header and at least one scan with entropy-coded bytes to EOI. A PNG has a bad chunk CRC, no IDAT, IDAT data that does not inflate to exactly `height × (1 + row bytes)`, or no IEND. The format differs from the declared MIME type or the size from the declared size. A card is not exactly 1200×630 JPEG, exceeds 120,000 bytes, carries APP1/APP13 metadata, or has a file name whose hash is not the SHA-256 prefix of its bytes. |
-| V7b | **Identity.** A card's SHA-256 is not the one in `cards`; the default image's SHA-256 is not the one in `scripts/share-home-baseline.json`. The deployed bytes are then exactly the bytes that were pixel-decoded and reviewed (AC2). |
+| V6 | The fallback body's `h1` is not the title, its paragraph is not the effective description, or it has no link to `/`; on a render-card page, the "Model by `author`" line is missing; on a fallback-card page, one is present. For a scaffolded entry (C3) the expected description, here and in V2, is the site description. |
+| V7a | **Structure, not a pixel decode.** A referenced image is not in `dist/`. A JPEG does not run from SOI through a frame header and at least one scan with entropy-coded bytes to EOI. A PNG (the home card) has a bad chunk CRC, no IDAT, IDAT data that does not inflate to exactly `height × (1 + row bytes)`, or no IEND. The format differs from the declared MIME type or the size from the declared size. A render card or the fallback card is not exactly 1200×630 JPEG, exceeds 120,000 bytes, carries APP1/APP13 metadata, or has a file name whose hash is not the SHA-256 prefix of its bytes. |
+| V7b | **Identity.** A render card's SHA-256 is not the one in `cards`; the fallback card's is not the one in `fallback`; the home card's is not the one in `scripts/share-home-baseline.json`. The deployed bytes are then exactly the bytes that were pixel-decoded and reviewed (AC2). |
 | V8 | The card rules of the release gate (section 4). |
 | V9 | A social/SEO value parsed from `dist/index.html` differs from `scripts/share-home-baseline.json`: title, description, canonical, alternates, every `og:` and `twitter:` tag, the parsed JSON-LD; or the tag set differs. Bundler-owned elements (scripts, stylesheet and preload links, icons) are not compared, because Vite rewrites them (`index.html:150-151`). The baseline is written once from base and is never derived from the candidate. |
 | V10 | The `<loc>` set of `dist/sitemap.xml` is not exactly the source sitemap's entries plus one canonical URL per catalog id, each once. |
@@ -837,19 +931,20 @@ It is still not proof that the pixels decode. The real decode runs in Chrome, on
 where cards are made, for every referenced image (AC2); V7b ties the deployed bytes to that run.
 
 The PR-side scanner `scripts/check-showcase-safety.mjs` (changed-file routing at lines 161-167)
-gets one new branch: a changed file under `public/og/` must be named `<id>.<hash>.jpg` and be
-within the cap. `CONTRIBUTING.md` gains a short "Share card" paragraph and the `/demo/<id>/` URL.
+gets one new branch: a changed file under `public/og/` must be named `<id>.<hash>.jpg`, a changed
+`public/og-fallback.*.jpg` must be named by its hash, and both must be within the cap.
+`CONTRIBUTING.md` gains a short "Share card" paragraph and the `/demo/<id>/` URL.
 
 ## 7. Risks
 
 | # | Risk | Mitigation |
 |---|---|---|
-| R1 | **Pages size.** The artifact is at 99.37% of the 1 GB check before this work. The share output fits (≈ 4.2 MB of 6.3 MB), but the next heavy demo fails the build with or without this feature. | 120,000-byte cap; one card per id; size check runs last and prints the margin (a one-line change in `check-pages-size.mjs`, in scope). Owner decision on a budget plan (Q6). The limit is not changed. |
+| R1 | **Pages size.** The artifact is at 99.37% of the 1 GB check before this work. The share output fits (≈ 1.2 MB of 6.3 MB at launch, ≈ 4.3 MB if every id were later cleared), but the next heavy demo fails the build with or without this feature. | 120,000-byte cap; one card per id and one fallback; size check runs last and prints the margin (a one-line change in `check-pages-size.mjs`, in scope). Owner decision on a budget plan (Q6). The limit is not changed. |
 | R2 | Old hash links keep the default preview forever. | Non-goal; every link the site emits moves to the path form; a cold old link lands on the path. |
 | R3 | Navigation regression: the matrix, Back/Forward, a page restored from the back/forward cache with a WebGL view. Playwright disables that cache by default, so a default run never exercises a restore. | Pure `planNavigation` with a unit test per row and per row-8 case; e2e walks the matrix twice, with the cache off and on, records which path ran, and checks surface, head and page-view count after every step (AC8, AC10, AC18). |
 | R4 | QA scripts that load the plain hash URL (2.5). | Rows 5-6 keep in-document and flagged hash routes untouched; a cold plain hash is redirected and scripted waits survive it **[probe]**. `tests/eos-m6-lens-studio/browser.cjs` runs as a regression (AC16). The other scripts need CloakBrowser, which is not installed here, so they are **not run** in this plan; `benchmark-groot-streaming-t19.mjs` would include the redirect in its startup time and should be pointed at the path. |
 | R5 | A document-relative URL somewhere in a demo resolves against `/demo/<id>/` instead of `/`. The shell's asset references are root-absolute; variables and the 32 demo folders were not traced. | e2e boots all 32 at their path and fails on a failed request, status ≥ 400, HTML served for a script/image/data request, or the route-load error screen (AC12). |
-| R6 | A privately held, licence-encumbered or uncleared picture is published. | Render-only source; per-id rights record bound to the file's SHA-256; default image for a licensed or image-sampling render and for anything unclear; admission list; clean-build and no-network guards; owner reviews the committed bytes (S1). No visible setting forces that review (2.3), so the gate is the owner merging, not `CODEOWNERS`. |
+| R6 | A privately held, licence-encumbered or uncleared picture is published. | Render cards for the six ids the owner cleared and no other (D1), each bound to its file's SHA-256, with a one-change revocation; a fallback card with no render, reference or third-party artwork in it, bound to its bytes and its recorded inputs (D2); no home card on a demo page (V3); admission list; clean-build and no-network guards; owner reviews the committed bytes (S1). No visible setting forces that review (2.3), so the gate is the owner merging, not `CODEOWNERS`. |
 | R7 | GA rows split between `/demo/<id>` and `/demo/<id>/`; a redirected link counted twice. | `reportableLocation()` pinned by a unit test; a **leave** result reports nothing (AC8). |
 | R8 | Cloudflare bot protection challenges a less common crawler (Zalo). | Post-deploy evidence (S2). If it happens the fix is a Cloudflare setting: owner-gated, not part of this work. |
 | R9 | Local servers differ from Pages. `vite preview` answers `200 text/html` with the home shell for a missing `.jpg`, a slashless demo URL and an unknown id **[observed, 8.2]**. | HTTP and browser tests run on a strict static server that returns `301`/`404` like Pages (8.5); status alone is never the assertion. |
@@ -857,7 +952,7 @@ within the cap. `CONTRIBUTING.md` gains a short "Share card" paragraph and the `
 | R11 | The home↔viewer transition is a page load: no cross-fade, one more shell boot, `page_referrer` change. | Shell entry is 21 KB; stated to the owner (Q8). |
 | R12 | A person edits the hash of an open tab to an old demo link (row 6) and then shares the address bar. | Accepted gap; the viewer still opens. Closing it would break the in-document contract the QA scripts use. |
 | R13 | A change to `ViewerOptions` breaks the downloadable source package, which the gallery's `tsc` does not compile. | Optional field with a safe default; the facade keeps its signature; AC16 typechecks extracted generated ZIPs. |
-| R14 | After a card changes, the old image URL returns 404 for a consumer that still holds it. | Disclosed (section 4). One card per id is kept for the byte budget; longer retention is an owner choice (Q6). |
+| R14 | After a card changes or is revoked, the old image URL returns 404 for a consumer that still holds it. A change to the fallback card does this to all of its pages at once. | Disclosed (section 4). One card per id is kept for the byte budget; longer retention is an owner choice (Q6). The fallback card has no reason to change after launch. |
 
 **Deploy and hosting config: no change.** `deploy.yml`, `CNAME`, DNS and Cloudflare are not
 touched; the generator runs inside the existing `npm run build`. Owner-gated files the
@@ -881,7 +976,7 @@ Tests that exist today for this area: `scripts/check-donate-integrity.mjs:152-16
 canonical and `og:url`) and `scripts/demos-json.test.mjs` (`demos.json`). There are **no
 per-demo card tests** and no test of the SPA shell's tags.
 
-### 8.2 What was run for revisions 1 and 2 (2026-12-14, base build, this machine)
+### 8.2 What was run for revisions 1 to 3 (2026-12-14, base build, this machine)
 
 ```text
 # vite preview is not a valid oracle: every one of these is a false green
@@ -938,6 +1033,59 @@ in `window.dataLayer`, and no request leaves the machine. With Playwright's defa
 `navigator.webdriver` is true and `gtag` is undefined (`src/analytics.ts:140,242`), so every
 "no event was sent" assertion would pass for the wrong reason.
 
+Controls run for revision 3 (2026-12-14, the same base build served by a strict server on a
+loopback port, files outside the repo, same driver, Chrome 159.0.8154.58). They check the third
+review's findings B, C and D and the fallback card of D2.
+
+```text
+# B. Production-mode SSR load in plain Node, no browser globals
+$ node --input-type=module - < ssr.mjs
+globals before: navigator undefined document undefined window undefined node v20.18.1
+OK   /src/pixi/registry.ts pixiDemos,getPixiDemo
+OK   /src/eos-m6-lens-studio/exhibit.ts lensStudio
+OK   meta.ts ["Canon EOS M6 · Lens Studio · img2threejs","Moonlight Cafe — PixiJS Showcase"]   # titles from metadata only
+FAIL /src/pixi/showcase.ts navigator is not defined                                            # revision 2's import
+
+# C. Inspector parts against model-root geometry, on the live viewer pages
+$ node geom.cjs <origin>; node geom2.cjs <origin>
+crown-chest     ready  parts 8  part triangles 29672  unnamed 0    root meshes 66   root triangles 29672  frames 54->57
+doraemon-house  ready  parts 0  part triangles 0      unnamed 225  root meshes 225  root triangles 10824  frames 54->57  colours 1724
+crown-chest, model root hidden   root triangles 29672, visible 0   frames 118->120   frame triangles 2   colours 78
+crown-chest, viewer paused       frames 143->143
+sora, 6 skin images answered 200/empty   ready  root triangles 103654  frames 49->52  page errors 0
+gate asked for bmx-endurance on either page   model mismatch (crown-chest) / (doraemon-house)
+
+# D. Tiles, clipboard origin, repeated page view, outbound control
+$ node links.cjs <origin>
+tiles    39 archive cards, 39 with data-archive-id; 3 latest tiles: data-archive-id null,
+         data-showcase-id eos-m6-lens-studio | phoenix | warm-modern-house
+loopback http://127.0.0.1:<port>      isSecureContext true   grantPermissions ok
+         clipboard read == "http://127.0.0.1:<port>/demo/bmx-endurance/"; #prompt-copy click -> 4679 chars read back
+alias    http://img2threejs.io:<port>  isSecureContext false  navigator.clipboard undefined
+         grantPermissions FAILED: Permission can't be granted in current context.
+         page views after load       [{page_location ".../", page_referrer null}]
+         page views after same route [{... null}, {page_location ".../", page_referrer ".../"}]   # names itself
+         after GitHub click          ["outbound_click https://github.com/img2threejs/img2threejs"]
+         off-origin: 1 gtag.js answered locally, 0 aborted
+
+# D2. Draft fallback card from a file:// template and the repo's own font files
+$ node fallback.cjs
+quality 84  83332 B  1200x630  segments APP0,APP2  EOI  decoded 1200x630  fonts 600:true 400:true
+requests: 3 file:, 0 denied.   Second run: 83407 B, different SHA-256.
+```
+
+What follows from them:
+
+- **B.** The catalog loads in Node only while no renderer is in its import graph.
+- **C.** `sum(parts[].triangles) > 0` rejects a ready model: `doraemon-house` has 225 meshes and
+  10,824 triangles, none owned by an inspector part. A hidden subject still leaves a canvas with
+  78 colours, so "not flat" cannot be the proof of a subject. A failed prewarm leaves no trace on
+  the page today: geometry, frames and no error.
+- **D.** Latest tiles have no `data-archive-id`. The analytics alias origin has no clipboard. A
+  second page view of the same document reports itself as the referrer. The outbound positive
+  control records exactly one event.
+- The system clipboard was not touched by the headless run (`pbpaste` unchanged).
+
 ### 8.3 Criteria
 
 Commands, used by every row. None of these scripts exists at this revision; they are the
@@ -957,44 +1105,150 @@ as a black box: red on `$BASE_DIST`, green on `dist`), **invariant** (green on b
 assertion, and the named diagnostic is what is asserted), **human**.
 
 **Identity gate**, `waitForDemoReady(page, id)`. Used by AC9, AC10, AC12, AC13 and by the card
-capture. A viewer that exists is not enough (R2-7).
+capture. A viewer that exists is not enough (R2-7), and the inspector's part list is not the
+subject (R3-C). For the generic Three.js viewer the gate asks four questions in this order and
+reports the first that fails, by name:
 
-| Shell | The page is the requested id | Subject and first frame |
+| # | Question | Read from the page | Diagnostic |
+|---|---|---|---|
+| 1 | Is this the requested model? | `window.__IMG2THREEJS_PARTS__.model === id` (`src/pages/demo.ts:1184-1189`) | `model mismatch (<found id>)` |
+| 2 | Did its prewarm settle without failing? | `prewarm` in that manifest is `'none'` or `'ok'`, and no `.ldr` is left | `prewarm failed`; `not ready` on timeout |
+| 3 | Does the mounted model root hold visible geometry? | `subject.triangles > 0` in that manifest | `no subject geometry` |
+| 4 | Was a frame drawn after that? | `frame` in that manifest is higher two animation frames later | `no frame drawn` |
+| then | Secondary only | an element screenshot of the canvas has more than one colour | `flat capture` |
+
+- **`subject`** is `Viewer.subjectStats()` → `{ meshes, triangles }`. It walks the model root
+  the page registered with `setExplodeRoot` (`src/scene.ts:436`; `demo.ts:752`,
+  `workbench.ts:1043`) with the filter and arithmetic `scene.ts` already has (`isRealMesh`,
+  `triangleCount`, lines 112-124), and counts a mesh only when it and every ancestor up to the
+  scene are `visible`. It does not look at names or inspector ownership. No model is renamed or
+  restructured to pass this gate.
+- **`frame`** is `viewer.renderer.info.render.frame`, the renderer's own counter.
+- **`prewarm`** is `'none' | 'pending' | 'ok' | 'failed'`, set where `demo.ts:497-502` already
+  catches the rejection.
+- `subject` and `frame` are getters on the published object, so a read is the state at that
+  instant, not at publication. The manifest keeps its existing fields for the assembly gate.
+
+Other shells do not use `Viewer`; they keep their own ready states:
+
+| Shell | The page is the requested id | Ready |
 |---|---|---|
-| Generic Three.js viewer | `window.__IMG2THREEJS_PARTS__.model === id` (`src/pages/demo.ts:1184-1189`) | `prewarm` in that manifest is not `'failed'`; the sum of `parts[].triangles` is > 0; no `.ldr`; two animation frames later the canvas is not one flat colour |
 | Robot studio | route root has `data-demo-id="man-robot-studio"` | header `data-state="ready"` (`robotStudio.ts:399-401`); canvas not flat |
 | Pixi | route root has `data-demo-id="coffee-house"` | root `data-state="ready"`, never `error` (`showcase.ts:174,179`); canvas not flat |
 | Lens Studio | `#eos-m6-lens-studio` has `data-demo-id` | `data-ready="yes"` (`dom.ts:34`); canvas not flat |
-| Groot, in addition | | `.groot-local-readiness[data-ready=true]` |
+| Groot, in addition to the four questions | | `.groot-local-readiness[data-ready=true]` |
 
-Two small observables are added for it: `prewarm: 'none' | 'ok' | 'failed'` in the QA manifest,
-set in the existing catch at `demo.ts:497-502`, and `data-demo-id` on the three other route
-roots. "Not flat" is an element screenshot with more than one colour.
+The workbench keeps its viewer in a closure (`workbench.ts:1024-1047`), so for AC13 it publishes
+`window.__IMG2THREEJS_WORKBENCH__ = { model, subject, frame }` with the same two getters while a
+preview is mounted, and removes it on dispose.
+
+Controls on the gate itself (`E dist --gate-controls`, AC12). Each prints `PASS <case>` only
+when the gate returns exactly the result in the last column:
+
+| Case | Page and setup | Gate result |
+|---|---|---|
+| `gate-positive-parts` | `/demo/crown-chest/` | pass. The case also asserts the manifest has inspector parts. |
+| `gate-positive-unnamed` | `/demo/doraemon-house/` | pass. The case also asserts the manifest has **zero** inspector triangles, so it keeps proving the gate does not depend on them. |
+| `gate-wrong-model` | the gate is asked for `bmx-endurance` on `/demo/crown-chest/` | `model mismatch (crown-chest)` |
+| `gate-prewarm-failed` | fresh context; `/demo/sora/` with every built `assets/skin-*.jpg` answered `200` and an empty body; the case fails as setup unless at least one request was intercepted | `prewarm failed` |
+| `gate-empty-subject` | `/demo/crown-chest/` after a pass; the model root's `visible` set to `false` through the viewer the page already publishes (`demo.ts:1128`) | `no subject geometry`. The case also asserts the canvas is **not** flat, which is why question 3 exists. |
+| `gate-no-frame` | the same page, root visible again, `viewer.pause()` | `no frame drawn` |
+
+Sora is the prewarm control because its prewarm awaits image loads that reject on undecodable
+bytes (`src/demos/sora/createSoraModel.ts:108-115`, `surfaceAppearance.ts:32-44`). Groot's
+optional bloom fetch is not used: `createMonsterTreeModel.ts:39-43` catches that failure on
+purpose. On the base build this interception leaves the page looking ready (8.2); the `prewarm`
+field is what makes it visible.
+
+AC12 runs the gate on all 32 routes. If a model that visibly renders is rejected with
+`no subject geometry`, the measure is fixed (for example to count a geometry type it missed),
+not the model.
 
 | # | Criterion | Oracle | Command and named assertion |
 |---|---|---|---|
 | AC1 | Every catalog demo has a page with its own title, description, canonical, alternates, OG and Twitter values (V1-V6). | dist, fixture | `C "$BASE_DIST"` prints `V1 <id>: missing page` per id; `C dist` exits 0. Fixture: on a valid generated tree, page A gets B's valid title → `V2 a: <title>`; then B's canonical → `V2 a: canonical`. |
 | AC2 | Each referenced image is whole (V7a), is the reviewed file (V7b), and **decodes to pixels**. | dist, fixture | `C dist`. `E dist --images`: Chrome fetches every referenced image from the strict server, decodes it with `createImageBitmap`, compares the bitmap size with the declared size and prints each SHA-256. Fixtures with correct name and recorded hash: header-only JPEG and header-only PNG → `V7a` in the check and `rejected` in Chrome; the originals pass both. |
-| AC3 | A default-image demo has its own text over the six default image values. | fixture | `U` case with one default-image entry and one card entry, exact text and image values for each. Mutation: the demo's text replaced by the home text → `V2 <id>: og:title`. |
+| AC3 | A fallback-card demo has its own text over the six fallback values. A render-card demo has its own card and an alt that ends with its `author`. No demo page references `og-cover.png`. | fixture | `U` case with one fallback entry and one render-card entry, exact text and image values for each. Mutations: the demo's text replaced by the home text → `V2 <id>: og:title`; the fallback block replaced by the home image block → `V3 <id>: og-cover.png`; the author removed from the alt → `V2 <id>: og:image:alt`. |
 | AC4 | The home document's social/SEO values are unchanged (V9). | invariant, fixture | `C "$BASE_DIST" --only V9` and `C dist --only V9` both exit 0. Mutation: change the home `twitter:title` in the source `index.html` **and** in the built copy → `V9 home: twitter:title`. |
 | AC5 | The check rejects each of these with its own rule and id, one otherwise-valid fixture each: A with B's title; A with B's card; a stale `twitter:title`; a missing tag; a duplicated tag; an unknown `og:` tag; whitespace-only title; `TODO` title; invalid `shareDescription`; missing page; extra page; unsafe id and duplicate id, **before anything is written**; `2026-02-30`; HTML bytes named `.jpg`; wrong size; 120,001 bytes; hash mismatch; card not in `cards`; id in both lists; required tag after byte 16,384; JSON-LD `description` differing; `isPartOf` missing. It accepts a scaffolded `placeholder` entry and gives it the site description. | fixture | `U` |
-| AC6 | Generator. Shortening ≤ 200 at a sentence or word boundary; override honoured; an invalid override fails; `A & B "q" <i>` round-trips through `<title>`, an attribute and JSON-LD back to the original string; a second run is byte-identical, sitemap included. **Exclusion:** `robin-nami-sunny` and a fixture id that exists only when `DEV` is true appear in no page, sitemap entry, image name or capture admission, in both modes. Equality of the two catalogs is not the assertion. | fixture | `U` |
+| AC6 | Generator. Shortening ≤ 200 at a sentence or word boundary; override honoured; an invalid override fails; `A & B "q" <i>` round-trips through `<title>`, an attribute and JSON-LD back to the original string; a second run is byte-identical, sitemap included. **Exclusion:** `robin-nami-sunny` and a fixture id that exists only when `DEV` is true appear in no page, sitemap entry, image name or capture admission, in both modes. Equality of the two catalogs is not the assertion. **Catalog load (R3-B):** the real `src/share-catalog.ts` loads through the production-mode SSR contract in a process where `navigator`, `window` and `document` are undefined (asserted first), yields the 32 ids, and its two `documentTitle` values are exactly `Canon EOS M6 · Lens Studio · img2threejs` and `Moonlight Cafe — PixiJS Showcase`. | fixture | `U`. Control for the catalog load: a fixture catalog that imports its title from `src/pixi/showcase.ts` is rejected by the same loader (today with `navigator is not defined`, 8.2). |
 | AC7 | `planNavigation` returns, for every row and every case 8.1-8.6, the exact plan, destination URL and flags; no result needs a second hop; `search` and a hash query are never dropped. | fixture | `U`, table-driven with the examples of section 3. Control: a variant that drops the hash for every same-id case (revision 1's rule) fails case 8.2. |
-| AC8 | Page views. Format: a demo path reports `…/demo/<id>` + `search`; `/` routes are byte-identical to today. Counts, with the local sink of 8.5: a fresh load sends 1; a legacy link sends 0 on the leaving document and 1 on the landing one; a restored document sends 1 more, with `pageshow.persisted = true` and the same document marker; a reloaded history entry sends 1 per load. No request leaves the machine. | fixture, dist | `U` for the format. `E dist --views`. On `$BASE_DIST` the restore step is red: 0 new page views (8.2). The run fails as "sink not live" unless home counted exactly one `page_view`. |
+| AC8 | Page views. Format: a demo path reports `…/demo/<id>` + `search`; `/` routes are byte-identical to today. Counts **and payloads**, with the local sink of 8.5, in **both** cache modes (the `views-*` cases of 8.3.1): a fresh load sends 1; a legacy link sends 0 on the leaving document and 1 on the landing one; a restored document sends 1 more, with `pageshow.persisted = true`, the same document marker and **no `page_referrer`**; a reloaded history entry sends 1 per load. No request leaves the machine. | fixture, dist | `U` for the format and for `trackPageView(…, { restored: true })`: no `page_referrer` in the payload, and the next view's referrer is this page. `E dist --views` and `E dist --views --bfcache`. `E "$BASE_DIST" --views --bfcache` is red at `views-back-home: count +1` (8.2). A run exits 2 with `SETUP sink not live` unless home counted exactly one `page_view`. |
 | AC9 | Cold `/demo/<id>/` passes the identity gate for one demo per shell (`bmx-endurance`, `man-robot-studio`, `coffee-house`, `eos-m6-lens-studio`). Cold `/#/demo/<id>` lands on `/demo/<id>/` and passes it. Intro: with the entry script blocked, fresh storage and **no** reduced motion, read before the 2.5 s watchdog, `/` has `dataset.intro = "pending"` (control) and `/demo/<id>/` has it unset. | dist | `E dist --boot`; on `$BASE_DIST` the paths are 404. The intro control serves one chosen `index.html` at `/demo/<id>/` (`--shell <file>`): the base shell is red (`pending`), the new shell green, so the bootstrap is tested and not a 404 page. |
 | AC10 | Navigation, `a` = `bmx-endurance`, `b` = `warhauler`: `/demo/a/` → back link → `/` → card → `/demo/b/` → Back → Back → Forward → Forward; and `/demo/a/index.html`, `/demo/a/?quality=low`, `/demo/a/#/faq`, `/demo/a/#/demo/b`, `/demo/a/#/demo/nope`, `/demo/a/#/demo/a?capture=1`, `/demo/a/?capture=1#/demo/b`, `/#/demo/nope`, `/#/x/<id>`, `/#/faq`, `/#pipeline`, reload on each. Each step asserts the exact URL, the surface, and the selected model id through the gate. Run twice: cache off (each history step is a new document marker) and cache on (`pageshow.persisted = true`, same marker). A step that took the other path fails. | dist | `E dist --nav` and `E dist --nav --bfcache` |
 | AC11 | `/#/demo/<id>?capture=1` and `/?capture=1#/demo/<id>` keep hash and search byte-identical and render; `location.hash = '#/demo/<id>'` set in a live workbench document renders the viewer in the same document (a `window` marker survives), URL untouched. | invariant | `E "$BASE_DIST" --invariants` and `E dist --invariants`, both green |
-| AC12 | Every catalog demo boots from its path and passes the identity gate. The run fails on a failed same-origin request, status ≥ 400, an HTML body for a non-document request, a page error, or the route-load error screen (`src/main.ts:91-98`). The archive's viewer ids, the directories under `dist/demo/` and the catalog ids are equal as sets. Controls on the gate itself: pointed at another demo's page it rejects with `model mismatch`; with a prewarm resource answered `200` and an empty body it rejects with `prewarm failed` or `no subject geometry`. | dist, fixture | `E dist --all`; `E dist --gate-controls`. Which demo's prewarm awaits a separate request is picked at implementation (`sora/surfaceAppearance.ts:37` and `monster-tree/grootSourceLod.ts:9` are candidates) **[unverified]**. |
-| AC13 | **Groot**, four cases in three separate runs, 180 s per wait each. (1) cold `/demo/monster-tree/`, (2) cold `/#/demo/monster-tree` ending on the path: gate, `sculptRuntime.diagnostics.game`, visible `.groot-hud`, actor moves while `KeyW` is held. (3) and (4) in one live document starting at `/#/x/monster-tree`: **positive workbench mount first** (Groot selected, `#wb-part-list` populated, `#wb-canvas canvas` not flat), then no `.groot-hud` and no `body.groot-playing`; `location.hash = '#/demo/monster-tree'` → HUD, game and movement present; `location.hash = '#/x/monster-tree'` → workbench mounted again, HUD and class gone. The HUD selector is therefore proven live in the same document that shows it absent. | dist (1, 2), invariant (3, 4) | `E dist --groot cold-path`, `--groot legacy`, `--groot live`; `E "$BASE_DIST" --groot live` is green, the two cold runs are red there. If the workbench shows no part list for Groot, the positive is the canvas check plus the caption title **[unverified]**. |
-| AC14 | Native anchors. For each archive card and latest tile: if its `data-archive-id` is a catalog id, `href` resolves to `<origin>/demo/<id>/`; otherwise it is one of the seven standalone destinations, unchanged and answering `200`: `/phoenix/`, `/skybound-adventure.html`, `/iphone-duo.html#explore`, `/warm-modern-house/`, `/living-room/`, `/modern-bedroom/`, `/greenvale.html` (`src/pages/workbench.ts:203-311`). Today that is 39 cards, 32 + 7; sets are compared, not counts. After switching the exhibit, the CTA `href` and the copy control give the new id's URL. A modifier-click opens that URL in a new page. The drawer link (`src/content.ts:286`) is a path. With the sink live, a click on `GitHub ↗` (`workbench.ts:453`) records `outbound_click` (positive control), and a card click records none. | dist, invariant | `E dist --links` with clipboard permission. The seven standalone destinations are also checked with `E "$BASE_DIST" --links --standalone`. The outbound control was not exercised in the probe **[unverified]**. |
+| AC12 | Every catalog demo boots from its path and passes the identity gate, whether its image is a render card or the fallback card. The run fails on a failed same-origin request, status ≥ 400, an HTML body for a non-document request, a page error, or the route-load error screen (`src/main.ts:91-98`). The archive's viewer ids, the directories under `dist/demo/` and the catalog ids are equal as sets. Controls on the gate itself: the six `gate-*` cases above, two positives (one with zero inspector triangles) and four negatives, each with its exact diagnostic. | dist, fixture | `E dist --all`; `E dist --gate-controls` |
+| AC13 | **Groot**, four cases in three separate runs, 180 s per wait each. (1) cold `/demo/monster-tree/`, (2) cold `/#/demo/monster-tree` ending on the path: gate, `sculptRuntime.diagnostics.game`, visible `.groot-hud`, actor moves while `KeyW` is held. (3) and (4) in one live document starting at `/#/x/monster-tree`: **positive workbench mount first**, by gate questions 1, 3 and 4 on `__IMG2THREEJS_WORKBENCH__` (`model === 'monster-tree'`, `subject.triangles > 0`, `frame` advancing), then no `.groot-hud` and no `body.groot-playing`; `location.hash = '#/demo/monster-tree'` → HUD, game and movement present; `location.hash = '#/x/monster-tree'` → workbench mounted again by the same three questions, HUD and class gone. The HUD selector is therefore proven live in the same document that shows it absent. | dist (1, 2); 3-4 are unchanged behaviour, run on the candidate only | `E dist --groot cold-path`, `--groot legacy`, `--groot live`. The inspector list is not part of the positive: the workbench hides it when it is empty (`workbench.ts:857-861`), and a caption over a background is not a mount. The workbench observable is new, so `--groot live` cannot run on `$BASE_DIST`; the unchanged behaviour of cases 3-4 on base is the 8.2 Groot control and AC11. |
+| AC14 | Native anchors (the `links-*` and `copy-*` cases of 8.3.1). Each archive card is classified by its `data-archive-id` and each latest tile by its `data-showcase-id` (`src/pages/workbench.ts:348,473`; a latest tile has no `data-archive-id`). If the id is a catalog id, `href` resolves to `<origin>/demo/<id>/`; otherwise it is one of the seven standalone destinations, unchanged and answering `200`: `/phoenix/`, `/skybound-adventure.html`, `/iphone-duo.html#explore`, `/warm-modern-house/`, `/living-room/`, `/modern-bedroom/`, `/greenvale.html` (`src/pages/workbench.ts:203-311`). Today that is 39 cards, 32 + 7; sets are compared, not counts. After switching the exhibit, the CTA `href` gives the new id's URL; a modifier-click opens it in a new page; the drawer link (`src/content.ts:286`) is a path. With the sink live, a click on `GitHub ↗` records exactly one `outbound_click` and a card click records none. The copy control is tested for a real copy and read in a separate loopback context. | dist, invariant | `E dist --links` (alias origin, sink live, no clipboard); `E dist --copy` (loopback origin, clipboard permission, no events). The seven standalone destinations are also checked with `E "$BASE_DIST" --links --standalone`. |
 | AC15 | A client without JavaScript gets the right document. For each catalog id and four user agents: `GET /demo/<id>?x=1` with `redirect: 'manual'` → `301`, and `new URL(location, requestUrl)` equals `<origin>/demo/<id>/?x=1`; `GET /demo/<id>/` → `200 text/html` whose parsed head has the expected values, description included; `GET /demo/nope/` → `404`; the image has the declared content type, passes V7a, and its SHA-256 equals the file checked in AC2. Controls on served fixtures: A's file holding B's head fails naming `a`; HTML bytes served as `.jpg` fail V7a. This tests origin bytes for four user agents, not six clients' screens. | dist, fixture | `H "$BASE_DIST"` red, `H dist` green |
-| AC16 | Existing behaviour holds, each suite on the source it belongs to. | invariant | On the candidate checkout: `npm run build`; `npm run check:donate && npm run check:iphone-duo && npm run check:tropical-island`; `npm run test:skybound` (53/53 as in 8.1); `npm run test:demos-json` (the 4 existing cases unchanged; the new `shareUrl` case is reported separately). `Z`: `bmx-endurance` and `monster-tree` ZIPs generated in memory, extracted, `tsc -p` → 0 diagnostics each, no publish; control inside the test: `surface` made required in the extracted `scene.ts` → `TS2741` at `src/index.ts`. Lens: the split `browser.cjs` on `dist` prints `PASS archiveNavigation` and `PASS teardown` plus its other tests; the base checkout's own `browser.cjs` passes on `$BASE_DIST`. |
-| AC17 | `dist/sitemap.xml` and `dist/demos.json` (V10, V11). | dist, fixture | `C dist`; `C "$BASE_DIST" --only V11` → `V11 <id>: shareUrl missing`. Fixture catalog with a 33rd entry (a 31st Three.js demo): its page, sitemap entry, default image values and `shareUrl` exist; removing its page → `V1`; adding a stray `<loc>` → `V10`. |
+| AC16 | Existing behaviour holds, each suite on the source it belongs to. | invariant | On the candidate checkout: `npm run build`; `npm run check:donate && npm run check:iphone-duo && npm run check:tropical-island`; `npm run test:skybound` (53/53 as in 8.1); `npm run test:demos-json` (the 4 existing cases unchanged; the new `shareUrl` case is reported separately). `Z`: `bmx-endurance` and `monster-tree` ZIPs generated in memory, extracted, `tsc -p` → 0 diagnostics each, no publish; control inside the test: `surface` made required in the extracted `scene.ts` → `TS2741` at `src/index.ts`. Typechecking does not run the Groot example, so at the implementation gate the extracted `monster-tree` package is also served locally and opened in the browser: its full-stage example has a working game, HUD and `KeyW` input and no failed package asset; the same page with `mountShowcase(host, { surface: 'workbench' })` has no HUD, no `body.groot-playing` and takes no key. Nothing is uploaded. Lens: the split `browser.cjs` on `dist` prints `PASS archiveNavigation` and `PASS teardown` plus its other tests; the base checkout's own `browser.cjs` passes on `$BASE_DIST`. `scripts/test-groot-streaming-ownership.mjs` needs CloakBrowser and is reported as **not run**; `node --check` on it is not a pass. |
+| AC17 | `dist/sitemap.xml` and `dist/demos.json` (V10, V11). | dist, fixture | `C dist`; `C "$BASE_DIST" --only V11` → `V11 <id>: shareUrl missing`. Fixture catalog with a 33rd entry (a 31st Three.js demo): its page, sitemap entry, fallback image values and `shareUrl` exist; removing its page → `V1`; adding a stray `<loc>` → `V10`. |
 | AC18 | Head identity. After every step of AC10 the live DOM has exactly: `document.title` from the title table in section 3; `link[rel=canonical]` and `og:url` = the document's canonical URL; `og:title` = the demo title; `og:image` = that id's image; JSON-LD `WebPage.url` = the canonical URL. On `/` in rows 5-6 the head is the home head and the title is the one that table gives. Lens and Pixi are both walked. | dist | `E dist --nav` (same run as AC10) |
-| AC19 | Card release gate: `custom + approved default = all catalog ids`, and the default image is approved. | fixture, dist | From an otherwise-valid tree, remove **one** `defaultImage` approval: `C <tree>` exits 0 and lists the id as unapproved; `C <tree> --release` → `V8 <id>: default image not approved`; restoring it passes. Removing `fallback` → `V8 fallback: not approved`. Finally `C dist --release` exits 0. |
-| AC20 | The card script's **own** guards refuse. The exported admission and clean-tree functions reject an id outside the catalog, an id not in `cards`, a dirty tree and a present ignored input, each with its message. The exported capture function, run against a served fixture: an approved id produces a 1200×630 JPEG that decodes; a page that requests `https://example.invalid/x.png` fails with `off-origin request` and leaves no JPEG; a compose page with a non-`file:` request fails; the two gate controls of AC12 leave no JPEG. The denied request is aborted before transmission. | fixture | `U`; `E dist --cards` |
-| AC21 | Cards look right: subject framed, no UI chrome, no reference or private material; every id accounted for. | human | `NODE_PATH="$TOOLS/node_modules" npm run og:demo -- --sheet`, then the owner looks at every committed card and every default-image reason in `.render-review/og-sheet.html` and records each card's SHA-256. Exit 0 only means the sheet was written. |
+| AC19 | Card release gate: `render + recorded fallback = all catalog ids`; the render-card set is exactly the ids in `cards`; the fallback card is recorded with its basis, its bytes and its inputs. | fixture, dist | From an otherwise-valid tree, remove **one** `fallbackCard` entry: `C <tree>` exits 0 and lists the id as not recorded; `C <tree> --release` → `V8 <id>: not recorded`; restoring it passes. Removing `fallback` → `V8 fallback: not recorded`; one changed byte in a recorded input → `V8 fallback: input changed <path>`; one changed byte in the fallback JPEG → `V7b fallback: sha256`. Revocation: delete a `cards` entry and keep its file → `V8 <id>: card without clearance`; delete both and record the id → pass, and that page's image block is the fallback's. Finally `C dist --release` exits 0 and prints 6 render cards and 26 recorded fallbacks. |
+| AC20 | The card script's **own** guards refuse. The exported admission and clean-tree functions reject an id outside the catalog, an id not in `cards`, a dirty tree and a present ignored input, each with its message. The exported capture function, run against a served fixture: an approved id produces a 1200×630 JPEG that decodes; a page that requests `https://example.invalid/x.png` fails with `off-origin request` and leaves no JPEG; a compose page with a non-`file:` request fails; the four negative gate controls of AC12 leave no JPEG. The denied request is aborted before transmission. **Fallback mode:** the real template produces a 1200×630 JPEG ≤ 120,000 bytes that decodes, with every request `file:`; a template copy with a `https://fonts.googleapis.com` link fails with `off-origin request`; a copy whose font path does not exist fails with `font not loaded`; neither leaves a JPEG. | fixture | `U`; `E dist --cards` |
+| AC21 | Cards look right: subject framed, no UI chrome, no reference or private material; the fallback card shows only the wordmark, its line, the host and the procedural background; every id accounted for. | human | `NODE_PATH="$TOOLS/node_modules" npm run og:demo -- --sheet`, then the owner looks at the fallback card, the six render cards and every fallback reason in `.render-review/og-sheet.html` and records each file's SHA-256. Exit 0 only means the sheet was written. |
 | AC22 | Launch evidence on the real clients (S2). | human | After deploy, by the owner, on the checklist in section 10. |
+
+#### 8.3.1 History and link recipe (AC8, AC14)
+
+Executable as written. Every case below is one `PASS <case>` or `FAIL <case>: <assertion>` line;
+the assertion names are the ones in the last column. `a` = `bmx-endurance`, `b` = `warhauler`.
+
+```bash
+E dist --views                    # sink origin, back/forward cache off
+E dist --views --bfcache          # sink origin, cache on
+E "$BASE_DIST" --views --bfcache  # expected red: FAIL views-back-home: count +1
+E dist --links                    # sink origin
+E dist --copy                     # loopback origin, clipboard
+E "$BASE_DIST" --links --standalone
+```
+
+Shared by `--views` and `--links` (8.5): the site is opened at `http://img2threejs.io:<port>`.
+A **page view** is a `dataLayer` entry `['event', 'page_view', payload]` forwarded at push time.
+An init script records every `pageshow` with its `persisted` flag. The **document marker** is a
+random value put on `window` by `page.evaluate` after a document's first load: it survives a
+restore and nothing else. Each run prints `mode: bfcache on` or `off` first.
+
+| Case | Steps and selectors | Named assertions |
+|---|---|---|
+| `views-sink-live` | open `/` | `home page_view = 1`; `gtag.js answered locally`; `requests off the machine = 0`. Otherwise exit 2, `SETUP sink not live`. |
+| `views-fresh` | new context; open `/demo/a/` | `count = 1`; `page_location = <origin>/demo/a`; `page_referrer absent` |
+| `views-legacy` | new context; open `/#/demo/a` | `leaving document count = 0`; `landing count = 1`; `url = <origin>/demo/a/`; `page_location = <origin>/demo/a` |
+| `views-click` | new context; open `/`; click `.archive-card[data-archive-id="bmx-endurance"]` | `landing count = 1`; `page_referrer = <origin>/` |
+| `views-back` | then `page.goBack()` | `url = <origin>/`; `count +1`; `page_location = <origin>/`. Cache on: `pageshow.persisted = true`, `same document marker`, `page_referrer absent`. Cache off: `pageshow.persisted = false`, `new document marker`. |
+| `views-forward` | then `page.goForward()` | the same assertions for `/demo/a/`, `page_location = <origin>/demo/a` |
+| `views-after-restore` | cache on only; `page.goBack()` again, then `location.hash = '#/faq'` on the restored `/` | `count +1`; `page_referrer = <origin>/`: the restore view advanced the tracking state |
+| `views-back-home` | new context; open `/`; click `a.wb-support` (to `/donate.html`); `page.goBack()` | cache on: `pageshow.persisted = true`, `same document marker`, `count +1`, `page_referrer absent`. This case exists on both builds; on `$BASE_DIST` it fails at `count +1`. |
+| `views-reload` | on `/demo/a/`, `page.reload()` twice | `count +1` per load; `new document marker` each time |
+
+A step that took the other path fails, it is not skipped: `pageshow.persisted = false` in the
+cache-on run is `FAIL <case>: document was not restored from the cache`, and the reverse in the
+cache-off run.
+
+| Case | Steps and selectors | Named assertions |
+|---|---|---|
+| `links-sink-live` | open `/` | as `views-sink-live` |
+| `links-archive` | every `.archive-card`; id = its `data-archive-id` | `every card has data-archive-id`; catalog id → `href resolves to <origin>/demo/<id>/`; otherwise `href is a standalone destination` and `GET = 200`; `catalog ids = viewer card ids` (sets); `other ids = the seven standalone ids` (sets) |
+| `links-latest` | every `.hero-latest-item`; id = its `data-showcase-id` | `every tile has data-showcase-id`; then the same two-way classification |
+| `links-cta` | `location.hash = '#/x/bmx-endurance'`, read `#wb-open-full`; then `#/x/warhauler`, read again | `href = <origin>/demo/bmx-endurance/`, then `href = <origin>/demo/warhauler/` |
+| `links-modifier` | Meta- or Control-click `#wb-open-full`, wait for the new page | `new page url = <origin>/demo/warhauler/`; `opener url unchanged` |
+| `links-drawer` | open `/#/attribution`; the `Lens Studio` anchor in the drawer (`src/content.ts:286`) | `href resolves to <origin>/demo/eos-m6-lens-studio/` |
+| `links-outbound-positive` | click `a.wb-star` (`GitHub ↗`); the navigation is aborted by the route handler | `outbound_click = 1`, `url = https://github.com/img2threejs/img2threejs` |
+| `links-internal-negative` | same context, same sink; click `.archive-card[data-archive-id="bmx-endurance"]` | `outbound_click +0` up to the landing document's `page_view`; `landing count = 1` |
+
+`--copy` runs in its own context at `http://127.0.0.1:<port>`, which is a secure context; the
+alias origin is not, has no `navigator.clipboard`, and cannot be granted the permission (8.2).
+Analytics is off on loopback, so no event is asserted here.
+
+| Case | Steps and selectors | Named assertions |
+|---|---|---|
+| `copy-context` | `grantPermissions(['clipboard-read', 'clipboard-write'], { origin })` | `isSecureContext = true`; `permission granted`. Otherwise exit 2, `SETUP clipboard`. |
+| `copy-cta` | write a sentinel to the clipboard; `location.hash = '#/x/bmx-endurance'`; click `#wb-copy-link` | `clipboard.readText() = #wb-open-full.href` = `http://127.0.0.1:<port>/demo/bmx-endurance/`; `clipboard ≠ sentinel` |
+| `copy-after-switch` | sentinel again; `#/x/warhauler`; click `#wb-copy-link` | `clipboard.readText() = http://127.0.0.1:<port>/demo/warhauler/` |
+
+`#wb-copy-link` is the new control's id; `#wb-open-full` exists (`workbench.ts:506`). Not
+evidence, and not asserted: the `execCommand` fallback on the insecure alias origin, and any
+"no event" result from a run whose sink was not proven live.
 
 New scripts in `package.json`:
 
@@ -1047,7 +1301,11 @@ Modes that count events (`--views`, `--links`) use the local sink shown in 8.2:
   empty script, aborts everything else and counts both. Nothing reaches Google.
 - An init script forwards each `dataLayer` push to the test through an exposed binding at push
   time, so an event sent just before a page load is not lost.
-- `--bfcache` launches with `ignoreDefaultArgs: ['--disable-back-forward-cache']`.
+- `--bfcache` launches with `ignoreDefaultArgs: ['--disable-back-forward-cache']`. It combines
+  with `--nav` and with `--views`; each of those two modes is run both ways.
+- `--copy` does not use the alias: it opens the strict server at its own loopback origin in a
+  separate context with clipboard permission (8.3.1). Headless Chrome's clipboard is its own;
+  the probe did not change the system clipboard (8.2).
 
 ```bash
 set -e
@@ -1060,7 +1318,8 @@ npm run build                                       # includes check:share-pages
 C dist --release                                    # AC19
 E dist --boot; E dist --nav; E dist --nav --bfcache # AC9, AC10, AC18
 E dist --invariants; E "$BASE_DIST" --invariants    # AC11
-E dist --views; E dist --links                      # AC8, AC14
+E dist --views; E dist --views --bfcache            # AC8
+E dist --links; E dist --copy                       # AC14
 E dist --images; E dist --cards                     # AC2, AC20
 E dist --all; E dist --gate-controls                # AC12
 for m in cold-path legacy live; do E dist --groot "$m"; done   # AC13, about 4 minutes each
@@ -1076,8 +1335,10 @@ NODE_PATH="$TOOLS/node_modules" node tests/eos-m6-lens-studio/browser.cjs "$(cat
 
 CloakBrowser is not installed on this machine (`~/cloakbrowser-e2e/node_modules/cloakbrowser` is
 absent) and is not used by this plan. The repo scripts that require it (2.5), including the
-edited `scripts/test-groot-streaming-ownership.mjs`, are out of this plan's evidence (R4); that
-script's one-line edit is checked by reading and by `node --check`.
+edited `scripts/test-groot-streaming-ownership.mjs`, are out of this plan's evidence (R4). That
+harness is reported as **not run**. Its one-line edit is read, and `node --check` only shows the
+file parses; neither is a pass of the harness. The functional gate for the same behaviour is
+AC13, on the local browser.
 
 ### 8.6 Four oracles
 
@@ -1116,94 +1377,92 @@ on public URLs; nothing on localhost stands in for them.
 ## 9. Implementation order
 
 1. `src/share.ts`, `src/share-catalog.ts`, router, `main.ts`, `index.html`, `analytics.ts` and
-   the `pageshow` page view, `Viewer.surface` with the Groot guard, the source-package template
-   and the ownership harness line, the two shared title strings, back links, with
-   `tests/share/route.test.ts` and `tests/share/source-zip.test.mjs`.
-2. `share-pages.mjs`, `share-html.mjs`, `check-share-pages.mjs`, `pages-server.mjs`, unit and
-   HTTP tests, `package.json`. Every demo has a correct page on the default image. This stage is
+   the `pageshow` page view with its restore mode, `Viewer.surface` with the Groot guard, the
+   source-package template and the ownership harness line, the two titles moved into metadata,
+   back links, with `tests/share/route.test.ts` and `tests/share/source-zip.test.mjs`.
+2. The fallback card first, because every page needs it: `make-og-demo.mjs --fallback`,
+   `og-fallback.template.html`, the committed JPEG, the `fallback` record. Then
+   `share-pages.mjs`, `share-html.mjs`, `check-share-pages.mjs`, `pages-server.mjs`, unit and
+   HTTP tests, `package.json`. Every demo has a correct page on the fallback card. This stage is
    **not** complete for the feature: `--release` fails until stage 4.
 3. Anchors, copy control, click rule, `demos.json` `shareUrl`, the Lens Studio test split, the
-   identity-gate observables, docs, e2e.
-4. `make-og-demo.mjs`, template, `scripts/share-cards.json` filled from the owner's S1 answer,
-   cards for the cleared ids only, each hash recorded after the owner has seen the JPEG,
+   identity-gate observables (`subjectStats`, `prewarm`, the workbench observable), docs, e2e.
+4. Render-card mode of `make-og-demo.mjs`, its template, `scripts/share-cards.json` filled from
+   D1, cards for the six cleared ids only, each hash recorded after the owner has seen the JPEG,
    safety-scanner rule, contact sheet, `--release` green.
 
-## 10. Open questions for the owner
+## 10. Owner decisions and what is still open
 
-Each has a recommended default; the design above is written to the defaults. Answer with the
-letter, or "defaults". The second review judged every Q default safe; its note is the last
-column.
+### Decided by the owner (item 321, event e7137)
 
-| # | Question | Choices (default first) | Review verdict |
-|---|---|---|---|
-| Q1 | A demo has no cleared card. What does its link show? | **(a)** its own title and description over the default image, and it is listed at launch; (b) the whole default card. | Safe. Each such demo still needs its row in S1. |
-| Q2 | `demos.json` | **(a)** keep `url` (hash form) and `schema: 1`, add `shareUrl`, Three.js entries only; (b) switch `url` to the path under `schema: 2`. | Safe. "30" is today's count, not a cap. |
-| Q3 | Workbench links `#/x/<id>` | **(a)** stay on the default card; the CTA and the copy control give the exhibit's canonical viewer link; (b) give exhibits their own crawlable pages, which needs new workbench URLs without a fragment, because a crawler never receives `#/x/…` (new design). | Safe. |
-| Q4 | The seven standalone experiences | **(a)** separate follow-up on their existing paths; their gallery links stay as they are; (b) include them now. | Safe. |
-| Q5 | A mistyped `/demo/<id>/` | **(a)** a real HTTP 404 (a branded static 404 page can follow later); (b) `public/404.html` that boots the app. Old unknown *hash* ids keep landing on home either way. | Safe. |
-| Q6 | Card size against the Pages budget (6,297,883 B left) | **(a)** hard cap of 120,000 B per card, one card per id (an old image URL can return 404 after a card changes), margin printed on every build, a separate budget plan before the next heavy demo; (b) another cap, or keep older cards at up to 120,000 B each. | Safe. The margin print is now in scope. |
-| Q7 | Card style | **(a)** clean, centred render with no text baked in; (b) render plus a small wordmark (font file committed, no web font). Either way, a picture that needs a credit the card cannot carry uses the default image. | Safe. |
-| Q8 | Going between home and a viewer becomes an ordinary page load. | **(a)** accept: no cross-fade; the viewer's `page_referrer` becomes the document referrer; the viewer's panel preference resets on a fresh load; a page restored by Back reports one page view; (b) keep it in one document, which needs click interception and client-side head rewriting (about one more day, more risk). | Safe choice; the tradeoff is now stated in full. |
+| # | Decision |
+|---|---|
+| **D1** Image rights | Exactly six demos get their own render card: `starship-super-heavy`, `low-poly-humanoid`, `bmx-endurance`, `issaca-shotgun`, `warhauler`, `crown-chest`. The other 26 use the shared fallback card. The owner's answer is the clearance for the six. |
+| **D2** Fallback card | Not the Medusa `og-cover.png`. A new shared card with no third-party or reference-derived pixels: img2threejs wordmark, an original procedural background from our own script, a bundled font, no network fetch. 1200×630 JPEG, ≤ 120,000 bytes, with alt text. |
+| **D3** Home page | Head unchanged. The Medusa cover stays only where it is today. |
 
-Two sign-offs the implementation cannot proceed without.
+How the design carries them (section 4):
 
-### S1. Which pictures may be shared
+- **Credit** travels in `og:image:alt` and in the page body: Starship credits Jinliang Guo.
+- **Revoke an id**: delete its record and its file in one change; the page goes to the fallback.
+- **Fallback provenance**: one template and two font files, all in this repo, each recorded by
+  SHA-256. The font (Be Vietnam Pro, OFL 1.1) is the only input not authored here.
+- **Clearance is for bytes**: the SHA-256 of each of the seven JPEGs is recorded once they exist.
+- **D3**: nothing in this design is a reason to change the home head. No question is raised.
 
-One decision per id, by the repository owner. Nothing is inferred from "defaults" or from the
-renderer type. Answer **"S1-A"** to approve the table as proposed, **"S1-B"** for "no card is
-cleared; every id uses the default image", or list the rows to change. No answer means S1-B.
+### S1. The inventory, as decided
 
-`card` = proposed for a card made from its own render. The owner still looks at the final JPEG
-and its SHA-256 is recorded before it ships. `default` = default image, with the reason
-recorded.
+| Image | Ids |
+|---|---|
+| Render card (6) | `starship-super-heavy`, `low-poly-humanoid`, `bmx-endurance`, `issaca-shotgun`, `warhauler`, `crown-chest` |
+| Fallback: licence needs attribution (1) | `eos-m6-lens-studio` |
+| Fallback: rights not yet approved, `README.md:382` (1) | `coffee-house` |
+| Fallback: draws image data whose rights the repo does not record (13) | `awp-medusa-v2`, `classic-fade`, `glock-ghost-protocol`, `m9-doppler`, `talon-doppler-ruby`, `girl-character`, `girl-character-3`, `leesin`, `sora`, `regret-warrior-reconstruction`, `snowy-village`, `man-robot-studio`, `monster-tree` |
+| Fallback: colour sampled from a source texture (7) | `tropical-island`, `prs-ocean`, `raz`, `monster`, `boxing-man`, `mars-cat`, `warrior` |
+| Fallback: another party's illustration, characters, product or marks (4) | `doraemon-house`, `electric-mouse-mascot`, `sony-wf1000xm3`, `gerber-knife` |
 
-| Id | Proposed | Reason |
+6 + 26 = 32. A fallback reason is why no render card was cleared, not a legal finding. Moving
+an id to a render card later is a new owner decision recorded with its event id.
+
+### Still for the owner
+
+Neither blocks the start of implementation.
+
+1. **Look at seven JPEGs in the PR** (six render cards, one fallback card). Their SHA-256
+   values are recorded then (AC21). The owner merges every change to `public/og/`,
+   `public/og-fallback.*.jpg` and `scripts/share-cards.json`.
+2. **S2, launch evidence after deploy.** **(a)** all six clients (default); (b) a named subset.
+
+### Q1-Q8: defaults in force
+
+The second and third reviews judged every default safe. Say the letter to change one.
+
+| # | Default in force | Other choice |
 |---|---|---|
-| `eos-m6-lens-studio` | default | Opens on the macro lens, whose renders are CC BY-SA 3.0 with attribution (`CREDITS.md:27-31`). |
-| `coffee-house` | default | Source-derived artwork; `README.md:382` says rights still need approval. |
-| `awp-medusa-v2` | default | Draws projection and decal images (`awpMedusaV2Core.ts:885,1795,1851`). |
-| `classic-fade` | default | Draws albedo images (`createClassicFadeModel.ts:332`). |
-| `glock-ghost-protocol` | default | Draws albedo images (`createGlockGhostProtocolModel.ts:477`). |
-| `m9-doppler` | default | Draws fill images (`m9-bayonet.js:151`). |
-| `talon-doppler-ruby` | default | Draws projection images (`createTalonDopplerRubyModel.ts:66`). |
-| `girl-character` | default | Draws texture maps (`createGirlCharacterModel.ts:170,198`). |
-| `girl-character-3` | default | Draws embedded JPEG/PNG textures (`textureData.ts:16-20`). |
-| `leesin` | default | Draws source texture bytes (`buildSourceMeshes.ts:66-92`). |
-| `sora` | default | Draws skin albedo images (`surfaceAppearance.ts:37`). |
-| `regret-warrior-reconstruction` | default | Draws embedded base-colour images (`createRegretWarriorModel.ts:113-126`). |
-| `snowy-village` | default | Draws embedded images (`native/constructors.ts:105-122`). |
-| `man-robot-studio` | default | Draws `robot3d-texture-v152.jpg` (`robotModel.ts:28`). |
-| `monster-tree` | default | Draws a soil image, `forest-floor-v1.png` (`grootTerrain.ts:41`). |
-| `tropical-island`, `prs-ocean`, `raz`, `mars-cat`, `monster`, `boxing-man`, `warrior`, `starship-super-heavy`, `low-poly-humanoid`, `electric-mouse-mascot`, `bmx-endurance`, `sony-wf1000xm3`, `issaca-shotgun`, `gerber-knife`, `doraemon-house`, `warhauler`, `crown-chest` | card | No image decode found in the demo's folder; shape and colour come from code or encoded mesh data. |
-| Default image `og-cover.png` | approve | It is a render of AWP \| Medusa with text, the home card since `ca46b13`. Approve it once for use on every default-image page. |
+| Q1 | Settled by D1/D2: a demo without a render card shows its own title and description over the fallback card. | |
+| Q2 | `demos.json` keeps `url` (hash form) and `schema: 1`, adds `shareUrl`. | (b) path `url` under `schema: 2` |
+| Q3 | Workbench links `#/x/<id>` keep the home card; the CTA and the copy control give the viewer link. | (b) crawlable exhibit pages: a new design |
+| Q4 | The seven standalone experiences are a separate follow-up. | (b) include them now |
+| Q5 | A mistyped `/demo/<id>/` is a real HTTP 404. | (b) a `404.html` that boots the app |
+| Q6 | 120,000 bytes per image, one file per id; an old image URL can 404 after a change; margin printed on every build. | (b) another cap, or keep old files |
+| Q7 | Render cards are the clean render, no text. The fallback card is the only one with text. | (b) a small wordmark on render cards |
+| Q8 | Home ↔ viewer is an ordinary page load: no cross-fade; a page restored by Back reports one page view. | (b) one document: about one more day, more risk |
 
-That is 15 default + 17 card = 32. Notes for the decision:
-
-- The 15 "default" reasons are facts about what the render draws. The repo does not record where
-  those image bytes came from or under what terms. If the owner holds the rights, the row can
-  move to `card` with `rights` recorded; nothing else in the design changes.
-- The 17 "card" rows come from a search of each demo's own folder for image decoders. Shared
-  imports were not traced, so the owner's look at each JPEG is part of the decision.
-- Several subjects are other parties' products or characters. `src/content.ts:296-302` already
-  says the site grants no rights in them. A card shows the same render the demo page already
-  publishes; the owner may move any row to `default`. No legal conclusion is drawn here.
-- A private or supplied reference photo is never a card, whatever the answer.
-- The owner personally merges any change to `public/og/` or `scripts/share-cards.json`. No
-  repository setting is changed.
-
-### S2. What counts as launch evidence
-
-After deploy, by the owner. Choices: **(a)** all six clients; (b) a named subset.
-
-Sample URLs, taken from the approved inventory:
+### S2. Launch checklist
 
 | # | URL | Title when shown | Image when shown |
 |---|---|---|---|
-| 1 | `https://img2threejs.io/` | `img2threejs — Live Three.js Model Showcases` | the default cover |
-| 2 | `https://img2threejs.io/demo/bmx-endurance/` (a demo with a card) | `BMX Endurance Bike` | that demo's own card |
-| 3 | `https://img2threejs.io/demo/eos-m6-lens-studio/` (a default-image demo) | `Canon EOS M6 · Lens Studio` | the default cover |
+| 1 | `https://img2threejs.io/` | `img2threejs — Live Three.js Model Showcases` | the home card (Medusa cover) |
+| 2 | `https://img2threejs.io/demo/bmx-endurance/` | `BMX Endurance Bike` | that demo's render card |
+| 3 | `https://img2threejs.io/demo/eos-m6-lens-studio/` | `Canon EOS M6 · Lens Studio` | the fallback card |
 
-Checklist, one line per client, each on the three URLs:
+Description, when a client shows one (a client may cut it short):
+
+| # | Expected text |
+|---|---|
+| 1 | From `og:description`: "Explore procedural Three.js models and a source-preserving robot studio…". On X, from `twitter:description`: "Live procedural models and a source-preserving robot studio…" (`index.html:78-81,103-106`). |
+| 2 | The page's own `og:description`, the same on every client: the start of the BMX blurb, at most 200 characters. Demo pages have no `twitter:description`. |
+| 3 | "Assemble a silver EOS M6 and three interchangeable lenses piece by piece. Explore the battery bay, turn the dials and try a simulated macro photograph." |
 
 - [ ] Facebook Sharing Debugger
 - [ ] X composer (a draft is enough)
@@ -1212,18 +1471,49 @@ Checklist, one line per client, each on the three URLs:
 - [ ] Zalo sharing debugger and a paste
 - [ ] iMessage
 
-A cell passes when **every field the client shows is the expected one**: the title in the table,
-and the image in the table. A right title over a wrong image is a fail. A description, when
-shown, is that page's description. A client that shows no preview at all is recorded with the
-reason, not counted as a pass.
-
-Record per cell: URL, date, client, the fields shown, a screenshot. If S1 leaves no demo with a
-card (S1-B), row 2 is marked N/A with the owner's approval; if no demo is on the default image,
-row 3 is. A card is never made just to fill a row.
+A cell passes when **every field the client shows is the expected one**. A right title over a
+wrong image is a fail. A client that shows no preview is recorded with the reason, not counted
+as a pass. Record per cell: URL, date, client, the fields shown, a screenshot. No client was
+tested before deploy.
 
 ## 11. Review response
 
+### Round 3
+
+Review: `item-321-design-review-r3/review.md` (OpenAI GPT-6.2 Astra) on `c79947e`, verdict SEND
+BACK, Option A kept. Each finding was checked against the repo and, where a run could decide
+it, by a control (8.2). **All four were confirmed; none is rebutted.**
+
+| Finding | Verified by | Outcome |
+|---|---|---|
+| **A** the S1 answer does not establish rights; the fallback is itself a render | `tropical-island/createTropicalIslandModel.ts:21`, `raz/meshCodec.ts:17-18`, `mars-cat/surfaceData.ts:62`, `doraemon-house/createDoraemonHouseModel.ts:4`, `registry.ts:725`. The decoder search of revision 2 could not see any of these. | **Decided by the owner (e7137), then designed.** Six render cards, 26 on a new first-party fallback card, no home card on any demo page, home untouched (D1-D3). Record carries `basis`, credit, byte binding, fallback inputs, revocation (section 4, V3, V7b, V8, AC3, AC19, AC20). |
+| **B** title export breaks generation | `pixi/showcase.ts:1-3`, `pixi/registry.ts:2,37-40`, `eos-m6-lens-studio/index.ts:1-4`. SSR control: registry and exhibit load, `showcase.ts` → `navigator is not defined`, a metadata-only title module yields both strings. | **Fixed.** Titles live in `exhibit.ts` and `pixi/registry.ts`; renderers import from metadata; AC6 loads the real catalog with no browser globals and asserts both strings, with a renderer-import control. The strings do not change. |
+| **C** inspector parts are not subject geometry | `scene.ts:112-124,436,928-952`, `demo.ts:752,1128,1172-1189`. Live control: `doraemon-house` ready with 0 inspector triangles and 10,824 on its model root; a hidden subject still gives a 78-colour canvas; a failed Sora prewarm is invisible today. | **Fixed.** Gate = requested id, prewarm settled and not failed, visible model-root geometry (`Viewer.subjectStats()`), a frame drawn after; flat capture is secondary. Six named controls, two positive (one with zero inspector triangles) and four negative. No model is renamed (8.3, AC12, AC13, AC20). |
+| **D** history and link recipe not executable | `main.ts:127-129`, `analytics.ts:297-306`, `workbench.ts:348,471-473,506`. Live control: a repeated view names itself as referrer; latest tiles have only `data-showcase-id`; the alias origin has no clipboard and cannot be granted it; loopback copy/read works; GitHub click → one `outbound_click`. | **Fixed.** Restore mode omits `page_referrer` and advances state; `--views` runs with the cache off and on; tiles read their own attribute; clipboard in a separate loopback context; every case has a name, selectors and named assertions (section 3, 8.3.1, 8.5, AC8, AC14). |
+
+The partly fixed round-2 items close with these: R2-3 by B and D, R2-4 by A, R2-6 by D, R2-7 by C.
+
+The review's gate decisions on the points revision 2 left unverified are adopted as written:
+
+| Point | Now |
+|---|---|
+| New scripts and commands | Still not run: they do not exist. A missing helper is a setup failure (8.6). |
+| Outbound control | Positive observed on base (8.2). The candidate needs the positive **and** zero outbound events for an internal anchor, same sink (`links-*`). |
+| Groot package example | Implementation gate, in a browser, both surfaces, no upload (AC16). |
+| Which prewarm to corrupt | Sora's skin images; Groot's bloom fetch is not used (8.3). |
+| Workbench Groot inspector rows | Not used. Model-root geometry and a post-mount frame (AC13). |
+| CloakBrowser harness | Reported as **not run**; `node --check` is not a pass (8.5). |
+| S2 description variants | Added (section 10). |
+
+Not established in this revision: the new scripts' own runs; the six clients' behaviour; the
+final seven JPEGs and their hashes; whether every one of the 32 models has visible geometry
+under its model root (AC12 decides, and a miss is fixed in the measure, 8.3).
+
 ### Round 2
+
+Kept as written for revision 2. Where round 3 changed an outcome (the image list and the
+fallback card, where the titles live, the identity gate, the history and link recipe), the
+round 3 table above is current.
 
 Review: `item-321-design-review-r2/review.md` (OpenAI GPT-6.2 Astra) on `5958719`, verdict SEND
 BACK, Option A kept. Each finding was checked against the repo first. **All eight were
@@ -1289,5 +1579,4 @@ Not established in this revision: what the six clients display; whether the Clou
 cache overrides; the QA scripts that need CloakBrowser.
 
 NanoBrain (`http://localhost:3101/mcp`, workspace `img2threejs-showcase`) refused the connection
-for revision 1 and again for revision 2 (`ECONNREFUSED`, 2026-12-14); no recalled history was
-used.
+for revisions 1, 2 and 3 (`ECONNREFUSED`, 2026-12-14); no recalled history was used.
