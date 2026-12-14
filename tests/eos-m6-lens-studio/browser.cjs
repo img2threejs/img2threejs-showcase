@@ -6,7 +6,9 @@ const mount = '#eos-m6-lens-studio';
 const ready = mount + '[data-ready="yes"]';
 // Vite's "?import&url" module is a JS URL export. Intercept only the data transfer.
 const assembly = /\/surfaces(?:-[^/?]+)?\.bin$/;
-const link = '[href="' + route + '"]';
+const id = 'eos-m6-lens-studio';
+const archiveCard = `.archive-card[data-archive-id="${id}"]`;
+const pathUrl = new URL(`/demo/${id}/`, root).href;
 
 async function visit(browser, width, height, run) {
   const mobile = width < 600;
@@ -40,13 +42,13 @@ async function visit(browser, width, height, run) {
   }
 }
 
-async function archive(page) {
+async function archiveNavigation(page) {
   let loads = 0;
   page.on('request', (request) => {
     if (assembly.test(request.url())) loads++;
   });
   await page.goto(root.href, { waitUntil: 'domcontentloaded' });
-  const card = page.locator('.archive-card' + link);
+  const card = page.locator(archiveCard);
   await card.waitFor({ state: 'attached' });
   const title = await page.title();
   await page.locator('[data-archive-filter=character]').click();
@@ -57,19 +59,17 @@ async function archive(page) {
   assert.equal(loads, 0, 'the gallery should only request the preview');
   await card.click();
   await page.locator(ready).waitFor();
+  assert.equal(page.url(), pathUrl);
   assert.equal(loads, 1);
   assert.match(await page.title(), /EOS M6/);
   assert.equal(await page.locator(mount + ' iframe').count(), 0);
-  const gl = await page.locator(mount + ' #scene').evaluateHandle((canvas) => canvas.getContext('webgl2'));
-  await page.locator(mount + ' #tour').click();
   await page.goBack();
-  await card.waitFor({ state: 'attached' });
+  await page.locator(archiveCard).waitFor({ state: 'attached' });
   assert.equal(await page.locator(mount).count(), 0);
   assert.equal(await page.title(), title);
-  await page.waitForFunction((context) => context.isContextLost(), gl);
-  await gl.dispose();
   await page.goForward();
   await page.locator(ready).waitFor();
+  assert.equal(page.url(), pathUrl);
   await page.locator(mount + ' .brand').click();
   await page.locator('#wb-open-palette').click();
   await page.locator('#pal-input').fill('EOS M6');
@@ -77,6 +77,22 @@ async function archive(page) {
   await page.keyboard.press('Enter');
   await page.locator(ready).waitFor();
   assert.equal(await page.locator(mount).count(), 1);
+}
+
+async function teardown(page) {
+  await page.goto(root.href, { waitUntil: 'domcontentloaded' });
+  await page.locator(archiveCard).waitFor({ state: 'attached' });
+  const mark = await page.evaluate(() => (window.__lensTeardownMarker = Math.random()));
+  await page.evaluate((route) => { location.hash = route; }, route);
+  await page.locator(ready).waitFor();
+  const gl = await page.locator(mount + ' #scene').evaluateHandle((canvas) => canvas.getContext('webgl2'));
+  try {
+    await page.locator(mount + ' #tour').click();
+    await page.evaluate(() => { location.hash = '#/'; });
+    await page.locator(mount).waitFor({ state: 'detached' });
+    await page.waitForFunction((context) => context.isContextLost(), gl);
+    assert.equal(await page.evaluate(() => window.__lensTeardownMarker), mark);
+  } finally { await gl.dispose(); }
 }
 
 async function interact(page) {
@@ -242,7 +258,7 @@ async function abortDuringLoad(page) {
   } finally {
     release();
   }
-  const card = page.locator('.archive-card' + link);
+  const card = page.locator(archiveCard);
   await card.waitFor({ state: 'attached' });
   assert.equal(await page.locator(mount).count(), 0);
   await page.route(
@@ -259,7 +275,8 @@ async function abortDuringLoad(page) {
 (async () => {
   const browser = await launch();
   try {
-    await visit(browser, 1440, 900, archive);
+    await visit(browser, 1440, 900, archiveNavigation);
+    await visit(browser, 1440, 900, teardown);
     for (const [w, h] of [
       [1440, 900],
       [1280, 800],

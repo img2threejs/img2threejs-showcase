@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { extractVersion } from '../src/version-tag.ts';
+import { demoPath } from '../src/share.ts';
 
 /**
  * Machine-readable gallery index, published as `/demos.json` next to the site so other places that
@@ -48,6 +49,7 @@ export function demosFromRegistry(source) {
       ...demo,
       version: extractVersion(demo.generatedWith),
       url: `${SITE}/#/demo/${demo.id}`,
+      shareUrl: `${SITE}${demoPath(demo.id, '/')}`,
       sourceUrl: `${REPO}/${demo.sourcePath}`,
     };
   });

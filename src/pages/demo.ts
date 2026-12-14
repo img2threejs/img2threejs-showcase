@@ -484,6 +484,7 @@ export async function renderDemo(
   const model = demo.build(viewer.scene);
   let prewarmFailureTracked = false;
   let prewarmSettled = false;
+  let prewarm: 'none' | 'pending' | 'ok' | 'failed' = demo.prewarm ? 'pending' : 'none';
   const detachDisposedModel = (): void => {
     // Wait for BOTH events. If cleanup wins, the factory may still attach children later; if
     // prewarm wins, the outgoing viewer may still be drawing during the route transition.
@@ -495,7 +496,8 @@ export async function renderDemo(
    * stale render one place to detach geometry that arrived after its Viewer was disposed.
    */
   const prewarmSettlement: Promise<void> = demo.prewarm
-    ? demo.prewarm().catch(() => {
+    ? demo.prewarm().then(() => { prewarm = 'ok'; }, () => {
+        prewarm = 'failed';
         if (routeIsActive() && !prewarmFailureTracked) {
           prewarmFailureTracked = true;
           trackExhibitPrewarmFailed(demo.id, 'viewer');
@@ -1184,6 +1186,9 @@ export async function renderDemo(
     const live = viewer.partManifest();
     publishedPartManifest = {
       model: id,
+      get prewarm() { return prewarm; },
+      get subject() { return viewer.subjectStats(); },
+      get frame() { return viewer.renderer.info.render.frame; },
       ...(live ?? { parts: [], unnamedMeshes: 0, integralMeshes: 0 }),
       parts: [...(live?.parts ?? []), ...logicalParts],
     };

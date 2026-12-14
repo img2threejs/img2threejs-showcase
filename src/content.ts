@@ -10,6 +10,7 @@
 
 import { demos } from './demos/registry';
 import { isOptedOut } from './analytics';
+import { lensStudio } from './eos-m6-lens-studio/exhibit';
 import {
   ARROW_OUT,
   brand,
@@ -283,7 +284,7 @@ function attributionDrawer(): string {
 
     <h3 class="dr-h3">Canon EOS M6 · Lens Studio</h3>
     <p class="dr-copy">
-      The <a href="#/demo/eos-m6-lens-studio">Lens Studio</a> study uses the
+      The <a href="${lensStudio.href}">Lens Studio</a> study uses the
       <a href="https://www.canon.co.uk/store/canon-eos-m6-body-silver/1725C041/" target="_blank" rel="noopener noreferrer">Canon Store</a>
       and <a href="https://www.cameralabs.com/canon-eos-m6-review/" target="_blank" rel="noopener noreferrer">CameraLabs</a>
       as references for the silver body. The macro model adapts Lucasbosch’s photograph

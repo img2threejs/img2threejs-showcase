@@ -201,6 +201,7 @@ export function renderRobotStudio(
     if (!element) throw new Error('Robot studio is missing ' + selector + '.');
     return element;
   };
+  query<HTMLElement>('.robot-studio').dataset.demoId = demo.id;
   const stage = query<HTMLElement>('#robot-stage');
   const canvasMount = query<HTMLDivElement>('#robot-canvas');
   const loading = query<HTMLElement>('#robot-loading');

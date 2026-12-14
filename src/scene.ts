@@ -115,13 +115,14 @@ function isRealMesh(o: THREE.Object3D): o is THREE.Mesh {
   return isMesh(o) && !!o.geometry && !o.userData.isHighlight && !o.userData.isRuntimeEffect;
 }
 
+function geometryTriangles(mesh: THREE.Mesh): number {
+  const g = mesh.geometry;
+  return (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3;
+}
+
 function triangleCount(root: THREE.Object3D): number {
   let n = 0;
-  root.traverse((o) => {
-    if (!isRealMesh(o)) return;
-    const g = o.geometry;
-    n += (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3;
-  });
+  root.traverse((o) => { if (isRealMesh(o)) n += geometryTriangles(o); });
   return Math.round(n);
 }
 
@@ -166,6 +167,11 @@ function makeGradientBackground(inner: string, outer: string): THREE.CanvasTextu
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+export interface SubjectStats {
+  meshes: number;
+  triangles: number;
 }
 
 /**
@@ -440,6 +446,26 @@ export class Viewer {
   setExplodeRoot(root: THREE.Object3D): void {
     this.explodeRoot = root;
     this.explodeParts = null; // recomputed lazily on first explode
+  }
+
+  /** Visible model-root geometry, independent of inspector names and effect meshes. */
+  subjectStats(): SubjectStats {
+    const root = this.explodeRoot;
+    if (!root) return { meshes: 0, triangles: 0 };
+    for (let node: THREE.Object3D | null = root.parent; node; node = node.parent) {
+      if (!node.visible) return { meshes: 0, triangles: 0 };
+    }
+    let meshes = 0;
+    let triangles = 0;
+    root.traverseVisible((object) => {
+      if (!isRealMesh(object)) return;
+      const count = (object as THREE.InstancedMesh).isInstancedMesh ? (object as THREE.InstancedMesh).count : 1;
+      const geometry = geometryTriangles(object) * count;
+      if (geometry <= 0) return;
+      meshes++;
+      triangles += geometry;
+    });
+    return { meshes, triangles: Math.round(triangles) };
   }
 
   /**

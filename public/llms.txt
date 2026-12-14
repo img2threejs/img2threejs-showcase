@@ -5,6 +5,7 @@ img2threejs is an open-source workflow that rebuilds a single reference image as
 ## Primary links
 
 - [Live showcase](https://img2threejs.io/)
+- [Searchable showcase index](https://img2threejs.io/demos.json) — `shareUrl` points to `/demo/<id>/` with a per-demo title, description, and image. `url` remains the legacy hash link.
 - [Core img2threejs repository](https://github.com/img2threejs/img2threejs)
 - [Showcase source](https://github.com/img2threejs/img2threejs-showcase)
 - [Contribution guide](https://github.com/img2threejs/img2threejs-showcase/blob/main/CONTRIBUTING.md)

@@ -26,6 +26,12 @@ test('lists every authored demo newest first with resolved urls', () => {
   assert.equal(demos[0].version, 'v1.5.2');
 });
 
+test('emits shareUrl without changing the legacy url', () => {
+  const [demo] = demosFromRegistry(registry(entry('share-me', '2026-12-14')));
+  assert.equal(demo.shareUrl, 'https://img2threejs.io/demo/share-me/');
+  assert.equal(demo.url, 'https://img2threejs.io/#/demo/share-me');
+});
+
 test('joins literals wrapped with +', () => {
   const wrapped = registry(entry('w', '2026-01-01').replace("title: 'Demo w'", "title:\n      'Demo '\n      + 'w'"));
   assert.equal(demosFromRegistry(wrapped)[0].title, 'Demo w');

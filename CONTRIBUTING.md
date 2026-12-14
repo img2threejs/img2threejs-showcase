@@ -66,7 +66,7 @@ git checkout -b add-demo/<id>
 ```
 
 Pick `<id>` now — it's kebab-case (lowercase, hyphens), unique, and becomes
-the URL: `#/demo/<id>`. Example: `rubber-duck`, `viking-shield`.
+the URL: `/demo/<id>/`. Example: `rubber-duck`, `viking-shield`.
 
 ### 3. Scaffold the demo
 
@@ -76,7 +76,7 @@ npm run new-demo -- <id> "<Title>" object   # subjectClass: object | character
 
 This runs [`scripts/new-showcase.mjs`](scripts/new-showcase.mjs) and does two things:
 - creates `src/demos/<id>/create<Id>Model.ts` — a placeholder gray box, so
-  `npm run build` and `#/demo/<id>` already work before you touch anything
+  `npm run build` and `/demo/<id>/` already work before you touch anything
 - inserts a new entry into the `authored` catalog in `src/demos/registry.ts`,
   with `updatedAt`, a literal lazy runtime loader, and every remaining field
   either filled in or marked `TODO`
@@ -114,10 +114,18 @@ img2interior rooms use the `interior` subject category rather than `object`.
 **c. The reference image.** Add `public/references/<id>.png` (or `.jpg`/`.jpeg`/`.webp`,
 **≤ 800 KB** — larger files and other formats, including `.svg`, are rejected by CI).
 
+**Share card.** Your demo gets its own share title and description over the
+shared img2threejs card by default. Keep the blurb useful in its first 200
+characters, or set `shareDescription` (50–200 characters). Do not copy
+reference images or add render cards to `public/og/`; the owner reviews and
+records the exact bytes of any exception.
+The existing home and donation cover stays unchanged and is never used on a
+generated demo page.
+
 ### 5. Verify before you push
 
 ```bash
-npm run build && npm run preview   # then open #/demo/<id> in the browser
+npm run build && npm run preview   # then open /demo/<id>/ in the browser
 node scripts/check-showcase-safety.mjs --base main
 ```
 

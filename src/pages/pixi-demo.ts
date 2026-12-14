@@ -78,6 +78,7 @@ export async function renderPixiDemo(
     }
 
     const root = buildRootShell(metadata.artboard);
+    root.dataset.demoId = id;
     mount.replaceChildren(root);
     mount.setAttribute('aria-busy', 'true');
     let disposed = false;

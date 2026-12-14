@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { catalogDiagnostics, expectedDemo, idPattern, loadShareInputs, root } from './share-pages.mjs';
 import { decodeHtml, inspectJpeg, inspectPng, parseFallback, parseHead } from './share-html.mjs';
 import { FALLBACK_ALT, FALLBACK_INPUTS, MAX_CARD_BYTES, sha256 } from './make-og-demo.mjs';
+import { demoPath } from '../src/share.ts';
 
 export { sha256 };
 const digest = /^[a-f0-9]{64}$/;
@@ -196,6 +197,21 @@ export async function checkSharePages(dir, { only, release = false, baseline, ..
     const expected = [...sitemapLocations(sitemap), ...catalog.map(({ id }) => `${site}demo/${id}/`)];
     if (!equals(actual.sort(), expected.sort())) issues.push('V10 sitemap: loc set differs');
   }
+  if (run('V11')) {
+    try {
+      const data = JSON.parse(await readFile(path.join(dir, 'demos.json'), 'utf8'));
+      if (data.schema !== 1 || !Array.isArray(data.demos)) throw new Error('schema 1 and demos array required');
+      const ids = new Set(catalog.filter(({ catalog }) => catalog === 'three').map(({ id }) => id));
+      for (const entry of data.demos) {
+        if (!ids.delete(entry.id)) issues.push(`V11 ${entry.id}: extra or duplicate id`);
+        if (entry.url !== `${site}#/demo/${entry.id}`) issues.push(`V11 ${entry.id}: url`);
+        if (entry.shareUrl !== new URL(demoPath(entry.id, '/'), site).href) {
+          issues.push(`V11 ${entry.id}: shareUrl${entry.shareUrl === undefined ? ' missing' : ''}`);
+        }
+      }
+      for (const id of ids) issues.push(`V11 ${id}: missing id`);
+    } catch (error) { issues.push(`V11 demos.json: ${error.message}`); }
+  }
   return { issues: only ? issues.filter((issue) => issue.startsWith(only + ' ')) : issues, partition: inventory.partition };
 }
 
@@ -204,7 +220,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [dir = 'dist', ...args] = process.argv.slice(2);
     const at = args.indexOf('--only');
     const only = at === -1 ? undefined : args[at + 1];
-    if (at !== -1 && !/^V(?:[1-689]|7[ab]|10)$/.test(only ?? '')) throw new Error('unknown validation rule');
+    if (at !== -1 && !/^V(?:[1-689]|7[ab]|1[01])$/.test(only ?? '')) throw new Error('unknown validation rule');
     const { issues, partition } = await checkSharePages(path.resolve(root, dir), { only, release: args.includes('--release') });
     if (!only) for (const [label, ids] of [
       ['render card', partition.render], ['fallback card, recorded', partition.recorded], ['fallback card, not recorded', partition.unrecorded],

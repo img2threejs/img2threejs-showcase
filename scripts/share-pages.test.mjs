@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { checkDemoHtml, checkHome, checkImage, checkSharePages, sha256 } from './check-share-pages.mjs';
-import { expectedDemo, loadShareInputs, root, writeSharePages } from './share-pages.mjs';
+import { expectedDemo, loadShareCatalog, loadShareInputs, root, writeSharePages } from './share-pages.mjs';
 import { parseHead, parseFallback } from './share-html.mjs';
 import { startPagesServer } from '../tests/share/pages-server.mjs';
 
@@ -32,6 +32,9 @@ async function fixture(t, { catalog = [a, b], cardRecords = {
     await writeFile(path.join(dir, 'og', record.file), goodJpeg);
   }
   const options = { catalog, site, cards: cardRecords };
+  await writeFile(path.join(dir, 'demos.json'), JSON.stringify({ schema: 1, demos: catalog.filter((entry) => entry.catalog === 'three').map(({ id }) => ({
+    id, url: `${site}#/demo/${id}`, shareUrl: `${site}demo/${id}/`,
+  })) }));
   const page = (id) => path.join(dir, 'demo', id, 'index.html');
   return { dir, options, page, generate: () => writeSharePages(dir, options), check: (fields) => checkSharePages(dir, { ...options, ...fields }) };
 }
@@ -196,6 +199,26 @@ test('served swapped heads and HTML masquerading as JPEG fail even with status 2
   assert.equal(spoofed.status, 200);
   assert.equal(spoofed.headers.get('content-type'), 'image/jpeg');
   assert.match(checkImage(Buffer.from(await spoofed.arrayBuffer()), expected.image)[0], /^V7a fallback: not a JPEG/);
+});
+
+test('a new catalog demo gets a page, fallback card and canonical share URL without owner records', async (t) => {
+  const { catalog } = await loadShareCatalog();
+  const id = 'new-catalog-fixture';
+  const f = await fixture(t, { catalog: [...catalog, { ...a, id }], cardRecords: cards });
+  assert.equal(await f.generate(), catalog.length + 1);
+  const html = await readFile(f.page(id), 'utf8');
+  const { entries } = parseHead(html);
+  assert.equal(entries.get('og:image')[0].value, site + cards.fallback.file);
+  assert.match(await readFile(path.join(f.dir, 'sitemap.xml'), 'utf8'), new RegExp(`<loc>${site}demo/${id}/</loc>`));
+  const demos = JSON.parse(await readFile(path.join(f.dir, 'demos.json'), 'utf8'));
+  const added = demos.demos.find((entry) => entry.id === id);
+  assert.equal(added.shareUrl, `${site}demo/${id}/`);
+  assert.deepEqual((await f.check()).issues, []);
+  delete added.shareUrl;
+  await writeFile(path.join(f.dir, 'demos.json'), JSON.stringify(demos));
+  await verify((await f.check({ only: 'V11' })).issues, `V11 ${id}: shareUrl missing`);
+  await rm(f.page(id));
+  await verify((await f.check({ only: 'V1' })).issues, `V1 ${id}: missing page`);
 });
 
 test('release requires recorded reasons and byte-bound provenance; revocation changes the page to fallback', async (t) => {

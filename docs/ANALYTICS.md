@@ -186,7 +186,7 @@ add another sponsor link anywhere tomorrow and it is attributed with no code cha
 | `quality_switch` | A detail-level button, sent before the reload it triggers | `exhibit_id`, `quality_level` |
 
 `entry` says how they got there: `default`, `rail`, `arrow`, `keyboard`, `palette`, `deeplink`,
-`hashchange`. `surface` is `workbench` (the landing workbench) or `viewer` (`#/demo/:id`).
+`hashchange`. `surface` is `workbench` (the landing workbench) or `viewer` (`/demo/:id/`).
 
 **The number worth watching**: `exhibit_view` minus `exhibit_ready`, per exhibit. A visitor who
 leaves during a multi-second precompute never becomes an `exhibit_ready`, so that gap is the
@@ -202,7 +202,7 @@ abandonment rate for the slow exhibits — which no session-duration average wil
 | `palette_open` | ⌘K or the Exhibits button | `source` |
 | `faq_open` | A FAQ answer is expanded | `question_index`, `question` |
 | `source_click` | "Read the source" / "View generated source" | `exhibit_id`, `surface` |
-| `open_full_viewer` | Workbench → `#/demo/:id` | `exhibit_id` |
+| `open_full_viewer` | Workbench → `/demo/:id/` | `exhibit_id` |
 | `outbound_click` | Any other external link | `link_url`, `link_domain`, `link_label`, `placement`, `exhibit_id` |
 
 `drawer_open`'s `source` distinguishes `header_nav`, `header_cta` (the Sponsor button in the top
@@ -211,6 +211,12 @@ bar), `menu_button`, `menu_drawer` and `deeplink` — which is how the header CT
 **On `page_location`**: the route is promoted out of the fragment before it is reported, so
 `https://img2threejs.io/#/x/warrior` is sent as `https://img2threejs.io/x/warrior`. The address bar
 is untouched. Without this, GA4 strips the fragment and every route on the site reports as `/`.
+Canonical viewers at `/demo/<id>/` report the same `/demo/<id>` key, including the
+query string, as legacy hash viewers. A cold legacy redirect reports only its landing
+document. A click from the workbench to a viewer starts a new document and uses
+`document.referrer` (with no fragment) rather than the previous virtual route.
+Back/Forward from the browser's cache sends one new `page_view` without
+`page_referrer`; a normal history load uses the fresh-load rule.
 
 ---
 
