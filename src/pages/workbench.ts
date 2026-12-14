@@ -1,5 +1,6 @@
 import { demos, getDemo, loadDemo, type DemoEntry, type DemoMetadata } from '../demos/registry';
 import { pixiDemos } from '../pixi/registry';
+import { lensStudio } from '../eos-m6-lens-studio/exhibit';
 import { Viewer, type PartInfo } from '../scene';
 import { parseRoute, replaceHashSilently } from '../router';
 import { createLoader, whenViewerReady, type Loader } from '../loader';
@@ -170,6 +171,7 @@ export function renderWorkbench(
 
   // Standalone product experiences share the archive card and filters while keeping their viewer.
   const archiveEntries = [
+    lensStudio,
     ...(import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ? [{
       id: 'robin-nami-sunny',
       updatedAt: '2026-11-02',

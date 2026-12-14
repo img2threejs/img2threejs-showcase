@@ -3,6 +3,7 @@ import { dismissPendingIntro, hasPendingIntro, runIntro } from './intro';
 import { isCaptureRun } from './capture-run';
 import { initAnalytics, reportableLocation, trackPageView } from './analytics';
 import { getPixiDemo } from './pixi/registry';
+import { lensStudio } from './eos-m6-lens-studio/exhibit';
 
 const app = document.getElementById('app')!;
 
@@ -20,7 +21,11 @@ let mountedKind: 'workbench' | 'demo' | null = null;
  * the fallback document paint and the intro finish while the selected route downloads.
  */
 const loadWorkbenchPage = () => import('./pages/workbench');
-const loadDemoPage = () => import('./pages/demo');
+async function loadRenderer(id: string) {
+  if (id === lensStudio.id) return (await import('./eos-m6-lens-studio')).renderLensStudio;
+  const pixi = getPixiDemo(id);
+  return pixi ? (await pixi.loadRenderer()).renderPixiDemo : (await import('./pages/demo')).renderDemo;
+}
 
 function readableId(id: string): string {
   return id
@@ -42,6 +47,15 @@ function escapeHtml(value: string): string {
 /** A route-aware document that remains useful when a page chunk is slow or unavailable. */
 function renderRouteFallback(route: Route): void {
   const isDemo = route.name === 'demo';
+  if (isDemo && route.id === lensStudio.id) {
+    app.setAttribute('aria-busy', 'true');
+    app.innerHTML = `<main class="seo-fallback-main" aria-live="polite"
+      style="width:100%;height:100dvh;padding:2rem;display:grid;place-items:center;background:#f1f2f8;color:#121216">
+      <a href="#/" style="position:absolute;left:2.5vw;top:3vh">Back to the showcase</a>
+      <p style="margin:0;color:#575b66;text-align:center">Loading ${escapeHtml(lensStudio.title)}…</p>
+    </main>`;
+    return;
+  }
   const pixi = isDemo ? getPixiDemo(route.id) : undefined;
   const subject = isDemo
     ? pixi?.title ?? readableId(route.id)
@@ -99,6 +113,7 @@ const DRAWER_ROUTE_TITLES: Record<DrawerKey, string> = {
  * chunk. Exhibit slugs are readable and stable; known drawer routes retain their exact labels.
  */
 function routeTitle(route: Route): string {
+  if (route.name === 'demo' && route.id === lensStudio.id) return lensStudio.title;
   if (route.name === 'demo') return `Viewer — ${readableId(route.id) || route.id}`;
   if (route.name === 'workbench') return `Workbench — ${readableId(route.id) || route.id}`;
   if (route.name === 'drawer') return DRAWER_ROUTE_TITLES[route.key];
@@ -127,10 +142,7 @@ async function mountRoute(route: Route, generation: number): Promise<void> {
 
   try {
     if (route.name === 'demo') {
-      const pixi = getPixiDemo(route.id);
-      const renderDemo = pixi
-        ? (await pixi.loadRenderer()).renderPixiDemo
-        : (await loadDemoPage()).renderDemo;
+      const renderDemo = await loadRenderer(route.id);
       if (generation !== routeGeneration) return;
       const cleanup = await renderDemo(app, route.id, () => generation === routeGeneration);
       if (generation !== routeGeneration) {

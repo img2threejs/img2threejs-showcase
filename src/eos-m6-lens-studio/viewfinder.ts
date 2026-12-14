@@ -1,0 +1,170 @@
+/** Offline focus chart. Five procedurally drawn depth planes with an adjustable
+ * circle of confusion. A visual simulation, not a calibrated optical solver. */
+import { clamp, type Lens } from './parts';
+import { atFocal } from './catalogue';
+
+type Ctx = CanvasRenderingContext2D;
+const tau = Math.PI * 2;
+const seed = (index: number) => () => {
+  index = (Math.imul(index, 1664525) + 1013904223) >>> 0;
+  return index / 4294967296;
+};
+function disc(c: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient) {
+  c.fillStyle = fill;
+  c.beginPath();
+  c.arc(x, y, r, 0, tau);
+  c.fill();
+}
+function glow(c: Ctx, x: number, y: number, r: number, color: string, end: string) {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color);
+  g.addColorStop(1, end);
+  disc(c, x, y, r, g);
+}
+function flower(c: Ctx, x: number, y: number, r: number, s: number) {
+  const rand = seed(s);
+  c.save();
+  c.translate(x, y);
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(0, 0);
+  c.bezierCurveTo(0, r, 1.3 * r, r * 1.2, r * 1.35, 1160);
+  c.lineWidth = 0.062 * r;
+  c.strokeStyle = '#85ab6d';
+  c.stroke();
+  c.lineWidth = 0.025 * r;
+  c.strokeStyle = '#bdda94';
+  c.stroke();
+  c.rotate(rand() * 0.8);
+  // Petal ridges are clipped to individual Bézier profiles.
+  for (let j = 0; j < 3; j++) {
+    const count = 19 - j * 3;
+    c.rotate(0.243);
+    for (let i = 0; i < count; i++) {
+      c.rotate(tau / count);
+      c.save();
+      c.rotate((rand() - 0.5) * 0.122);
+      c.scale(r * (0.79 + rand() * 0.38), r * (1 - j * 0.183) * (0.93 + rand() * 0.17));
+      const outline = new Path2D();
+      outline.moveTo(0, 0.01);
+      outline.bezierCurveTo(0.17, -0.18, 0.28, -0.96, 0.044, -0.997);
+      outline.bezierCurveTo(0.008, -1.011, -0.008, -0.96, -0.04, -1.019);
+      outline.bezierCurveTo(-0.167, -0.986, -0.206, -0.57, 0, 0.01);
+      c.shadowColor = '#450c0b88';
+      c.shadowBlur = 7;
+      c.shadowOffsetY = 5;
+      const paint = c.createLinearGradient(0.09, -1, 0, -0.12);
+      const hue = 8 + rand() * 12;
+      paint.addColorStop(0, 'hsl(' + hue + ' 100% ' + (62 + rand() * 18) + '%)');
+      paint.addColorStop(0.28, 'hsl(' + (hue - 9) + ' 88% ' + (49 + rand() * 9) + '%)');
+      paint.addColorStop(0.74, 'hsl(351 94% ' + (34 + rand() * 10) + '%)');
+      paint.addColorStop(1, '#7c111b');
+      c.fillStyle = paint;
+      c.fill(outline);
+      c.shadowColor = 'transparent';
+      c.clip(outline);
+      for (let t = 0; t < 36; t++) {
+        const q = (rand() - 0.5) * 0.315;
+        c.beginPath();
+        c.moveTo(0.01, -0.17);
+        c.quadraticCurveTo(q * 1.48, -0.63, q, -1.15);
+        c.strokeStyle = t % 4 ? 'rgba(255,193,143,.16)' : 'rgba(77,1,7,.16)';
+        c.lineWidth = 0.001 + rand() * 0.006;
+        c.stroke();
+      }
+      if (i % 3 === 0) {
+        const a = (rand() - 0.4) * 0.096,
+          b = -0.75 + rand() * 0.3,
+          rr = 0.012 + rand() * 0.021;
+        glow(c, a, b, rr, '#ff6b5088', '#6f0811dc');
+        glow(c, a + 0.005, b + 0.011, rr * 0.67, '#ffedc8ee', '#fb6e2b13');
+        disc(c, a - rr * 0.52, b - rr * 0.45, rr * 0.24, '#fffade');
+      }
+      c.restore();
+    }
+  }
+  glow(c, 0, 0, r * 0.26, '#251506', '#872208');
+  for (let i = 0; i < 560; i++) {
+    const radius = r * Math.sqrt(i) * 0.0102,
+      a = i * 2.39996;
+    const x = radius * Math.cos(a),
+      y = radius * Math.sin(a),
+      rr = r * (0.004 + rand() * 0.011);
+    c.strokeStyle = '#7f380e';
+    c.lineWidth = rr * 0.76;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(1.13 * x, 1.16 * y);
+    c.stroke();
+    disc(c, x * 1.13, y * 1.16, rr, 'hsl(' + (25 + rand() * 22) + ' 96% ' + (28 + i * 0.057) + '%)');
+    disc(c, x * 1.13 - rr * 0.42, y * 1.16 - rr * 0.5, rr * 0.41, '#fff4a698');
+  }
+  c.restore();
+}
+
+export class Viewfinder {
+  private layers: HTMLCanvasElement[] = [];
+  private depths = [1, 0.88, 0.71, 0.38, 0.04];
+  constructor(readonly root: HTMLElement) {
+    const rand = seed(57),
+      w = 1650,
+      h = 1100;
+    for (let i = 0; i < this.depths.length; i++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d')!;
+      if (i === 0) {
+        const bg = ctx.createLinearGradient(0, 0, 490, h);
+        bg.addColorStop(0, '#081e26');
+        bg.addColorStop(0.65, '#294f4b');
+        bg.addColorStop(1, '#071710');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+        glow(ctx, 1310, 220, 736, '#dce792a2', '#9db08b00');
+        for (let j = 0; j < 138; j++) {
+          const x = rand() * w,
+            y = rand() * h,
+            rr = rand() * 135 + 10;
+          glow(ctx, x, y, rr, j % 3 === 0 ? '#030b0d8b' : '#76ba5c4f', '#704a0b00');
+        }
+      }
+      if (i === 1)
+        for (let j = 0; j < 100; j++) {
+          const x = rand() * w,
+            y = rand() * h,
+            rr = 3 + rand() ** 3 * 46;
+          const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
+          g.addColorStop(0, '#e8ffc637');
+          g.addColorStop(0.86, '#f0ffda45');
+          g.addColorStop(1, '#fff7d478');
+          disc(ctx, x, y, rr, g);
+        }
+      if (i === 2) {
+        flower(ctx, 252, 714, 188, 26);
+        flower(ctx, 1299, 395, 126, 18);
+        flower(ctx, 1005, 796, 82, 19);
+      }
+      if (i === 3) flower(ctx, 810, 519, 232, 45);
+      if (i === 4) {
+        flower(ctx, 1568, 1010, 334, 82);
+        glow(ctx, 63, 1158, 540, '#bdcc75ef', '#36633100');
+      }
+      this.layers.push(canvas);
+      root.appendChild(canvas);
+    }
+  }
+  update(lens: Lens, focal: number, focus: number, aperture: number, magnify: number) {
+    const { mm, wide } = atFocal(lens, focal);
+    const crop = (0.9 + 0.59 * Math.pow(mm / 180, 0.8)) * magnify;
+    const opening = wide / Math.max(wide, aperture);
+    this.root.style.transform = 'scale(' + crop + ')';
+    const flex = clamp(this.root.clientWidth / 935, 0.32, 1.52);
+    for (let i = 0; i < this.layers.length; i++) {
+      const diff = Math.abs(focus - this.depths[i]);
+      const blur =
+        (i === 0 ? 6 : 0) + (i === 4 ? 4 : 0) + diff * opening ** 0.78 * (24 + Math.sqrt(mm) * 2.38);
+      this.layers[i].style.filter = 'blur(' + Math.min(36, flex * blur).toFixed(2) + 'px)';
+    }
+  }
+}
