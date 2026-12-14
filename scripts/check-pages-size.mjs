@@ -19,7 +19,7 @@ async function measure(directory) {
 }
 
 await measure(path.join(root, 'dist'));
-console.log(`Pages output: ${bytes.toLocaleString('en-US')} bytes in ${files} files (limit ${limit.toLocaleString('en-US')} bytes).`);
+console.log(`Pages output: ${bytes.toLocaleString('en-US')} bytes in ${files} files (limit ${limit.toLocaleString('en-US')} bytes, margin ${(limit - bytes).toLocaleString('en-US')} bytes).`);
 if (bytes > limit) {
   throw new Error('Pages output exceeds 1 GB. Move downloads out of dist before publishing; do not reduce scene quality to hide the excess.');
 }

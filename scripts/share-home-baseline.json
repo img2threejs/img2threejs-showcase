@@ -1,0 +1,81 @@
+{
+  "meta": {
+    "<title>": "img2threejs — Live Three.js Model Showcases",
+    "description": "Explore procedural Three.js models and a source-preserving robot studio with segment colors and rigged animations. No GLB is fetched at runtime.",
+    "canonical": "https://img2threejs.io/",
+    "hreflang en": "https://img2threejs.io/",
+    "hreflang x-default": "https://img2threejs.io/",
+    "og:type": "website",
+    "og:site_name": "img2threejs",
+    "og:url": "https://img2threejs.io/",
+    "og:title": "img2threejs — Live Three.js Model Showcases",
+    "og:description": "Explore procedural Three.js models and a source-preserving robot studio with segment colors and rigged animations. No GLB is fetched at runtime.",
+    "og:image": "https://img2threejs.io/og-cover.png",
+    "og:image:secure_url": "https://img2threejs.io/og-cover.png",
+    "og:image:type": "image/png",
+    "og:image:width": "2400",
+    "og:image:height": "1260",
+    "og:image:alt": "A live procedural Three.js model beside its source image in the img2threejs showcase.",
+    "og:locale": "en_US",
+    "twitter:card": "summary_large_image",
+    "twitter:site": "@NickDevFE",
+    "twitter:creator": "@NickDevFE",
+    "twitter:title": "img2threejs — Live Three.js Model Showcases",
+    "twitter:description": "Live procedural models and a source-preserving robot studio with interactive segment colors and rigged animations. No GLB is fetched at runtime.",
+    "twitter:image": "https://img2threejs.io/og-cover.png",
+    "twitter:image:alt": "A live procedural Three.js model beside its source image."
+  },
+  "graph": {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://img2threejs.io/#website",
+        "url": "https://img2threejs.io/",
+        "name": "img2threejs showcase",
+        "description": "Live procedural Three.js models rebuilt in TypeScript from a single reference image.",
+        "inLanguage": "en"
+      },
+      {
+        "@type": "CollectionPage",
+        "@id": "https://img2threejs.io/#showcase",
+        "url": "https://img2threejs.io/",
+        "name": "Image to procedural Three.js model showcase",
+        "isPartOf": {
+          "@id": "https://img2threejs.io/#website"
+        },
+        "about": {
+          "@id": "https://img2threejs.io/#software"
+        },
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "https://img2threejs.io/#software",
+        "name": "img2threejs",
+        "description": "An open-source image-to-3D workflow that builds procedural, animation-ready Three.js models in code.",
+        "codeRepository": "https://github.com/img2threejs/img2threejs",
+        "programmingLanguage": [
+          "TypeScript",
+          "JavaScript"
+        ],
+        "runtimePlatform": "Web browser",
+        "license": "https://github.com/img2threejs/img2threejs/blob/main/LICENSE",
+        "url": "https://img2threejs.io/",
+        "sameAs": [
+          "https://www.youtube.com/@hoainho1465",
+          "https://x.com/NickDevFE"
+        ]
+      }
+    ]
+  },
+  "image": {
+    "id": "home",
+    "file": "og-cover.png",
+    "type": "image/png",
+    "width": 2400,
+    "height": 1260,
+    "bytes": 862812,
+    "sha256": "328d5166614f3ba77cacbc4731bbaa0cd5e1403097817017b816a0879df4392e"
+  }
+}
