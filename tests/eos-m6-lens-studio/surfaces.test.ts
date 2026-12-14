@@ -36,9 +36,7 @@ test('recovers selectable surface batches and releases shared resources exactly 
     lights = 0;
   const lighting = {
     context: { value: new Vector4() },
-    trace: new ShaderMaterial(),
     dispose() {
-      this.trace.dispose();
       lights++;
     },
   };
@@ -77,13 +75,11 @@ test('recovers selectable surface batches and releases shared resources exactly 
   assert.equal(rig.piece('housing').mesh.position.length(), 0);
   rig.arrange('macro', neutralPose());
   assert.ok(rig.anchor('grip').equals(originalGrip));
-  rig.trace(true, true);
-  const finder = rig.piece('finder');
-  const overlay = rig.traceFor(finder)!;
-  assert.ok(overlay.visible && overlay.parent === finder.mesh);
-  assert.notEqual(overlay, finder.mesh.children[0]);
-  rig.trace(false, false);
-  assert.ok(finder.mesh.children[0].visible && !overlay.visible, 'preserve the depth pass in the loupe');
+  for (const { mesh } of surfaces) {
+    assert.equal(mesh.children.length, 1, 'only the depth pass accompanies the shaded surface');
+    assert.ok(mesh.children[0].visible);
+    assert.equal(mesh.material.wireframe, false);
+  }
   rig.dispose();
   assert.equal(rig.scene.children.length, 0);
   assert.equal(rig.active.length, 0);

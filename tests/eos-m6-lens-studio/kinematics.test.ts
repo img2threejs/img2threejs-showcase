@@ -138,22 +138,31 @@ test('each lens remembers its own focusing ring', () => {
   step(2100);
   assert.equal(m.p.focus, 0.1);
 });
-test('a 2.2 second reveal can be dissolved, replayed and interrupted', () => {
+test('the complete assembly is stationary and visible from the first frame', () => {
   const { m, step } = harness();
-  m.scan(false, true);
-  step(1100);
-  assert.equal(m.p.scan, 0.5);
-  m.interrupt();
-  assert.equal(m.p.scan, 1);
+  assert.equal(m.p.opacity, 1);
   assert.equal(m.moving, false);
-  m.scan(true);
-  step(2200);
+  const initial = { ...m.p };
+  step(3000);
+  assert.deepEqual(m.p, initial);
+});
+test('manual dissolve reverses without a jump and direct input restores the camera', () => {
+  const { m, step } = harness();
+  m.dissolve(true);
+  step(times.fade / 2);
+  assert.equal(m.p.opacity, 0.5);
+  m.dissolve(false);
+  assert.equal(m.p.opacity, 0.5);
+  step(times.fade / 2);
+  assert.equal(m.p.opacity, 1);
+  assert.ok(!m.moving && !m.hidden);
+  m.dissolve(true);
+  step(times.fade);
   assert.ok(m.hidden);
-  assert.equal(m.p.scan, 0);
-  m.scan();
-  step(2200);
-  assert.equal(m.p.scan, 1);
-  assert.ok(!m.hidden);
+  assert.equal(m.p.opacity, 0);
+  m.interrupt();
+  assert.equal(m.p.opacity, 1);
+  assert.ok(!m.hidden && !m.moving);
 });
 test('tour hits chapter boundaries then restores the starting state in 24 seconds', () => {
   const { m, step } = harness();
@@ -162,13 +171,16 @@ test('tour hits chapter boundaries then restores the starting state in 24 second
   m.focus(0.79);
   step(900);
   m.beginTour();
-  assert.equal(m.p.scan, 0);
+  assert.equal(m.p.opacity, 1);
   step(2200);
-  assert.equal(m.p.scan, 1);
+  assert.ok(m.p.yaw < m.home.yaw);
+  assert.equal(m.p.opacity, 1);
   step(2350);
   assert.equal(m.p.mount, 1);
   step(2160);
-  assert.ok(m.scanOnly && m.p.scan > 0 && m.p.scan < 1);
+  assert.equal(m.p.opacity, 1);
+  assert.equal(m.p.mount, 1);
+  assert.ok(m.p.yaw > -65 && m.p.yaw < -38);
   step(4640);
   assert.equal(m.lens, 'kit');
   assert.equal(m.p.mount, 1);
@@ -176,17 +188,28 @@ test('tour hits chapter boundaries then restores the starting state in 24 second
   assert.equal(m.p.tilt, 58);
   assert.ok(m.p.yaw < -170);
   step(4800);
-  assert.equal(m.p.scan, 0);
+  assert.equal(m.p.opacity, 0);
   assert.equal(m.lens, 'macro');
   step(2199);
   assert.ok(m.touring);
   step(1);
   assert.ok(!m.touring);
-  assert.equal(m.p.scan, 1);
+  assert.equal(m.p.opacity, 1);
   assert.equal(m.p.finder, 0);
   assert.equal(m.p.hood, 1);
   assert.equal(m.p.focus, 0.79);
   assert.equal(m.p.yaw, m.home.yaw);
+});
+test('only the final lens hand-off fades during playback, and reduced motion skips the fade', () => {
+  for (const reduced of [false, true]) {
+    const { m, step } = harness(reduced);
+    m.beginTour();
+    for (let t = 0; t < times.tour; t += 50) {
+      if (reduced || Math.abs(t - 21800) >= times.fade) assert.equal(m.p.opacity, 1, 'time ' + t);
+      else assert.ok(m.p.opacity >= 0 && m.p.opacity < 1);
+      step(50);
+    }
+  }
 });
 test('no chapter can write a later pose after the user takes control', () => {
   for (let ms = 0; ms < times.tour; ms += 115) {
@@ -203,7 +226,7 @@ test('no chapter can write a later pose after the user takes control', () => {
     assert.ok(!m.touring);
     assert.equal(m.lens, lens);
     assert.equal(m.p.yaw, 71);
-    assert.equal(m.p.scan, 1);
+    assert.equal(m.p.opacity, 1);
     assert.equal(m.p.handoff, 0);
     assert.equal(m.p.hood, 1);
     assert.equal(m.p.finder, 0);
@@ -217,12 +240,14 @@ test('reduced motion resolves manual controls without a transitional pose', () =
   m.finder(false);
   m.hood(true);
   m.focal(45);
-  m.scan();
+  m.dissolve(true);
+  assert.equal(m.p.opacity, 0);
+  m.dissolve(false);
   assert.equal(m.lens, 'kit');
   assert.equal(m.p.mount, 1);
   assert.equal(m.p.finder, 0);
   assert.equal(m.p.hood, 1);
-  assert.equal(m.p.scan, 1);
+  assert.equal(m.p.opacity, 1);
   assert.ok(!m.moving);
   assert.ok(axis('kit', m.p).extension < -10);
   m.beginTour();
@@ -259,7 +284,7 @@ test('repeated rapid swaps, reset and accessory use converge to a single valid p
   assert.equal(m.p.mount, 0);
   assert.equal(m.p.handoff, 0);
   assert.equal(m.p.withdraw, 0);
-  assert.equal(m.p.scan, 1);
+  assert.equal(m.p.opacity, 1);
 });
 
 test('enabling reduced motion mid-swap settles every joint without losing the chosen lens', () => {

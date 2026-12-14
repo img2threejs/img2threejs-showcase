@@ -138,8 +138,7 @@ button svg {
   cursor: grabbing;
 }
 #plinth,
-.shadow,
-#bloom {
+.shadow {
   position: absolute;
   pointer-events: none;
 }
@@ -168,12 +167,6 @@ button svg {
     #52557009 81%,
     transparent
   );
-}
-#bloom {
-  display: none;
-  width: 78px;
-  transform: translateX(-50%);
-  background: radial-gradient(closest-side, #ff2c4230, #ff364112 52%, #fa0f1700);
 }
 header,
 footer {
@@ -249,16 +242,9 @@ footer * {
   height: 1.65em;
 }
 footer {
+  justify-content: flex-end;
   height: var(--dock-h);
   bottom: var(--edge);
-}
-#scan {
-  min-height: 44px;
-  gap: 0.57em;
-}
-#scan svg {
-  width: 1.5em;
-  height: 1.5em;
 }
 .utilities {
   gap: clamp(8px, 0.78vw, 19px);
@@ -466,7 +452,7 @@ footer {
   width: 34px;
   height: 34px;
   border: 1.5px solid #d0d3db;
-  border-top-color: #dd122b;
+  border-top-color: #606371;
   border-radius: 50%;
   animation: spin 1s infinite linear;
 }
@@ -528,7 +514,6 @@ footer {
   #full svg {
     width: 21px;
   }
-  #scan,
   .utilities {
     translate: 0 calc(-50% - var(--dock-h) / 2 - 9px);
   }
@@ -619,9 +604,6 @@ footer {
   }
   .utilities {
     gap: 5px;
-  }
-  #scan,
-  .utilities {
     translate: none;
   }
   #markers button {

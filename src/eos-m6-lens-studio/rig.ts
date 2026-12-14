@@ -38,7 +38,7 @@ export const neutralPose = () => ({
   focus: 0.38,
   focal: 15,
   split: 0,
-  scan: 1,
+  opacity: 1,
   detail: 0,
   gate: 0,
 });
@@ -116,13 +116,12 @@ export class Rig {
   readonly cast = new T.Raycaster();
   readonly active: T.Mesh[] = [];
   private readonly depths: T.ShaderMaterial[] = [];
-  private wires = new Map<Component, T.Mesh>();
   lens: Lens = 'macro';
   pose = neutralPose();
   distance = 0;
   constructor(
     readonly components: Component[],
-    readonly lighting: Pick<StudioLight, 'context' | 'trace' | 'dispose'>,
+    readonly lighting: Pick<StudioLight, 'context' | 'dispose'>,
   ) {
     this.cast.firstHitOnly = true;
     for (const { mesh } of components) {
@@ -133,14 +132,13 @@ export class Rig {
   dispose() {
     for (const depth of this.depths) depth.dispose();
     this.depths.length = 0;
-    // The wire and depth passes share these vertex buffers.
+    // The finish and depth passes share the same vertex buffers.
     for (const { mesh } of this.components) {
       mesh.clear();
       if (mesh.geometry.boundsTree) disposeBoundsTree.call(mesh.geometry);
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
-    this.wires.clear();
     this.active.length = 0;
     this.scene.clear();
     this.lighting.dispose();
@@ -227,23 +225,6 @@ export class Rig {
       if (mesh.visible && visibility > 0.15) this.active.push(mesh);
     }
     this.scene.updateMatrixWorld(true);
-  }
-  trace(active: boolean, whole: boolean) {
-    for (const c of this.components) {
-      const on = active && c.mesh.visible && (whole || c.assembly === 'camera');
-      let lines = this.wires.get(c);
-      if (on && !lines) {
-        lines = new T.Mesh(c.mesh.geometry, this.lighting.trace);
-        lines.name = 'Trace • ' + c.mesh.name;
-        lines.renderOrder = 3;
-        c.mesh.add(lines);
-        this.wires.set(c, lines);
-      }
-      if (lines) lines.visible = on;
-    }
-  }
-  traceFor(part: Component) {
-    return this.wires.get(part);
   }
   point(j: Joint, p: Point) {
     return new T.Vector3(...p).applyMatrix4(this.piece(j).mesh.matrixWorld);

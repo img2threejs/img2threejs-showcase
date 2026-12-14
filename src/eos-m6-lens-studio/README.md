@@ -14,7 +14,7 @@ Drag to orbit and pinch or scroll to zoom. Use two fingers or Shift-drag to pan.
 
 Mount a lens and tilt the rear screen to wake the simulated settings display. Its focal length, focus distance, aperture, mode and exposure compensation follow the controls. ISO, shutter speed and the battery icon are illustrative.
 
-Tab through controls. The canvas accepts the arrow keys for orbit and + or − for zoom. I opens the list, M toggles markers, S scans, T plays or stops the 24-second tour, O toggles orbit, F toggles fullscreen and R resets. Escape closes the current view or interrupts playback. The scene honors reduced motion, including a change while a transition is running.
+Tab through controls. The canvas accepts the arrow keys for orbit and + or − for zoom. I opens the list, M toggles markers, T plays or stops the 24-second tour, O toggles orbit, F toggles fullscreen and R resets. Escape closes the current view or interrupts playback. The camera is fully visible on entry. In Studio tools, Dissolve fades the whole product evenly. Choose Restore or close the panel to show it again. The scene honors reduced motion, including a change while a transition is running.
 
 ## Editing the study
 
@@ -25,7 +25,7 @@ Tab through controls. The canvas accepts the arrow keys for orbit and + or − f
 | [archive.ts](archive.ts), [surfaces.ts](surfaces.ts) | Measured exterior and optic surfaces, palette, abortable local loading, indexing and picking trees |
 | [rig.ts](rig.ts), [motion.ts](motion.ts) | Shared flange, mechanical pivots, accessory state, swaps and cancellable animation |
 | [stage.ts](stage.ts), [composition.ts](composition.ts) | Screen fit, portrait roll, markers, shadows, thumbnails and magnifier |
-| [light.ts](light.ts), [display.ts](display.ts), [shaders](shaders/) | Material response, glass, simulated shooting settings on the raised LCD, depth prepass and surface tracing |
+| [light.ts](light.ts), [display.ts](display.ts), [shaders](shaders/) | Material response, glass, simulated shooting settings on the raised LCD, depth prepass and material shading |
 | [studio.ts](studio.ts), [controls.ts](controls.ts), [interface.ts](interface.ts) | Input priority, inspector, panel layout and accessibility |
 | [extras.ts](extras.ts), [viewfinder.ts](viewfinder.ts) | Two-lens comparison and simulated focus and aperture |
 

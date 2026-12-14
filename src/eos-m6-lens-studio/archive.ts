@@ -23,7 +23,7 @@ export interface Component {
 }
 type Header = { list: number[][]; palette: Finish[]; total: number };
 /** Component batches share one surface shader. Each joint is a separate indexed
- * mesh. Selecting a part, moving a hinge and tracing the scan use the same mesh. */
+ * mesh. Picking and mechanical motion use the same mesh. */
 export class Workshop {
   readonly palette: Finish[];
   private bins = new Map<string, { assembly: Assembly; joint: Joint; batch: Primitive[] }>();

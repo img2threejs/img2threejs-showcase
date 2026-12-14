@@ -28,8 +28,6 @@ export interface Frame {
   lens: Lens;
   aperture: number;
   pose: Pose;
-  scanAll: boolean;
-  scanOnly?: boolean;
   markers: boolean;
   selection: Part | null;
   rect: Rect;
@@ -91,7 +89,6 @@ export class Stage {
     const head = this.dom.root.querySelector('header')!.getBoundingClientRect();
     const bottom = Math.min(
       this.dom.get('dock').getBoundingClientRect().top,
-      this.dom.get('scan').getBoundingClientRect().top,
       this.dom.get('tools').getBoundingClientRect().top,
     );
     const y = head.bottom + Math.min(12, h * 0.012);
@@ -131,7 +128,6 @@ export class Stage {
     this.ring.visible = false;
     for (const { mesh, assembly, joint } of this.rig.components)
       if (assembly === 'camera' || (!full && joint === 'adapter')) mesh.visible = false;
-    this.lighting.view.value = 1;
     this.mini(canvas, () => {
       const w = canvas.width,
         h = canvas.height;
@@ -152,7 +148,6 @@ export class Stage {
       );
       this.renderer.render(this.rig.scene, this.detailCamera);
     });
-    this.lighting.view.value = 0;
   }
   thumbnails() {
     for (const lens of lenses) {
@@ -168,7 +163,7 @@ export class Stage {
     }
   }
   draw(frame: Frame) {
-    const { lens, pose, rect, selection, markers, scanAll } = frame;
+    const { lens, pose, rect, selection, markers } = frame;
     const { width: w, height: h, camera, rig, renderer, lighting } = this;
     if (lens !== this.lastLens) {
       this.previous = pose.withdraw > 12 ? this.layout : undefined;
@@ -199,48 +194,21 @@ export class Stage {
       this.previous,
       smooth(between(pose.withdraw, 26, 6)),
     );
-    const { body, lens: optic, total, scale } = this.layout;
-    const zone = scanAll ? total : body;
-    const dpr = this.canvas.width / w;
-    const band = clamp(scale * 10, 16, 64);
-    const front = zone.x - 4 + pose.scan * (zone.w + band + 8);
-    const scanning = pose.scan < 0.99999;
-    lighting.edge.value.set(
-      front * dpr,
-      scanning ? band * dpr : 0,
-      frame.scanOnly ? 2 : 1,
-      scanAll ? 1 : 0,
-    );
-    rig.trace(scanning, scanAll);
-    this.ring.visible = pose.split < 0.06 && rig.distance > 12 && pose.handoff < 0.96 && pose.scan > 0.015;
+    const { body, lens: optic } = this.layout;
+    // Composite the complete image so the glass, mount and reflections fade together.
+    this.canvas.style.opacity = String(pose.opacity);
+    this.ring.visible = pose.split < 0.06 && rig.distance > 12 && pose.handoff < 0.96;
     this.ring.position.z = rig.distance * 0.571;
-    this.ring.material.uniforms.strength.value =
-      smooth(between(rig.distance, 12, 46)) * (1 - pose.handoff) * smooth(between(pose.scan, 0.025, 0.27));
+    this.ring.material.uniforms.strength.value = smooth(between(rig.distance, 12, 46)) * (1 - pose.handoff);
     this.ring.renderOrder = 2;
-    this.paintGround(body, optic, pose, rect, scanAll);
-    const glow = this.dom.get('bloom');
-    if (scanning && pose.scan > 0) {
-      Object.assign(glow.style, {
-        display: 'block',
-        left: px(front),
-        height: px(zone.h * 0.94),
-        top: px(zone.y + zone.h * 0.03),
-        width: px(band * 2.8),
-      });
-    } else glow.style.display = 'none';
+    this.paintGround(body, optic, pose, rect);
     if (frame.tech) this.magnifier(frame.tech);
     renderer.render(rig.scene, camera);
-    this.placeMarkers(
-      markers && pose.handoff < 0.01,
-      rect,
-      scanning && !frame.scanOnly ? front : Infinity,
-      scanAll,
-    );
+    this.placeMarkers(markers && pose.handoff < 0.01 && pose.opacity === 1, rect);
   }
   private magnifier(item: NonNullable<Frame['tech']>) {
     const { canvas, part, look, span } = item;
-    const { rig, lighting } = this;
-    lighting.view.value = 1;
+    const { rig } = this;
     const restore: (() => void)[] = [];
     // Sight lines in the loupe are independent of the large stage. Removing a
     // hood or finder leaves it available to inspect and reattach in the loupe.
@@ -284,14 +252,6 @@ export class Stage {
         m.visible = solo;
         m.material.uniforms.uFade.value = 1;
       }
-      // The depth mask must stay active even if there is no wire overlay.
-      const trace = rig.traceFor(c);
-      if (trace?.visible) {
-        trace.visible = false;
-        restore.push(() => {
-          trace.visible = true;
-        });
-      }
     }
     const visible = this.ring.visible;
     this.ring.visible = false;
@@ -305,9 +265,8 @@ export class Stage {
     // A fading lens can be both muted and isolated. Unwind in reverse order.
     for (let i = restore.length - 1; i >= 0; --i) restore[i]();
     this.ring.visible = visible;
-    lighting.view.value = 0;
   }
-  private paintGround(body: Rect, lens: Rect, p: Pose, box: Rect, all: boolean) {
+  private paintGround(body: Rect, lens: Rect, p: Pose, box: Rect) {
     const camera = this.dom.get('body-shade'),
       tube = this.dom.get('optic-shade'),
       floor = this.dom.get('plinth');
@@ -345,11 +304,11 @@ export class Stage {
         transform: 'rotate(' + lean + 'deg)',
       });
     };
-    const fade = 1 - smooth(between(p.zoom, 1.1, 2));
-    shadow(camera, body, 0, 0.86 * fade * smooth(between(p.scan, 0, 0.21)));
-    shadow(tube, lens, 1, 0.96 * fade * (1 - p.handoff) * (all ? smooth(between(p.scan, 0.2, 0.82)) : 1));
+    const fade = p.opacity * (1 - smooth(between(p.zoom, 1.1, 2)));
+    shadow(camera, body, 0, 0.86 * fade);
+    shadow(tube, lens, 1, 0.96 * fade * (1 - p.handoff));
   }
-  placeMarkers(enabled: boolean, rect: Rect, edge: number, all: boolean) {
+  private placeMarkers(enabled: boolean, rect: Rect) {
     const { rig, camera, width: w, height: h } = this;
     const placed: T.Vector2[] = [];
     for (const el of this.marks) {
@@ -361,7 +320,6 @@ export class Stage {
       const at = rig.anchor(part, true),
         pt = project(at, camera, w, h);
       if (
-        ((all || part !== 'focus') && pt.x > edge - 15) ||
         pt.x < rect.x - 12 ||
         pt.x > rect.x + rect.w + 12 ||
         pt.y < rect.y - 2 ||

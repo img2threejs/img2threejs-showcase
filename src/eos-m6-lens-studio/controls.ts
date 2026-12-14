@@ -323,7 +323,6 @@ export function controls(app: Controller, signal: AbortSignal) {
         '0': 'fit',
         f: 'full',
         r: 'reset',
-        s: 'scan',
         t: 'tour',
         m: 'markers',
         i: 'list',

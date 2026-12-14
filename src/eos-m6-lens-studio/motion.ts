@@ -5,7 +5,7 @@
 import { type Lens, type Part, clamp, mix, between, ease, smooth } from './parts';
 import { type Pose, neutralPose } from './rig';
 import { type Look } from './composition';
-export const times = { view: 700, slide: 1200, reveal: 2200, panel: 250, tour: 24000 };
+export const times = { view: 700, slide: 1200, fade: 550, panel: 250, tour: 24000 };
 type Key = keyof Pose;
 interface Tween {
   start: number;
@@ -54,8 +54,6 @@ export class Motion {
   lens: Lens = 'macro';
   requested: Lens = 'macro';
   orbit = false;
-  scanAll = false;
-  scanOnly = false;
   hidden = false;
   masking: Part | null = null;
   private tweens = new Map<Key, Tween>();
@@ -124,7 +122,7 @@ export class Motion {
       this.tweens.set(key, { from, to, duration, linear, start: this.at + delay });
     }
   }
-  // A system preference can change during an unlock, scan or tour. Finish
+  // A system preference can change during an lens exchange, fade or tour. Finish
   // the user's instructions immediately, including a queued incoming lens.
   setReduced(on: boolean) {
     this.reduced = on;
@@ -151,10 +149,9 @@ export class Motion {
   interrupt(stopOrbit = true, resolve = true) {
     if (this.tour) this.cancelTour();
     if (stopOrbit) this.orbit = false;
-    if (resolve && (this.hidden || this.tweens.has('scan'))) {
+    if (resolve && (this.hidden || this.tweens.has('opacity'))) {
       this.hidden = false;
-      this.scanOnly = false;
-      this.to({ scan: 1 }, 0);
+      this.to({ opacity: 1 }, 0);
     }
   }
   orient(look: Look, extra: Partial<Pose> = {}, duration = times.view) {
@@ -287,16 +284,11 @@ export class Motion {
       this.travel();
     }
   }
-  scan(reverse = false, initial = false) {
-    const wasDark = this.hidden;
+  dissolve(hide: boolean) {
     this.orbit = false;
-    this.scanOnly = !reverse && !initial && !wasDark;
-    this.scanAll = reverse || wasDark;
-    this.hidden = reverse;
-    if (!reverse && !wasDark) this.to({ scan: 0 }, 0);
-    const goal = reverse ? 0 : 1;
-    if (this.p.scan === goal && reverse) this.to({ scan: 1 }, 0);
-    this.to({ scan: goal }, times.reveal * Math.abs(goal - this.p.scan), true);
+    this.hidden = hide;
+    const opacity = hide ? 0 : 1;
+    this.to({ opacity }, times.fade * Math.abs(opacity - this.p.opacity));
   }
   reset() {
     this.cancelTour();
@@ -307,10 +299,8 @@ export class Motion {
     this.masking = null;
     this.orbit = false;
     this.hidden = false;
-    this.scanAll = false;
-    this.scanOnly = false;
     this.requested = this.lens;
-    this.to({ scan: 1, press: 0, withdraw: 0, handoff: 0 }, 0);
+    this.to({ opacity: 1, press: 0, withdraw: 0, handoff: 0 }, 0);
     this.homeView();
     this.to(
       { finder: 1, hood: 0, mode: 0, ev: 0, focus: 0.38, focal: 15, tilt: 0, split: 0, gate: 0 },
@@ -352,9 +342,7 @@ export class Motion {
     this.tour = null;
     this.requested = this.lens;
     this.hidden = false;
-    this.scanAll = false;
-    this.scanOnly = false;
-    this.p.scan = 1;
+    this.p.opacity = 1;
     this.p.handoff = 0;
     this.p.withdraw = 0;
     this.options.mounted = this.p.mount >= 0.55;
@@ -375,26 +363,17 @@ export class Motion {
       roll: mix(a.roll, b.roll, ratio),
     });
     const straight = { yaw: -65, pitch: 11, roll: this.home.roll * 0.78 };
-    const reveal = { yaw: -38, pitch: 22, roll: this.home.roll * 0.6 };
+    const mounted = { yaw: -38, pitch: 22, roll: this.home.roll * 0.6 };
     const back = { yaw: -191, pitch: 15, roll: 0 };
     const hinge = { yaw: -222, pitch: 32, roll: 0 };
     const last = { yaw: -133, pitch: 17, roll: 0 };
     const p = this.p;
-    this.scanOnly = false;
-    this.scanAll = true;
     Object.assign(p, stored.pose, this.home);
     p.tilt = 0;
-    if (t < 2.2) {
-      p.scan = this.reduced ? 1 : linear(0, 2.2);
-    } else if (t < 21.8) {
-      Object.assign(p, view(this.home, straight, s(2.2, 3.35)));
+    if (t < 21.8) {
+      Object.assign(p, view(this.home, straight, s(0, 3.35)));
       p.mount = linear(3.35, 4.55);
-      if (t >= 4.55) Object.assign(p, view(straight, reveal, s(4.55, 5.6)));
-      if (t >= 5.6 && t < 7.8 && !this.reduced) {
-        this.scanAll = false;
-        this.scanOnly = true;
-        p.scan = linear(5.6, 7.8);
-      }
+      if (t >= 4.55) Object.assign(p, view(straight, mounted, s(4.55, 7.8)));
       if (t >= 7.8) {
         p.mount = 1 - linear(7.8, 8.85);
         p.withdraw = 22 * (s(8.85, 9.25) - s(9.4, 10.17));
@@ -404,24 +383,25 @@ export class Motion {
           p.focus = this.options.focus[alt];
         }
       }
-      if (t >= 11.32) Object.assign(p, view(reveal, back, s(11.32, 14.55)));
+      if (t >= 11.32) Object.assign(p, view(mounted, back, s(11.32, 14.55)));
       if (t >= 14.55) {
         Object.assign(p, view(back, hinge, s(14.55, 16.23)));
         p.tilt = 58 * (s(14.95, 16.15) - s(17.22, 18.15));
       }
       if (t >= 17.22) Object.assign(p, view(hinge, last, s(17.22, 19.56)));
-      if (t >= 19.6) p.scan = 1 - linear(19.6, 21.8);
     } else {
       p.mount = Number(stored.mounted);
       p.tilt = stored.pose.tilt;
-      p.scan = this.reduced ? 1 : linear(21.8, 24);
+    }
+    if (t >= 19.56) {
+      Object.assign(p, view(last, this.home, s(19.56, 23.72)));
+      // Hide only the hand-off to the original assembly, without moving a mask over it.
+      if (!this.reduced) p.opacity = smooth(clamp(Math.abs(t - 21.8) / (times.fade / 1000)));
     }
     this.lens = t >= 9.25 && t < 21.8 ? alt : stored.lens;
     this.requested = this.lens;
     if (t >= 24) {
       this.tour = null;
-      this.scanAll = false;
-      this.scanOnly = false;
       this.requested = stored.lens;
       this.options.mounted = stored.mounted;
       Object.assign(this.p, { ...stored.pose, ...this.home, mount: Number(stored.mounted) });

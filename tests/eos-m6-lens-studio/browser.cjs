@@ -125,6 +125,30 @@ async function interact(page) {
   assert.equal(await page.getByRole('group', { name: 'Detail markers' }).getByRole('button').count(), 3);
   assert.equal(await find('#dock canvas').count(), 3);
   assert.equal(await find('#panel').isVisible(), false);
+  assert.equal(await find('#scan, #bloom').count(), 0);
+  const scene = await find('#scene').elementHandle();
+  const expectOpacity = (expected) =>
+    page.waitForFunction(
+      ({ node, value }) => getComputedStyle(node).opacity === value,
+      { node: scene, value: expected },
+      { timeout: 2000 },
+    );
+  await expectOpacity('1');
+  const tools = await find('#tools').boundingBox();
+  assert.ok(tools.x > box.width * 0.75, 'the utilities stay on the right');
+  await press('#tools');
+  const dissolve = find('[data-do=dissolve]');
+  await action('dissolve');
+  await dissolve.getByText('Restore').waitFor();
+  await expectOpacity('0');
+  await action('dissolve');
+  await dissolve.getByText('Dissolve').waitFor();
+  await expectOpacity('1');
+  await action('dissolve');
+  await dissolve.getByText('Restore').waitFor();
+  await close();
+  await expectOpacity('1');
+  await scene.dispose();
   await press('[data-part=finder]');
   await action('finder');
   await close();

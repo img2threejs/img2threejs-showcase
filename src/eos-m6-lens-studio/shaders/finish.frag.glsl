@@ -1,8 +1,9 @@
 uniform sampler2D uLeather,uSatin,uInk;
 uniform sampler2D uDisplay;
 uniform float uBacklight;
-uniform vec4 uPart,uPass,uContext;
-uniform float uFade,uView;
+uniform vec3 uPart;
+uniform vec4 uContext;
+uniform float uFade;
 varying vec3 loc,world,nOut,localEye;
 varying vec2 coord;
 varying float ambient;
@@ -88,21 +89,18 @@ vec3 bump(vec3 N,vec2 grad,vec2 uv){
  return normalize(N+m*(a*grad.x+b*grad.y));
 }
 void main(){
- float phase=uPass.x-gl_FragCoord.x;
- bool scanning=uPass.y>0. && (uPart.x>0.||uPass.w>.5) && uView<.5;
- if(scanning&&phase<-.78){if(uPass.z<1.5)discard;scanning=false;}
  if(uFade<.999&&hash(floor(gl_FragCoord.xy))>uFade)discard;
  float k=flags.x,met=flags.y,rough=base.a;
  bool letter=flags.z>1.5;
  if(letter&&texture2D(uInk,coord).a<.43)discard;
 #ifdef EOS_DEPTH_ONLY
- // Keep the ink, staggered fades and scan edge identical in both passes.
+ // Keep the ink and per-part fades identical in both passes.
  gl_FragColor=vec4(0.);
 #else
  vec3 N=normalize(nOut),V=normalize(cameraPosition-world),E=normalize(localEye);
  if(dot(N,V)<0.)N=-N;
  vec3 N0=N;
- bool pancake=uPart.y>7.6&&uPart.y<7.9;
+ bool pancake=uPart.x>7.6&&uPart.x<7.9;
  bool grip=(k==0.||k==2.||k==28.||k==41.);
  bool metal=(k==4.||k==6.||k==12.||k==23.||k==24.);
  bool cut=(k==51.||k==52.||k==50.);
@@ -191,7 +189,7 @@ void main(){
    rgb+=vec3(.23,.227,.26)*grain;
    rgb+=vec3(.006,.007,.009)*high;
  }
- if(uPart.w>.5){
+ if(uPart.z>.5){
    rgb*=1.-.25*exp(-.6*abs(loc.z+32.65))-.16*exp(-.75*abs(loc.z+7.4));
  }
  if(k==1.||k==3.||k==107.)rgb*=.71;
@@ -206,7 +204,7 @@ void main(){
    float rail=spot(R.y-.554,.25)*smoothstep(.13,.62,R.x);
    rgb+=vec3(.994,.99,1.05)*(keyline+.071*rail+.035*spot(R.y+.67,.25));
  }
- if(uPart.w>.5){
+ if(uPart.z>.5){
    if(k==61.||k==62.){
      float rr=length(loc.xy-vec2(-.205,54.059));
      float border=smoothstep(10.88,11.94,rr);
@@ -243,8 +241,8 @@ void main(){
  if(k==127.)rgb+=vec3(.109,.119,.146)*pool(loc.xy,vec2(-53.5,19.6)+E.xy*.21,vec2(.95,1.28));
  if(k==8.)rgb=vec3(.048,.046,.056)*(.64+.53*high);
  if(k==54.)rgb=loc.z< -12.?vec3(.019,.023,.027):plate(E,loc);
- if(uPart.z>0.)rgb=coating(loc.xy/uPart.y,E,normalize(vec3(loc.xy/max(1.,uPart.y)*.41,1.)),uPart.y);
- if(uPart.z>0.&&pancake)rgb=.42*rgb+vec3(.019,.017,.016);
+ if(uPart.y>0.)rgb=coating(loc.xy/uPart.x,E,normalize(vec3(loc.xy/max(1.,uPart.x)*.41,1.)),uPart.x);
+ if(uPart.y>0.&&pancake)rgb=.42*rgb+vec3(.019,.017,.016);
  if(k==70.)rgb=coating((loc.xy-vec2(-.21,54.06))/5.64,vec3(-E.xy,-E.z),N,10.)*.52;
  // Map the live panel in screen-local millimetres, below the glossy cover.
  if(k==38.&&uBacklight>0.&&E.z<0.){
@@ -255,13 +253,6 @@ void main(){
  }
  float grainFine=hash(gl_FragCoord.xy)-.5;
  rgb+=grainFine*(grip?.036:relief?.031:.013);
- if(scanning){
-   float band=max(1.,uPass.y);
-   float glow=exp(-max(phase,0.)/(band*.42));
-   rgb=mix(rgb,vec3(1.,.048,.099),glow*.31);
-   rgb+=vec3(.87,.021,.038)*exp(-max(phase,0.)*7./band);
-   rgb=mix(rgb,vec3(1.,.934,.952),1.-smoothstep(.47,2.23,abs(phase)));
- }
  gl_FragColor=vec4(min(vec3(1.),max(rgb,vec3(.0))),1.);
 #endif
 }

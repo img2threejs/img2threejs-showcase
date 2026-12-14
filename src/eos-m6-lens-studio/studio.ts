@@ -65,9 +65,7 @@ export class Studio implements Controller {
     this.stage.dispose();
   }
   start() {
-    const m = this.motion;
-    m.now(performance.now());
-    m.scan(false, true);
+    this.motion.now(performance.now());
     this.render();
     this.stage.dom.show();
     this.request();
@@ -119,8 +117,6 @@ export class Studio implements Controller {
       lens: m.lens,
       aperture: this.extras.fStop(m.lens),
       pose: m.p,
-      scanAll: m.scanAll,
-      scanOnly: m.scanOnly,
       selection: u.selection,
       markers: allow,
       rect,
@@ -270,10 +266,7 @@ export class Studio implements Controller {
     const { ui: u, motion: m, extras: e } = this;
     const wasTour = m.touring,
       wasOrbit = m.orbit;
-    this.input(
-      !['markers', 'full', 'tools'].includes(key),
-      !['scan', 'dissolve', 'tools', 'full', 'close'].includes(key),
-    );
+    this.input(!['markers', 'full', 'tools'].includes(key), !['dissolve', 'full'].includes(key));
     switch (key) {
       case 'tour':
         if (wasTour) {
@@ -288,15 +281,10 @@ export class Studio implements Controller {
       case 'full':
         void fullscreen(this.stage.dom);
         break;
-      case 'scan':
-        this.dismiss();
-        m.scan();
-        u.say('Scan');
-        break;
       case 'dissolve':
-        this.dismiss(false, true);
-        m.scan(!m.hidden);
-        u.say(m.hidden ? 'Dissolving. Use Scan to restore.' : 'Restoring.');
+        // Keep the same control reachable for Restore, including from the keyboard.
+        m.dissolve(!m.hidden);
+        u.say(m.hidden ? 'Dissolving. Choose Restore to show the camera.' : 'Restoring.');
         break;
       case 'mount':
       case 'inspect-mount': {

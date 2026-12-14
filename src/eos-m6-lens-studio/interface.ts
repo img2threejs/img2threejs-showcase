@@ -23,7 +23,7 @@ export const symbols = {
   reset: 'M3 4v6h6M4 9a8.5 8.5 0 1 1-.2 6',
   compare: 'M3 5h7v14H3zM14 5h7v14h-7z',
   expand: 'M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
-  scan: 'M3 8V5q0-2 2-2h4m6 0h4q2 0 2 2v3M2 12h20M3 16v3q0 2 2 2h4m6 0h4q2 0 2-2v-3',
+  dissolve: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 3v18m-3-17v16M6 5.5v13',
   view: 'M3 7h4l1-2h8l1 2h4v12H3ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   mark: 'M20 12a8 8 0 1 0-16 0 8 8 0 1 0 16 0M12 8v8M8 12h8',
   dial: 'M6.3 6a8 8 0 1 1-2.1 7M3 3v6h6M12 12l2-4',
@@ -176,7 +176,7 @@ export class Interface {
       infoButton('explode', 'Exploded view', 'expand') +
       infoButton('viewer', 'Viewfinder', 'view') +
       infoButton('compare', 'Compare lenses', 'compare') +
-      button('dissolve', m.hidden ? 'Restore' : 'Dissolve', 'scan', 'row') +
+      button('dissolve', m.hidden ? 'Restore' : 'Dissolve', 'dissolve', 'row') +
       '</div></div>'
     );
   }

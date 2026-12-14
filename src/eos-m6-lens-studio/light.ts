@@ -1,7 +1,5 @@
 import vertex from './shaders/finish.vert.glsl?raw';
 import fragment from './shaders/finish.frag.glsl?raw';
-import traceVS from './shaders/trace.vert.glsl?raw';
-import traceFS from './shaders/trace.frag.glsl?raw';
 import * as T from 'three';
 import type { Finish } from './archive';
 import type { Assembly, Joint } from './parts';
@@ -56,10 +54,7 @@ function swatches(palette: Finish[]) {
 
 export class StudioLight {
   readonly display = new RearDisplay();
-  edge = { value: new T.Vector4(-300, 0, 0, 1) };
   context = { value: new T.Vector4(1, 0, 1, 0) };
-  view = { value: 0 };
-  readonly trace: T.ShaderMaterial;
   private readonly shared;
   constructor(palette: Finish[], pebble: T.Texture, satin: T.Texture, ink: T.Texture) {
     this.shared = {
@@ -69,24 +64,11 @@ export class StudioLight {
       uInk: { value: ink },
       uDisplay: this.display.pixels,
       uBacklight: this.display.backlight,
-      uPass: this.edge,
       uContext: this.context,
-      uView: this.view,
     };
-    this.trace = new T.ShaderMaterial({
-      vertexShader: traceVS,
-      fragmentShader: traceFS,
-      uniforms: { uPass: this.edge },
-      transparent: true,
-      wireframe: true,
-      side: T.DoubleSide,
-      depthWrite: false,
-      forceSinglePass: true,
-    });
   }
   dispose() {
     this.display.dispose();
-    this.trace.dispose();
     this.shared.swatches.value.dispose();
     this.shared.uLeather.value.dispose();
     this.shared.uSatin.value.dispose();
@@ -94,8 +76,7 @@ export class StudioLight {
   }
   material = (assembly: Assembly, joint: Joint) => {
     const body = assembly === 'camera';
-    const info = new T.Vector4(
-      body ? 1 : 0,
+    const info = new T.Vector3(
       body ? 0 : optics[assembly as keyof typeof optics].glassRadius,
       joint === 'glass' ? 1 : 0,
       joint === 'finder' ? 1 : 0,

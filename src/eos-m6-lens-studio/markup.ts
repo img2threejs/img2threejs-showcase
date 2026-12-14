@@ -4,7 +4,6 @@ export const markup = `<main id="room" aria-label="EOS M6 lens studio">
         <div id="plinth"></div>
         <div class="shadow" id="body-shade"></div>
         <div class="shadow" id="optic-shade"></div>
-        <div id="bloom"></div>
       </div>
       <canvas
         id="scene"
@@ -37,14 +36,6 @@ export const markup = `<main id="room" aria-label="EOS M6 lens studio">
         </div>
       </header>
       <footer inert>
-        <button id="scan">
-          <svg viewBox="0 0 24 24">
-            <path
-              d="M3 8V5.5Q3 3 5.5 3H9m6 0h3.5Q21 3 21 5.5V8M2 12h20M3 16v2.5Q3 21 5.5 21H9m6 0h3.5Q21 21 21 18.5V16"
-            />
-          </svg>
-          Scan
-        </button>
         <div id="dock" role="group" aria-label="Choose a lens">
           <button data-lens="prime" aria-label="EF-M 22mm f/2 STM" aria-pressed="false">
             <canvas aria-hidden="true"></canvas>
