@@ -38,7 +38,7 @@ const REST_CROSSFADE = 0.35;
 const STUDIO_MARKUP = [
   '<main class="robot-studio" aria-label="Man robot segment color studio">',
   '  <header class="robot-topbar">',
-  '    <a class="robot-back" href="#/" aria-label="Back to showcase gallery"><span aria-hidden="true">←</span><span>Gallery</span></a>',
+  '    <a class="robot-back" aria-label="Back to showcase gallery"><span aria-hidden="true">←</span><span>Gallery</span></a>',
   '    <div class="robot-wordmark"><span class="robot-mark">3D</span><span>IMG2THREEJS <i>/</i> SHOWCASE</span></div>',
   '    <div class="robot-header-state" id="robot-header-state"><span class="robot-state-dot"></span><span>Loading source surface</span></div>',
   '  </header>',
@@ -142,6 +142,8 @@ export interface RobotStudioExportHandler {
 }
 
 export interface RobotStudioOptions {
+  /** The portable studio has no gallery unless its host supplies the destination. */
+  galleryHref?: string;
   /**
    * Inject an export panel after the page has built. The page only exposes the runtime; the host
    * is responsible for the import tree (exporters, source-download) so the source archive can
@@ -201,6 +203,10 @@ export function renderRobotStudio(
     if (!element) throw new Error('Robot studio is missing ' + selector + '.');
     return element;
   };
+  query<HTMLElement>('.robot-studio').dataset.demoId = demo.id;
+  const gallery = query<HTMLAnchorElement>('.robot-back');
+  if (options.galleryHref) gallery.href = options.galleryHref;
+  else gallery.remove();
   const stage = query<HTMLElement>('#robot-stage');
   const canvasMount = query<HTMLDivElement>('#robot-canvas');
   const loading = query<HTMLElement>('#robot-loading');

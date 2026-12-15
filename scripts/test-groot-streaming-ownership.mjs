@@ -68,7 +68,7 @@ try{
  const cold=await p.evaluate(async()=>{
   const {Viewer}=await import('/src/scene.ts'),mod=await import('/src/demos/monster-tree/createMonsterTreeModel.ts?ownership-cold');
   const host=document.createElement('div');host.style.cssText='width:320px;height:240px';document.body.appendChild(host);
-  const viewer=new Viewer(host),model=mod.createMonsterTreeModel(),emptyBefore=model.children.length===0&&!model.userData.sculptRuntime;
+  const viewer=new Viewer(host,{surface:'workbench'}),model=mod.createMonsterTreeModel(),emptyBefore=model.children.length===0&&!model.userData.sculptRuntime;
   viewer.scene.add(model);viewer.refreshTickers();viewer.dispose();model.userData.dispose();await mod.prewarmMonsterTree();await new Promise(requestAnimationFrame);model.userData.dispose();
   const stayedEmpty=model.children.length===0&&!model.userData.sculptRuntime&&!model.userData.prepareRender;host.remove();return {emptyBefore,stayedEmpty};
  });

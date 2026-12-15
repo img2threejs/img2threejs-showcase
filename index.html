@@ -22,7 +22,7 @@
       (() => {
         const seenKey = 'img2threejs:intro-seen';
         const route = location.hash.replace(/^#\/?/, '').split('?')[0];
-        const nonHomeRoutes = /^(?:demo|x)\//.test(route) ||
+        const nonHomeRoutes = location.pathname.includes('/demo/') || /^(?:demo|x)\//.test(route) ||
           /^(?:how-it-works|faq|privacy|attribution|roadmap|sponsor|about|menu)$/.test(route);
         const captureRun = /[?&](?:capture|mask|back|bg|reviewWhite)=/.test(location.hash) ||
           [...new URLSearchParams(location.search).keys()]
@@ -58,6 +58,7 @@
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/site.webmanifest" />
+    <!-- share:head:start -->
     <link rel="canonical" href="https://img2threejs.io/" />
     <link rel="alternate" hreflang="en" href="https://img2threejs.io/" />
     <link rel="alternate" hreflang="x-default" href="https://img2threejs.io/" />
@@ -67,9 +68,7 @@
       so a root-relative path silently yields no preview at all. They therefore duplicate SITE_URL
       from src/site-data.ts, which a static index.html cannot import — change both together.
 
-      The router is hash-based, so a crawler never receives the fragment for /#/demo/<id>. Every
-      exhibit URL is fetched as this same document and shares this one card; per-exhibit previews
-      would need prerendered per-route HTML, which the Actions build does not produce today.
+      Crawlers do not receive fragments. Legacy hash links keep this home preview.
     -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="img2threejs" />
@@ -146,6 +145,7 @@
         ]
       }
     </script>
+    <!-- share:head:end -->
 
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="stylesheet" href="/src/opendesign.css" />
@@ -190,6 +190,7 @@
         <a href="/" aria-label="img2threejs home">img<span>2</span>threejs</a>
         <a href="https://github.com/img2threejs/img2threejs">View the Open-Source Project</a>
       </header>
+      <!-- share:fallback:start -->
       <main class="seo-fallback-main">
         <p>Open-source image-to-3D studies</p>
         <h1>Procedural Three.js models rebuilt from one reference image.</h1>
@@ -206,6 +207,7 @@
           <a href="#/x/doraemon-house">Procedural isometric house</a>
         </nav>
       </main>
+      <!-- share:fallback:end -->
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

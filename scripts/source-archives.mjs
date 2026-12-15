@@ -13,7 +13,7 @@ const forbiddenAsset = /\.(?:glb|gltf)(?:[?#]|$)/i;
 const codeExtension = /\.(?:ts|tsx|js|mjs)$/;
 const slash = (value) => value.split(path.sep).join('/');
 
-async function filesBelow(root, prefix = '') {
+export async function filesBelow(root, prefix = '') {
   const result = [];
   const entries = (await readdir(path.join(root, prefix), { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const entry of entries) {

@@ -1,13 +1,13 @@
 import { StudioDom } from './dom';
-import { lensStudio } from './exhibit';
+import { lensDocumentTitle } from './exhibit';
 import { makeStage, type Stage } from './stage';
 import { Studio } from './studio';
 
 /** Return teardown synchronously. Back and Forward must work even while the
  * renderer is waiting for its local surface data, or after a failed load. */
-export function renderLensStudio(mount: HTMLElement, _id: string, current: () => boolean) {
+export function renderLensStudio(mount: HTMLElement, id: string, current: () => boolean) {
   const priorTitle = document.title;
-  const title = lensStudio.title + ' · img2threejs';
+  const title = lensDocumentTitle;
   let session: AbortController | undefined;
   let dom: StudioDom | undefined;
   let studio: Studio | undefined;
@@ -28,6 +28,7 @@ export function renderLensStudio(mount: HTMLElement, _id: string, current: () =>
     leave();
     const controller = new AbortController();
     const view = new StudioDom();
+    view.host.dataset.demoId = id;
     session = controller;
     dom = view;
     document.title = title;

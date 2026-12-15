@@ -23,8 +23,10 @@
  */
 
 import { isCaptureRun } from './capture-run';
+import { reportablePath } from './share';
 import {
   ANALYTICS_HOSTS,
+  BASE,
   CURRENT_VERSION,
   GA_MEASUREMENT_ID,
   GA_MEASUREMENT_ID_PLACEHOLDER,
@@ -72,6 +74,7 @@ function clip(value: string): string {
 /* ------------------------------------------------------------------- enable / disable */
 
 const OPT_OUT_KEY = 'img2threejs:analytics-opt-out';
+let optedOut = false;
 let previousPageLocation: string | null = null;
 let initialPageViewHandled = false;
 
@@ -87,8 +90,8 @@ function readOptOut(): boolean {
   try {
     return window.localStorage.getItem(OPT_OUT_KEY) === '1';
   } catch {
-    // Storage blocked entirely (private mode, hardened settings). Not an opt-out on its own.
-    return false;
+    // When storage is blocked, retain the choice already made in this document.
+    return optedOut;
   }
 }
 
@@ -97,18 +100,23 @@ function readOptOut(): boolean {
  * (`window['ga-disable-<ID>']`) is documented to stop all sending for that measurement ID without a
  * reload, so an opt-out does not have to wait for the next page load to mean something.
  */
-export function setAnalyticsOptOut(optedOut: boolean): void {
+export function setAnalyticsOptOut(choice: boolean): void {
+  try {
+    if (choice) window.localStorage.setItem(OPT_OUT_KEY, '1');
+    else window.localStorage.removeItem(OPT_OUT_KEY);
+  } catch {
+    // The choice still applies for this document's lifetime.
+  }
+  applyAnalyticsOptOut(choice);
+}
+
+function applyAnalyticsOptOut(choice: boolean): void {
   // Consent changes are a hard session boundary for the virtual navigation chain. A route visited
   // while measurement was disabled must never appear later as the referrer of an opted-in event.
   previousPageLocation = null;
-  try {
-    if (optedOut) window.localStorage.setItem(OPT_OUT_KEY, '1');
-    else window.localStorage.removeItem(OPT_OUT_KEY);
-  } catch {
-    /* nothing we can do; the window flag below still applies for this page's lifetime */
-  }
-  (window as unknown as Record<string, unknown>)[`ga-disable-${GA_MEASUREMENT_ID}`] = optedOut;
-  enabled = !optedOut && disabledReason() === null;
+  optedOut = choice;
+  (window as unknown as Record<string, unknown>)[`ga-disable-${GA_MEASUREMENT_ID}`] = choice;
+  enabled = disabledReason() === null;
   /**
    * Opting back in has to actually resume, in this page's lifetime.
    *
@@ -133,7 +141,7 @@ function disabledReason(): string | null {
   if (GA_MEASUREMENT_ID === GA_MEASUREMENT_ID_PLACEHOLDER || !GA_MEASUREMENT_ID) {
     return 'no measurement ID configured in src/site-data.ts';
   }
-  if (readOptOut()) return 'visitor opted out';
+  if (optedOut) return 'visitor opted out';
   if (isCaptureRun()) return 'headless capture run';
   // Playwright and every other WebDriver-based runner sets this. The review harness loads exhibit
   // pages dozens of times per run; counting those as visits would make the whole property useless.
@@ -172,6 +180,7 @@ export function initAnalytics(): void {
   const choice = urlFlag('analytics');
   if (choice === 'off') setAnalyticsOptOut(true);
   else if (choice === 'on') setAnalyticsOptOut(false);
+  else if (readOptOut()) applyAnalyticsOptOut(true);
 
   const reason = disabledReason();
   if (debugForced) {
@@ -288,14 +297,16 @@ export function resetExhibitOnceKeys(exhibitId: string): void {
  * report that lists every exhibit and content page, and one that lists `/` eleven thousand times.
  */
 export function reportableLocation(): string {
-  const { origin, pathname, hash, search } = window.location;
-  const route = hash.replace(/^#\/?/, '').split('?')[0];
-  const base = pathname.endsWith('/') ? pathname : `${pathname}/`;
-  return `${origin}${base}${route}${search}`;
+  return window.location.origin + reportablePath(window.location, BASE);
 }
 
-export function trackPageView(title: string, pageLocation = reportableLocation()): void {
-  const pageReferrer = previousPageLocation
+export function trackPageView(title: string, pageLocation = reportableLocation(), { restored = false } = {}): void {
+  if (restored) {
+    // A different document may have changed consent while this one was in the back/forward cache.
+    const choice = readOptOut();
+    if (choice !== optedOut) applyAnalyticsOptOut(choice);
+  }
+  const pageReferrer = restored ? undefined : previousPageLocation
     ?? (initialPageViewHandled ? undefined : document.referrer || undefined);
   const sent = track('page_view', {
     page_location: pageLocation,

@@ -13,7 +13,7 @@ function buildRootShell(artboard: readonly [number, number]): HTMLElement {
   root.dataset.expanded = 'true';
   root.dataset.state = 'loading';
   root.innerHTML = `
-    <a class="pixi-back-link" href="#/" aria-label="Back to Showcase">
+    <a class="pixi-back-link" href="${import.meta.env.BASE_URL}" aria-label="Back to Showcase">
       <span class="pixi-back-arrow" aria-hidden="true">&larr;</span>
       <span class="pixi-back-text">Back to Showcase</span>
     </a>
@@ -78,6 +78,7 @@ export async function renderPixiDemo(
     }
 
     const root = buildRootShell(metadata.artboard);
+    root.dataset.demoId = id;
     mount.replaceChildren(root);
     mount.setAttribute('aria-busy', 'true');
     let disposed = false;

@@ -1,11 +1,13 @@
 import { demos, getDemo, loadDemo, type DemoEntry, type DemoMetadata } from '../demos/registry';
 import { pixiDemos } from '../pixi/registry';
 import { lensStudio } from '../eos-m6-lens-studio/exhibit';
-import { Viewer, type PartInfo } from '../scene';
-import { parseRoute, replaceHashSilently } from '../router';
+import { Viewer, type PartInfo, type SubjectStats } from '../scene';
+import { demoIdFromPath, parseRoute, replaceHashSilently } from '../router';
+import { demoPath } from '../share';
 import { createLoader, whenViewerReady, type Loader } from '../loader';
 import { DRAWERS } from '../content';
 import {
+  BASE,
   brand,
   CURRENT_VERSION,
   DONATE_URL,
@@ -39,6 +41,25 @@ import {
   type ExhibitEntry,
 } from '../analytics';
 import { STANDARD_PROMPTS } from '../standard-prompts';
+
+async function copyText(value: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  document.body.appendChild(field);
+  try {
+    field.select();
+    if (!document.execCommand('copy')) throw new Error('Copy command was rejected');
+  } finally {
+    field.remove();
+  }
+}
 
 const PIPELINE_STAGES = [
   {
@@ -320,7 +341,7 @@ export function renderWorkbench(
       ...demo,
       imageAlt: demo.referenceAlt,
       imageLabel: 'Reference image',
-      href: `#/demo/${demo.id}`,
+      href: demoPath(demo.id, BASE),
       generationLabel: 'PixiJS 8.22.0',
       referenceLabel: 'Image Reference',
       linkLabel: 'Open Live 2D Showcase',
@@ -330,7 +351,7 @@ export function renderWorkbench(
       ...demo,
       imageAlt: `Reference used to reconstruct ${demo.title}`,
       imageLabel: 'Reference image',
-      href: `#/demo/${demo.id}`,
+      href: demoPath(demo.id, BASE),
       generationLabel: extractVersion(demo.generatedWith) ?? CURRENT_VERSION,
       referenceLabel: demo.referenceKind === 'model' ? 'Measured Model' : 'Image Reference',
       linkLabel: 'Open Live 3D Inspector',
@@ -503,7 +524,8 @@ export function renderWorkbench(
             <div><span class="mono">.ts</span><p>Code-Native Output</p></div>
           </div>
           <div class="wb-caption-actions">
-            <a class="btn btn-accent" id="wb-open-full" href="#/demo/${initial.id}">Explore the Live Model <span aria-hidden="true">↗</span></a>
+            <a class="btn btn-accent" id="wb-open-full" href="${demoPath(initial.id, BASE)}">Explore the Live Model <span aria-hidden="true">↗</span></a>
+            <button class="btn" id="wb-copy-link" type="button"><span aria-live="polite">Copy Link</span></button>
             <a class="text-link hero-process-link" href="#pipeline" data-jump="#pipeline">See How It Is Built <span aria-hidden="true">↓</span></a>
           </div>
           <nav class="hero-social" aria-label="Follow img2threejs">
@@ -781,6 +803,8 @@ export function renderWorkbench(
   const blurbEl = mount.querySelector<HTMLElement>('#wb-blurb')!;
   const specsEl = mount.querySelector<HTMLElement>('#wb-specs')!;
   const openFull = mount.querySelector<HTMLAnchorElement>('#wb-open-full')!;
+  const copyLink = mount.querySelector<HTMLButtonElement>('#wb-copy-link')!;
+  const copyLinkLabel = copyLink.querySelector('span')!;
   const openSource = mount.querySelector<HTMLAnchorElement>('#wb-open-source')!;
   const controlsEl = mount.querySelector<HTMLElement>('#wb-controls')!;
   const explodeRange = mount.querySelector<HTMLInputElement>('#wb-explode-range')!;
@@ -836,7 +860,11 @@ export function renderWorkbench(
    */
   let sponsorRound = 0;
 
+  const qaWindow = window as Window & { __IMG2THREEJS_WORKBENCH__?: {
+    model: string; prewarm: 'none' | 'ok' | 'failed'; subject: SubjectStats; frame: number;
+  } };
   const teardownViewer = (): void => {
+    delete qaWindow.__IMG2THREEJS_WORKBENCH__;
     unsubscribeAnimation?.();
     unsubscribeAnimation = null;
     viewer?.dispose();
@@ -929,7 +957,8 @@ export function renderWorkbench(
     refImg.classList.remove('missing');
     refImg.src = metadata.referenceImage;
     refImg.alt = `Reference image used to reconstruct ${metadata.title}`;
-    openFull.href = `#/demo/${metadata.id}`;
+    openFull.href = demoPath(metadata.id, BASE);
+    copyLinkLabel.textContent = 'Copy Link';
     openSource.href = metadata.sourceUrl;
     // `default` is the landing load — nobody asked for this exhibit by name, so the bare domain is
     // left exactly as the visitor typed it. Every other entry point is a deliberate choice and does
@@ -1005,10 +1034,13 @@ export function renderWorkbench(
     if (token !== loadToken || disposed) return;
 
     // Heavy demos precompute off the critical path; `prewarm` yields to the browser as it goes.
+    let prewarm: 'none' | 'ok' | 'failed' = 'none';
     if (demo.prewarm) {
       try {
         await demo.prewarm();
+        prewarm = 'ok';
       } catch {
+        prewarm = 'failed';
         /* a failed prewarm still lets build() run, just slower */
         trackExhibitPrewarmFailed(demo.id, 'workbench');
       }
@@ -1022,6 +1054,7 @@ export function renderWorkbench(
 
     if (token !== loadToken || disposed) return;
     const v = new Viewer(canvasMount, {
+      surface: 'workbench',
       cameraPosition: demo.cameraPosition,
       cameraTarget: demo.cameraTarget,
       cameraFov: demo.cameraFov,
@@ -1041,6 +1074,11 @@ export function renderWorkbench(
     }
     const model = demo.build(v.scene);
     v.setExplodeRoot(model);
+    qaWindow.__IMG2THREEJS_WORKBENCH__ = {
+      model: demo.id, prewarm,
+      get subject() { return v.subjectStats(); },
+      get frame() { return v.renderer.info.render.frame; },
+    };
     // Each demo's authored camera was framed against a full-viewport canvas. The workbench has the
     // same canvas but a different aspect (a top bar and a rail eat height), which cropped wide
     // subjects — the AWP ran off the left edge. This keeps the authored ANGLE and only corrects
@@ -1358,20 +1396,7 @@ export function renderWorkbench(
   on(promptCopy, 'click', async () => {
     const value = STANDARD_PROMPTS[activePrompt].prompt;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-      } else {
-        const field = document.createElement('textarea');
-        field.value = value;
-        field.setAttribute('readonly', '');
-        field.style.position = 'fixed';
-        field.style.opacity = '0';
-        document.body.appendChild(field);
-        field.select();
-        const copied = document.execCommand('copy');
-        field.remove();
-        if (!copied) throw new Error('Copy command was rejected');
-      }
+      await copyText(value);
       promptCopy.classList.add('is-copied');
       promptCopy.querySelector('span')!.textContent = 'Copied';
     } catch {
@@ -2005,7 +2030,7 @@ export function renderWorkbench(
     const href = anchor.getAttribute('href') ?? '';
     // In-site navigation. The route it leads to reports itself as a page view, and the two links
     // that deserve more than that (`Open full viewer`, `Read the source`) have their own events.
-    if (!href || href.startsWith('#')) return;
+    if (!href || href.startsWith('#') || (anchor.origin === location.origin && demoIdFromPath(anchor.pathname, BASE) !== undefined)) return;
 
     const card = anchor.closest<HTMLElement>('[data-sponsor]');
     trackLinkClick({
@@ -2116,6 +2141,18 @@ export function renderWorkbench(
   };
 
   on(openFull, 'click', () => trackOpenFullViewer(demos[index].id));
+  let copyLinkTimer: number | undefined;
+  on(copyLink, 'click', async () => {
+    const href = openFull.href;
+    let label = 'Link copied';
+    try { await copyText(href); }
+    catch { label = 'Could not copy link'; }
+    if (disposed || href !== openFull.href) return;
+    copyLinkLabel.textContent = label;
+    window.clearTimeout(copyLinkTimer);
+    copyLinkTimer = window.setTimeout(() => { copyLinkLabel.textContent = 'Copy Link'; }, 1800);
+  });
+  cleanups.push(() => window.clearTimeout(copyLinkTimer));
   on(openSource, 'click', () => trackSourceClick(demos[index].id, 'workbench'));
 
   const paletteButton = mount.querySelector<HTMLElement>('#wb-open-palette')!;

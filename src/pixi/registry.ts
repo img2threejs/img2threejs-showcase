@@ -2,7 +2,7 @@ import type { DemoMetadata } from '../demos/registry';
 import type { PixiShowcaseArtwork } from './showcase';
 
 export type PixiDemoMetadata = Pick<DemoMetadata,
-  'id' | 'title' | 'subjectClass' | 'blurb' | 'referenceImage' | 'sourcePath' | 'sourceUrl'
+  'id' | 'title' | 'subjectClass' | 'blurb' | 'shareDescription' | 'referenceImage' | 'sourcePath' | 'sourceUrl'
   | 'generatedWith' | 'author' | 'authorUrl' | 'status' | 'updatedAt'> & {
   renderer: 'pixi';
   referenceAlt: string;
@@ -45,6 +45,10 @@ export const pixiDemos: PixiDemoMetadata[] = [
     },
   },
 ];
+
+export function pixiDocumentTitle({ title }: Pick<PixiDemoMetadata, 'title'>): string {
+  return `${title} — PixiJS Showcase`;
+}
 
 export function getPixiDemo(id: string): PixiDemoMetadata | undefined {
   return pixiDemos.find(demo => demo.id === id);

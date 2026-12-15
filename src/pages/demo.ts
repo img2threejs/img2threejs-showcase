@@ -3,7 +3,7 @@ import { getDemo, loadDemo } from '../demos/registry';
 import { Viewer, type PartInfo } from '../scene';
 import { navigate } from '../router';
 
-import { brand, extractVersion, escapeAttr, GITHUB_CORE as GITHUB_URL } from '../site-data';
+import { BASE, brand, extractVersion, escapeAttr, GITHUB_CORE as GITHUB_URL } from '../site-data';
 import { createLoader, whenViewerReady } from '../loader';
 import {
   EXPORT_FORMATS,
@@ -92,7 +92,7 @@ export async function renderDemo(
     // for the exporters/GLTFLoader/source-download chunks pulled in by the export panel.
     const { renderRobotStudio } = await import('./robotStudio');
     const { mountRobotStudioExports } = await import('./robotStudioExports');
-    return renderRobotStudio(mount, demo, { mountExports: mountRobotStudioExports });
+    return renderRobotStudio(mount, demo, { galleryHref: BASE, mountExports: mountRobotStudioExports });
   }
   // Read structurally, like `toneMapping`, so this file stays independent of the fields being declared
   // on DemoEntry. `image` is the default because every demo predating the field was built from
@@ -106,7 +106,7 @@ export async function renderDemo(
   mount.innerHTML = `
     <div class="demo-page" data-inspector-open="${expanded}">
       <div class="demo-canvas-mount" id="demo-canvas-mount"></div>
-      <a class="back-link" href="#/" aria-label="Back to Showcase">
+      <a class="back-link" href="${BASE}" aria-label="Back to Showcase">
         <span class="back-arrow" aria-hidden="true">&larr;</span>
         <span class="back-text">Back to Showcase</span>
       </a>
@@ -467,6 +467,7 @@ export async function renderDemo(
     : createLoader(canvasMount, demo.prewarm ? 'Precomputing field' : 'Building geometry');
 
   const viewer = new Viewer(canvasMount, {
+    surface: 'viewer',
     cameraPosition,
     cameraTarget: demo.cameraTarget,
     cameraFov: demo.cameraFov,
@@ -483,6 +484,7 @@ export async function renderDemo(
   const model = demo.build(viewer.scene);
   let prewarmFailureTracked = false;
   let prewarmSettled = false;
+  let prewarm: 'none' | 'pending' | 'ok' | 'failed' = demo.prewarm ? 'pending' : 'none';
   const detachDisposedModel = (): void => {
     // Wait for BOTH events. If cleanup wins, the factory may still attach children later; if
     // prewarm wins, the outgoing viewer may still be drawing during the route transition.
@@ -494,7 +496,8 @@ export async function renderDemo(
    * stale render one place to detach geometry that arrived after its Viewer was disposed.
    */
   const prewarmSettlement: Promise<void> = demo.prewarm
-    ? demo.prewarm().catch(() => {
+    ? demo.prewarm().then(() => { prewarm = 'ok'; }, () => {
+        prewarm = 'failed';
         if (routeIsActive() && !prewarmFailureTracked) {
           prewarmFailureTracked = true;
           trackExhibitPrewarmFailed(demo.id, 'viewer');
@@ -1183,6 +1186,9 @@ export async function renderDemo(
     const live = viewer.partManifest();
     publishedPartManifest = {
       model: id,
+      get prewarm() { return prewarm; },
+      get subject() { return viewer.subjectStats(); },
+      get frame() { return viewer.renderer.info.render.frame; },
       ...(live ?? { parts: [], unnamedMeshes: 0, integralMeshes: 0 }),
       parts: [...(live?.parts ?? []), ...logicalParts],
     };

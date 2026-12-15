@@ -1,3 +1,5 @@
+import { demoPath } from '../share';
+
 // Keep this metadata independent of the viewer. The gallery and the route
 // fallback need the title and thumbnail without importing Three.js or the model.
 const id = 'eos-m6-lens-studio';
@@ -13,7 +15,7 @@ export const lensStudio = {
   imageAlt:
     'Silver Canon EOS M6 with a detachable electronic finder and the long, red-ringed 180mm macro lens aligned for mounting',
   imageLabel: 'Rendered scene',
-  href: '#/demo/' + id,
+  href: demoPath(id, import.meta.env.BASE_URL),
   status: 'working',
   generationLabel: 'Three.js',
   generatedWith: 'img2threejs · Three.js · Camera · EF-M 22mm · 15–45mm · EF 180mm Macro',
@@ -21,3 +23,5 @@ export const lensStudio = {
   linkLabel: 'Open Lens Studio',
   viewLabel: 'Live 3D on open',
 } as const;
+
+export const lensDocumentTitle = lensStudio.title + ' · img2threejs';

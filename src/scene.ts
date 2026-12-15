@@ -4,6 +4,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { fitDistance, fitScale, subjectExtent, type SubjectExtent } from './framing';
 
 export interface ViewerOptions {
+  /** Embedded workbench by default; only a dedicated viewer may take stage-level input. */
+  surface?: 'viewer' | 'workbench';
   /** Install per-demo lights into the scene. Falls back to a neutral studio rig. */
   installLights?: (scene: THREE.Scene) => void;
   cameraPosition?: [number, number, number];
@@ -113,13 +115,14 @@ function isRealMesh(o: THREE.Object3D): o is THREE.Mesh {
   return isMesh(o) && !!o.geometry && !o.userData.isHighlight && !o.userData.isRuntimeEffect;
 }
 
+function geometryTriangles(mesh: THREE.Mesh): number {
+  const g = mesh.geometry;
+  return (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3;
+}
+
 function triangleCount(root: THREE.Object3D): number {
   let n = 0;
-  root.traverse((o) => {
-    if (!isRealMesh(o)) return;
-    const g = o.geometry;
-    n += (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3;
-  });
+  root.traverse((o) => { if (isRealMesh(o)) n += geometryTriangles(o); });
   return Math.round(n);
 }
 
@@ -166,12 +169,18 @@ function makeGradientBackground(inner: string, outer: string): THREE.CanvasTextu
   return tex;
 }
 
+export interface SubjectStats {
+  meshes: number;
+  triangles: number;
+}
+
 /**
  * Reusable Three.js viewer: renderer, camera, OrbitControls, PMREM environment,
  * a contact-shadow ground plane, resize handling, and a render loop.
  * Call dispose() before mounting a different demo to free GPU resources.
  */
 export class Viewer {
+  readonly surface: NonNullable<ViewerOptions['surface']>;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
@@ -284,6 +293,7 @@ export class Viewer {
   private fogBase: { near: number; far: number } | null = null;
 
   constructor(mount: HTMLElement, options: ViewerOptions = {}) {
+    this.surface = options.surface ?? 'workbench';
     this.mount = mount;
 
     // A mask capture keeps the same camera and draw list as the white studio
@@ -436,6 +446,26 @@ export class Viewer {
   setExplodeRoot(root: THREE.Object3D): void {
     this.explodeRoot = root;
     this.explodeParts = null; // recomputed lazily on first explode
+  }
+
+  /** Visible model-root geometry, independent of inspector names and effect meshes. */
+  subjectStats(): SubjectStats {
+    const root = this.explodeRoot;
+    if (!root) return { meshes: 0, triangles: 0 };
+    for (let node: THREE.Object3D | null = root.parent; node; node = node.parent) {
+      if (!node.visible) return { meshes: 0, triangles: 0 };
+    }
+    let meshes = 0;
+    let triangles = 0;
+    root.traverseVisible((object) => {
+      if (!isRealMesh(object)) return;
+      const count = (object as THREE.InstancedMesh).isInstancedMesh ? (object as THREE.InstancedMesh).count : 1;
+      const geometry = geometryTriangles(object) * count;
+      if (geometry <= 0) return;
+      meshes++;
+      triangles += geometry;
+    });
+    return { meshes, triangles: Math.round(triangles) };
   }
 
   /**

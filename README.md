@@ -223,13 +223,13 @@ of truth is [`src/demos/registry.ts`](src/demos/registry.ts).
 
 | Study | What to explore |
 | --- | --- |
-| [Man Robot · Segment Color Studio](https://img2threejs.io/#/demo/man-robot-studio) | A source-preserving 65-joint robot on a procedural street, with arrow-key walking, Shift-to-run, nine numbered skills, six paint regions, and WebGPU rendering with a WebGL2 fallback. |
+| [Man Robot · Segment Color Studio](https://img2threejs.io/demo/man-robot-studio/) | A source-preserving 65-joint robot on a procedural street, with arrow-key walking, Shift-to-run, nine numbered skills, six paint regions, and WebGPU rendering with a WebGL2 fallback. |
 | [Tropical Island — code-only measured study](src/demos/tropical-island/createTropicalIslandModel.ts) | Ten force-measured TypeScript surfaces, procedural terrain/water/foliage, 27 selectable parts, and no runtime GLB or source texture maps. |
-| [Moonlight Cafe — PixiJS 2D study](src/demos/coffee-house/scene.ts) | Source-derived café layers, ambient sky/water/boats, the approved seated cat with tail-only sway, and a collapsible description/reference panel at `#/demo/coffee-house`. |
-| [Ocean Blue PRS Guitar](https://img2threejs.io/#/demo/prs-ocean) | Measured vertex color and PBR samples preserved in code, six addressable strings, and opt-in water-flow actions. |
-| [Groot — Heart of the Forest](https://img2threejs.io/#/demo/monster-tree) | A navigable woodland scene with retargeted movement, grounded combat, living-wood effects, and lantern spirits. |
-| [Mars Cat](https://img2threejs.io/#/demo/mars-cat) | Seventeen measured regions streamed at three quality levels without shipping the reference GLB, textures, or UV atlas. |
-| [Starship + Super Heavy](https://img2threejs.io/#/demo/starship-super-heavy) | Procedural stainless shells, heat-shield tiles, flaps, grid fins, engine arrays, and a staged separation sequence. |
+| [Moonlight Cafe — PixiJS 2D study](src/demos/coffee-house/scene.ts) | Source-derived café layers, ambient sky/water/boats, the approved seated cat with tail-only sway, and a collapsible description/reference panel at `/demo/coffee-house/`. |
+| [Ocean Blue PRS Guitar](https://img2threejs.io/demo/prs-ocean/) | Measured vertex color and PBR samples preserved in code, six addressable strings, and opt-in water-flow actions. |
+| [Groot — Heart of the Forest](https://img2threejs.io/demo/monster-tree/) | A navigable woodland scene with retargeted movement, grounded combat, living-wood effects, and lantern spirits. |
+| [Mars Cat](https://img2threejs.io/demo/mars-cat/) | Seventeen measured regions streamed at three quality levels without shipping the reference GLB, textures, or UV atlas. |
+| [Starship + Super Heavy](https://img2threejs.io/demo/starship-super-heavy/) | Procedural stainless shells, heat-shield tiles, flaps, grid fins, engine arrays, and a staged separation sequence. |
 
 ### Man Robot street controls
 
@@ -250,25 +250,25 @@ The street starts with the robot's original white-and-green appearance. Skills d
 <table>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://img2threejs.io/#/demo/sony-wf1000xm3"><img src=".github/readme-assets/sony-wf1000xm3.png" width="100%" alt="Sony WF-1000XM3 earbuds and charging case"></a><br>
-<strong><a href="https://img2threejs.io/#/demo/sony-wf1000xm3">Sony WF-1000XM3</a></strong><br>
+<a href="https://img2threejs.io/demo/sony-wf1000xm3/"><img src=".github/readme-assets/sony-wf1000xm3.png" width="100%" alt="Sony WF-1000XM3 earbuds and charging case"></a><br>
+<strong><a href="https://img2threejs.io/demo/sony-wf1000xm3/">Sony WF-1000XM3</a></strong><br>
 <sub>Open the case, lift both earbuds, spin them through a full turn, and settle them back into place.</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://img2threejs.io/#/demo/gerber-knife"><img src=".github/readme-assets/gerber-knife.png" width="100%" alt="Gerber Paracord Knife"></a><br>
-<strong><a href="https://img2threejs.io/#/demo/gerber-knife">Gerber Paracord Knife</a></strong><br>
+<a href="https://img2threejs.io/demo/gerber-knife/"><img src=".github/readme-assets/gerber-knife.png" width="100%" alt="Gerber Paracord Knife"></a><br>
+<strong><a href="https://img2threejs.io/demo/gerber-knife/">Gerber Paracord Knife</a></strong><br>
 <sub>A stonewashed tanto profile, skeletonized tang, hex pommel, and woven orange cord.</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://img2threejs.io/#/demo/doraemon-house"><img src=".github/readme-assets/doraemon-house.png" width="100%" alt="Doraemon House isometric diorama"></a><br>
-<strong><a href="https://img2threejs.io/#/demo/doraemon-house">Doraemon House</a></strong><br>
+<a href="https://img2threejs.io/demo/doraemon-house/"><img src=".github/readme-assets/doraemon-house.png" width="100%" alt="Doraemon House isometric diorama"></a><br>
+<strong><a href="https://img2threejs.io/demo/doraemon-house/">Doraemon House</a></strong><br>
 <sub>An isometric street diorama with layered roofs, overhead wires, a garden, and animated atmosphere.</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://img2threejs.io/#/demo/warhauler"><img src=".github/readme-assets/warhauler.png" width="100%" alt="War-Hauler Sector 07"></a><br>
-<strong><a href="https://img2threejs.io/#/demo/warhauler">War-Hauler “SECTOR 07”</a></strong><br>
+<a href="https://img2threejs.io/demo/warhauler/"><img src=".github/readme-assets/warhauler.png" width="100%" alt="War-Hauler Sector 07"></a><br>
+<strong><a href="https://img2threejs.io/demo/warhauler/">War-Hauler “SECTOR 07”</a></strong><br>
 <sub>A weathered six-wheel hauler with a riveted plow, reactor-lit hubs, and drifting exhaust.</sub>
 </td>
 </tr>
@@ -352,7 +352,7 @@ are not included in the public production gallery.
 
 ### Moonlight Cafe — dedicated PixiJS 2D demo
 
-This checkout includes **Moonlight Cafe** at `#/demo/coffee-house`, discoverable in the
+This checkout includes **Moonlight Cafe** at `/demo/coffee-house/`, discoverable in the
 archive's Objects filter and the **Find a Study** command palette. It is an integrated gallery
 demo, not a separate HTML entry or a Three.js group with invented camera metadata.
 
@@ -385,7 +385,7 @@ demo, not a separate HTML entry or a Three.js group with invented camera metadat
 
 ### Tropical Island — code-only diorama
 
-Open `#/demo/tropical-island`. The demo has 27 selectable parts, a coupled
+Open `/demo/tropical-island/`. The demo has 27 selectable parts, a coupled
 shallow-water simulation, moored boat buoyancy, wind-driven foliage, a day/night
 cycle and procedural fire, smoke and water-entry effects. Click/tap clear deep
 sea to drop a rock, drag to orbit, and press **R** to repeat at the last water
