@@ -469,7 +469,10 @@ export function renderWorkbench(
           <a class="wb-navlink" href="#archive" data-jump="#archive">Archive</a>
         </nav>
         <div class="wb-top-right">
-          <button type="button" class="wb-search" id="wb-open-palette">
+          <button type="button" class="wb-search" id="wb-open-palette" aria-label="Find a Study">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>
+            </svg>
             <span>Find a Study</span><kbd class="mono">⌘K</kbd>
           </button>
           <a class="wb-star" href="${GITHUB_CORE}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
