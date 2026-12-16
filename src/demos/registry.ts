@@ -180,7 +180,7 @@ const authored: CatalogEntry[] = [
     referenceLabel: 'The Met · Open Access',
     sourcePath: 'src/demos/silver-teapot/createSilverTeapotModel.ts',
     sourceUrl: `${REPO}/src/demos/silver-teapot/createSilverTeapotModel.ts`,
-    generatedWith: 'Authored procedural study · Three.js r169',
+    generatedWith: 'img2threejs v2.5.0 · Procedural Three.js (pure code) · Silver study in r169',
     author: 'hoainho',
     authorUrl: 'https://github.com/hoainho',
     status: 'final',
