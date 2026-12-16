@@ -178,7 +178,7 @@ const authored: CatalogEntry[] = [
     referenceUrl: 'https://commons.wikimedia.org/w/index.php?title=File:Transistor_radio_TR-55_by_sony.jpg&oldid=1148735715',
     sourcePath: 'src/demos/pocket-radio/createPocketRadioModel.ts',
     sourceUrl: REPO + '/src/demos/pocket-radio/createPocketRadioModel.ts',
-    generatedWith: 'img2threejs v2.5 · port of the Seaward P-56 core construction study',
+    generatedWith: 'img2threejs v2.5.0 · Procedural Three.js (pure code) · port of the Seaward P-56 core construction study',
     author: 'Hoài Nhớ',
     authorUrl: 'https://github.com/hoainho',
     status: 'final',
