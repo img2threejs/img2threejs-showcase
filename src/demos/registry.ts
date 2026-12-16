@@ -127,6 +127,45 @@ const REPO = 'https://github.com/img2threejs/img2threejs-showcase/blob/main';
 
 const authored: CatalogEntry[] = [
   {
+    id: 'zoom-lens',
+    updatedAt: '2026-12-16',
+    title: 'VELUN Modular Zoom Lens',
+    subjectClass: 'object',
+    blurb: 'Lift the VELUN zoom lens cap to inspect its layered glass and seven-leaf iris. The optical layout is illustrative, not a measured prescription. '
+      + 'The exterior was informed by a public photograph; the glass shapes, coatings, iris, hidden mount details and cap travel are illustrative. Physical scale is unknown.',
+    shareDescription: 'Lift the VELUN zoom lens cap to inspect its layered glass and seven-leaf iris. The optical layout is illustrative, not a measured prescription.',
+    referenceImage: BASE + 'references/zoom-lens.webp',
+    referenceKind: 'authored',
+    referenceAlt: 'Capped VELUN zoom lens, rendered from the authored model.',
+    referenceUrl: 'https://github.com/img2threejs/img2threejs/tree/c618e965fa834b12749577395bf15bccf6d365be/grimoire/build/studies',
+    referenceLabel: 'Pinned authored source',
+    sourcePath: 'src/demos/zoom-lens/createZoomLensModel.ts',
+    sourceUrl: REPO + '/src/demos/zoom-lens/createZoomLensModel.ts',
+    generatedWith: 'img2threejs · authored Three.js study',
+    author: 'Hoài Nhớ',
+    authorUrl: 'https://github.com/hoainho',
+    status: 'final',
+    cameraPosition: [-157.13, 0, 92.42],
+    cameraTarget: [0, 0, 0],
+    cameraFov: 31.77,
+    cameraOrbit: { minDistance: 36.75, maxDistance: 455.75, enablePan: false },
+    backgroundGradient: { inner: '#657180', outer: '#303842' },
+    exposure: .95,
+    environmentIntensity: .68,
+    loadRuntime: async () => {
+      // Keep the factory out of unrelated routes and the metadata-only catalog.
+      const { createZoomLensModel, installZoomLensLights } = await import('./zoom-lens/createZoomLensModel');
+      return {
+        installLights: installZoomLensLights,
+        build: (scene) => {
+          const model = createZoomLensModel();
+          scene.add(model);
+          return model;
+        },
+      };
+    },
+  },
+  {
     id: 'tropical-island',
     updatedAt: '2026-10-06',
     title: 'Tropical Island — Code-only Diorama',
