@@ -124,6 +124,60 @@ const REPO = 'https://github.com/img2threejs/img2threejs-showcase/blob/main';
 
 const authored: CatalogEntry[] = [
   {
+    id: 'hand-coffee-grinder',
+    updatedAt: '2026-12-16',
+    title: 'Hand Coffee Grinder',
+    subjectClass: 'object',
+    blurb:
+      'A manual burr coffee grinder rebuilt in code from one studio reference image with the '
+      + 'img2threejs 2.5 procedural workflow: a black anodized catch cup, a polished seam ring, a '
+      + 'brushed steel burr housing wrapped in a 36-rib rubber grip, a three-step lid and a crank arm '
+      + 'with a hex nut and a turned walnut knob. All 13 parts are named, so the explode control pulls '
+      + 'the grinder apart layer by layer and every piece can be clicked and inspected.',
+    shareDescription:
+      'A hand coffee grinder rebuilt in code from one image with img2threejs 2.5: 13 named parts you '
+      + 'can explode, click and inspect.',
+    referenceImage: `${BASE}references/hand-coffee-grinder.webp`,
+    referenceKind: 'image',
+    sourcePath: 'src/demos/hand-coffee-grinder/createHandCoffeeGrinderModel.ts',
+    sourceUrl: `${REPO}/src/demos/hand-coffee-grinder/createHandCoffeeGrinderModel.ts`,
+    generatedWith: 'img2threejs v2.5.0',
+    author: 'Hoài Nhớ',
+    authorUrl: 'https://github.com/hoainho',
+    status: 'final',
+    cameraPosition: [4.4, 6.0, 6.9],
+    cameraTarget: [0.8, 1.75, 0],
+    cameraFov: 33,
+    backgroundGradient: { inner: '#EDE9E3', outer: '#D6D0C8' },
+    environmentIntensity: 0.33,
+    loadRuntime: async () => {
+      const { createHandCoffeeGrinderModel, createHandCoffeeGrinderLookDevLights } = await import(
+        './hand-coffee-grinder/createHandCoffeeGrinderModel'
+      );
+      return {
+        installLights: (scene) => {
+          const lights = createHandCoffeeGrinderLookDevLights('reference');
+          // Widen the key's shadow frustum so the long studio shadow and the exploded parts stay inside it.
+          lights.traverse((o) => {
+            const light = o as THREE.DirectionalLight;
+            if (!light.isDirectionalLight || !light.castShadow) return;
+            const cam = light.shadow.camera;
+            cam.left = cam.bottom = -7;
+            cam.right = cam.top = 7;
+            cam.updateProjectionMatrix();
+            light.shadow.mapSize.set(2048, 2048);
+          });
+          scene.add(lights);
+        },
+        build: (scene) => {
+          const group = createHandCoffeeGrinderModel({ castShadow: true, receiveShadow: true });
+          scene.add(group);
+          return group;
+        },
+      };
+    },
+  },
+  {
     id: 'tropical-island',
     updatedAt: '2026-10-06',
     title: 'Tropical Island — Code-only Diorama',
