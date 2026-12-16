@@ -65,9 +65,9 @@ async function setup(t, profile, options) {
 
 async function home(page, origin) {
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
-  // Gate the visible Archive and the intro's real release marker together, before the first
-  // renderer compiles shaders. A separate wait here can be scheduled behind that initial frame.
-  await page.locator('html:not([data-intro="pending"]) #archive-grid').waitFor();
+  // Gate the visible Archive and intro release together. The cold shell shares the first-render
+  // budget: the initial WebGL frame can delay the driver's DOM observation past the action timeout.
+  await page.locator('html:not([data-intro="pending"]) #archive-grid').waitFor({ timeout: 30_000 });
 }
 
 async function readyPreview(page, subject) {
