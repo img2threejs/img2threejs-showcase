@@ -53,6 +53,7 @@
     }
   },
   "fallbackCard": {
+    "silver-teapot": "Authored study uses the shared card; the museum image is only a study reference",
     "zoom-lens": "Owner-approved shared fallback; the authored render is a gallery thumbnail only",
     "eos-m6-lens-studio": "Licence needs attribution",
     "coffee-house": "Rights not yet approved",

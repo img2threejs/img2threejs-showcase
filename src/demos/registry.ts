@@ -166,6 +166,42 @@ const authored: CatalogEntry[] = [
     },
   },
   {
+    id: 'silver-teapot',
+    title: 'Silver Teapot',
+    subjectClass: 'object',
+    blurb: 'An authored silverware study with a hollow spout, seated lid and charcoal grip. '
+      + 'Orbit to trace the ferrule joints and moving reflections across the engraved silver. '
+      + 'Study reference: Paul Revere Jr., Teapot, ca. 1782, silver. '
+      + 'The Metropolitan Museum of Art, Gift of Frances Arnold, 1969; 69.147. Photograph: The Met Open Access (CC0).',
+    shareDescription: 'Orbit an authored silver teapot and inspect its hollow spout, seated lid, charcoal grip, and shifting reflections in an editable Three.js study.',
+    referenceImage: BASE + 'references/silver-teapot.jpg',
+    referenceKind: 'image',
+    referenceUrl: 'https://www.metmuseum.org/art/collection/search/8381',
+    referenceLabel: 'The Met · Open Access',
+    sourcePath: 'src/demos/silver-teapot/createSilverTeapotModel.ts',
+    sourceUrl: `${REPO}/src/demos/silver-teapot/createSilverTeapotModel.ts`,
+    generatedWith: 'img2threejs v2.5.0 · Procedural Three.js (pure code) · Silver study in r169',
+    author: 'hoainho',
+    authorUrl: 'https://github.com/hoainho',
+    status: 'final',
+    updatedAt: '2026-12-16',
+    cameraPosition: [0, 3.7, 10],
+    cameraTarget: [0, 1.58, 0],
+    cameraFov: 29,
+    async loadRuntime() {
+      // Keep the teapot factory off the gallery and other exhibits' initial import graph.
+      const { createSilverTeapotModel, mountSilverTeapotReset } = await import('./silver-teapot/createSilverTeapotModel');
+      return {
+        build(scene) {
+          const model = createSilverTeapotModel();
+          model.userData.mountViewerInteraction = mountSilverTeapotReset.bind(null, BASE);
+          scene.add(model);
+          return model;
+        },
+      };
+    },
+  },
+  {
     id: 'tropical-island',
     updatedAt: '2026-10-06',
     title: 'Tropical Island — Code-only Diorama',

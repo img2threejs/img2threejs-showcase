@@ -341,6 +341,10 @@ body.workbench-active.intro-active {
   background: var(--od-ink);
 }
 
+.wb-search > svg {
+  display: none;
+}
+
 .wb-search kbd {
   margin-left: 0.65rem;
   padding: 0;
@@ -3726,8 +3730,19 @@ body,
   .wb-ver,
   .wb-star,
   .wb-sponsor,
-  .wb-search {
+  .wb-search > span,
+  .wb-search > kbd {
     display: none;
+  }
+
+  .wb-search {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .wb-search > svg {
+    display: block;
   }
 
   .wb-menu {
