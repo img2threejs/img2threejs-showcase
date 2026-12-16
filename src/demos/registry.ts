@@ -127,6 +127,34 @@ const REPO = 'https://github.com/img2threejs/img2threejs-showcase/blob/main';
 
 const authored: CatalogEntry[] = [
   {
+    id: 'mosaic-cloud-tree',
+    updatedAt: '2026-12-16',
+    title: 'Mosaic Cloud Tree',
+    subjectClass: 'object',
+    blurb:
+      'A street-side cloud-pruned tree rebuilt as editable geometry from one photo, with layered foliage, ribbed bark, and a six-sided mosaic planter.',
+    referenceImage: `${BASE}references/mosaic-cloud-tree.jpg`,
+    sourcePath: 'src/demos/mosaic-cloud-tree/createMosaicCloudTreeModel.ts',
+    sourceUrl: `${REPO}/src/demos/mosaic-cloud-tree/createMosaicCloudTreeModel.ts`,
+    generatedWith: 'img2threejs 2.5.0',
+    author: 'Hoai-Nho Nguyen',
+    authorUrl: 'https://github.com/hoainho',
+    status: 'final',
+    cameraPosition: [6.4, 4.2, 9.6],
+    cameraTarget: [0, 2.48, 0],
+    cameraFov: 33,
+    loadRuntime: async () => {
+      const { createMosaicCloudTreeModel } = await import('./mosaic-cloud-tree/createMosaicCloudTreeModel');
+      return {
+        build: (scene) => {
+          const group = createMosaicCloudTreeModel();
+          scene.add(group);
+          return group;
+        },
+      };
+    },
+  },
+  {
     id: 'zoom-lens',
     updatedAt: '2026-12-16',
     title: 'VELUN Modular Zoom Lens',
