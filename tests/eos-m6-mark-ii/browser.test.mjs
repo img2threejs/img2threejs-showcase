@@ -65,12 +65,9 @@ async function setup(t, profile, options) {
 
 async function home(page, origin) {
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
-  await page.locator('#archive-grid').waitFor();
-  await page.waitForFunction(() => {
-    const overlay = document.querySelector('#intro-overlay');
-    return document.documentElement.dataset.intro !== 'pending'
-      && (!overlay || getComputedStyle(overlay).display === 'none');
-  });
+  // Gate the visible Archive and the intro's real release marker together, before the first
+  // renderer compiles shaders. A separate wait here can be scheduled behind that initial frame.
+  await page.locator('html:not([data-intro="pending"]) #archive-grid').waitFor();
 }
 
 async function readyPreview(page, subject) {
