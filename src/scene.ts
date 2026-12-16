@@ -1119,10 +1119,18 @@ export class Viewer {
         // draws a single phantom copy at the cluster origin. Share the source's
         // instance transforms so the tint covers every instance and the
         // selection's bounding box (isolate framing) stays the real one.
-        const instancedGlow = new THREE.InstancedMesh(target.geometry, this.highlightMat, target.count);
-        instancedGlow.instanceMatrix = target.instanceMatrix;
-        instancedGlow.count = target.count;
-        instancedGlow.frustumCulled = target.frustumCulled;
+        const source = target;
+        const instancedGlow = new THREE.InstancedMesh(source.geometry, this.highlightMat, source.count);
+        instancedGlow.instanceMatrix = source.instanceMatrix;
+        instancedGlow.count = source.count;
+        // Animated clusters grow and shrink their active count after selection
+        // (e.g. plates that appear during a preview), so follow the source's
+        // count at draw time. A cached bounding sphere would go stale with it,
+        // so the tint is never frustum-culled on its own.
+        instancedGlow.frustumCulled = false;
+        instancedGlow.onBeforeRender = () => {
+          instancedGlow.count = source.count;
+        };
         glow = instancedGlow;
       } else {
         glow = new THREE.Mesh(target.geometry, this.highlightMat);
