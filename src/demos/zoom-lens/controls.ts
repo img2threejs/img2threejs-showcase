@@ -39,6 +39,9 @@ export function mountZoomLensControls(viewer: Viewer, setDetail: (detail: number
       @media (600px < width <= 960px) { .zoom-lens-controls{bottom:auto;top:7.1rem} }
       @media (max-width:600px) { .zoom-lens-controls{bottom:7.2rem} }
       @media (max-height:520px) { .zoom-lens-controls{top:auto;bottom:4.4rem;width:min(20rem,calc(100% - 1.5rem))} }
+      @media (hover:none) and (orientation:landscape) and (max-height:520px) {
+        .demo-page:has(.zoom-lens-controls) #demo-hint{top:.75rem;right:.75rem;bottom:auto;left:auto;transform:none}
+      }
   `;
   const slider = document.createElement('input');
   slider.id = 'zoom-lens-lift';
@@ -82,6 +85,10 @@ export function mountZoomLensControls(viewer: Viewer, setDetail: (detail: number
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.append(group);
 
+  // With no subject to fit, Viewer keeps a constant authored baseline across resizes.
+  // Fixed fits through its projection below; a second dolly would compound that fit.
+  viewer.fitToViewport([]);
+
   let view: View = 'Fixed';
   let detail = 0;
   let savedDetail: number | undefined;
@@ -122,6 +129,20 @@ export function mountZoomLensControls(viewer: Viewer, setDetail: (detail: number
     height = Math.max(1, host.clientHeight);
   }
 
+  const closeupScale = () => Math.max(1, height / width);
+  function resize() {
+    const oldScale = closeupScale();
+    readSize();
+    if (view === 'Fixed' || viewer.isolated) return;
+    const scale = closeupScale();
+    if (scale === oldScale) return;
+    // Keep the chosen close-up and the visitor's zoom ratio, without reselecting a pose.
+    camera.position.sub(controls.target).multiplyScalar(scale / oldScale).add(controls.target);
+    controls.maxDistance = poses[view].distance * scale * 2.5;
+    camera.far = Math.max(camera.far, controls.maxDistance + 100);
+    camera.updateProjectionMatrix();
+  }
+
   function cameraTo(next: View) {
     readSize();
     const { yaw, elevation, distance, target } = poses[next];
@@ -137,7 +158,7 @@ export function mountZoomLensControls(viewer: Viewer, setDetail: (detail: number
     camera.fov = next === 'Fixed' ? 31.77 : 32;
     camera.zoom = 1;
     controls.target.set(target[0], target[1], target[2]);
-    const radius = next === 'Fixed' ? distance : distance * Math.max(1, height / width);
+    const radius = next === 'Fixed' ? distance : distance * closeupScale();
     controls.minDistance = next === 'Fixed' ? 36.75 : 15.75;
     controls.maxDistance = radius * 2.5;
     camera.far = Math.max(camera.far, controls.maxDistance + 100);
@@ -177,7 +198,7 @@ export function mountZoomLensControls(viewer: Viewer, setDetail: (detail: number
   for (const event of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown']) {
     group.addEventListener(event, e => e.stopPropagation(), listen);
   }
-  const size = new ResizeObserver(readSize);
+  const size = new ResizeObserver(resize);
   size.observe(host);
   setPrepare(prepare);
   applyDetail(0);

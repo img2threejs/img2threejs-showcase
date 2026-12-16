@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { build as viteBuild, createServer as vite } from 'vite';
 import { unzipSync, strFromU8 } from 'three/examples/jsm/libs/fflate.module.js';
 import { startPagesServer } from '../share/pages-server.mjs';
+import { reviewCases } from './review-cases.mjs';
 
 const { values: opt } = parseArgs({ options: Object.fromEntries(['root', 'dist', 'out', 'case'].map(k => [k, { type: 'string' }])) });
 assert(opt.root && opt.dist && opt.out && opt.case, 'Specify --root, --dist, --out and --case');
@@ -840,7 +841,16 @@ async function sampleFrames(page, shortened) {
           const t = performance.now();
           renderer.info.reset();
           const result = saved.call(this, root, view);
-          if (warmed++ < 60) return result;
+          const count = renderer.info.render.calls;
+          if (count === 0) {
+            clearTimeout(timeout);
+            reject(new Error('Performance sample did not draw any geometry'));
+            return result;
+          }
+          if (warmed < 60) {
+            warmed++;
+            return result;
+          }
           if (!start) {
             start = t;
             lens?.traverse(inspectGeometry);
@@ -848,11 +858,11 @@ async function sampleFrames(page, shortened) {
           }
           times.push(t - start);
           start = t;
-          calls.push(renderer.info.render.calls);
+          calls.push(count);
           lens?.traverse(inspectGeometry);
           if (times.length === amount) {
             clearTimeout(timeout);
-            resolve({ times, calls, newGeometry, renderer: viewer.__testId });
+            resolve({ times, calls, newGeometry, warmupFrames: warmed, renderer: viewer.__testId });
           }
           return result;
         };
@@ -910,12 +920,13 @@ async function perf(page, label) {
       raw.push({ pass, pose, ...frame });
       await writeFile(join(out, `${short ? 'negative-' : ''}perf-${label}-raw.json`), JSON.stringify(raw));
       assert.equal(frame.newGeometry, 0, 'Zero steady-state geometry allocations');
+      assert.equal(frame.warmupFrames, 60, 'Warm up on real main frames with nonzero draw calls');
       assert.equal(frame.times.length, short ? 3 : 240);
       const callMax = Math.max(...frame.calls);
       if (pose !== 'Sony') assert(callMax <= 400, `At most 400 calls across all render passes; got ${callMax}`);
       const sorted = [...frame.times].sort((a, b) => a - b);
       p95[pose] = sorted[Math.ceil(.95 * sorted.length) - 1];
-      summaries.push({ pass, pose, samples: frame.times.length, p95: p95[pose], p50: sorted[Math.floor(sorted.length / 2)],
+      summaries.push({ pass, pose, warmupFrames: frame.warmupFrames, samples: frame.times.length, p95: p95[pose], p50: sorted[Math.floor(sorted.length / 2)],
         maxCalls: callMax, steadyGeometryAllocations: frame.newGeometry, renderer: frame.renderer });
       console.log(JSON.stringify(summaries.at(-1)));
     }
@@ -1114,22 +1125,25 @@ const cases = {
   reference: captureReference, geometry, 'optics-geometry': opticsGeometry, reset: resetCase,
   fidelity, journey, regression, downloads, perf, stress,
 };
-assert(Object.hasOwn(cases, opt.case), `Unknown case ${opt.case}`);
 await mkdir(out, { recursive: true });
 try {
   stage = await startPagesServer(dist);
+  const review = reviewCases({ origin: stage.origin, showcase, ready, controls, screenshot, orbit, renderedFrame,
+    record: (name, data) => writeFile(join(out, `${name}.json`), JSON.stringify(data, null, 2) + '\n') });
+  const allCases = { ...cases, ...review };
+  assert(Object.hasOwn(allCases, opt.case), `Unknown case ${opt.case}`);
   if (['reference', 'geometry', 'optics-geometry', 'reset', 'fidelity', 'downloads'].includes(opt.case)) {
     dev = await setupDev({ pinRoute: opt.case === 'reference' });
   }
   browser = await launch({ headless: true });
-  const variants = negative === 'hide-slider' ? [mobile]
+  const variants = negative === 'hide-slider' || ['review-rotation', 'review-credits'].includes(opt.case) ? [mobile]
     : ['journey', 'regression', 'perf', 'stress'].includes(opt.case) && negative !== 'retained-geometry' ? [desktop, mobile] : [desktop];
   const failures = [];
   for (const variant of variants) {
     const { ctx, page, errors, label } = await context(variant);
     try {
       await exposedWebGL(page, stage.origin);
-      await cases[opt.case](page, label);
+      await allCases[opt.case](page, label);
       assert.deepEqual(errors, [], 'No uncaught browser errors');
       console.log(`PASS ${opt.case} [${label}]`);
     } catch (error) {
