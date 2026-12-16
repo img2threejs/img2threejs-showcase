@@ -1,0 +1,104 @@
+{
+  "pin": "c618e965fa834b12749577395bf15bccf6d365be",
+  "sha256": {
+    "lens-parts.mjs": "74abbf8cae6d15fb130edc39a4a6339b417e857164d53f176404fbb235d09c7b",
+    "test_detail_lens.py": "a642ef1edd804c00be01ed8f204d6851540aa19c01035a8b361ac2b3faea070c",
+    "LICENSE": "4595055948a67e91177115c57e154804046878e77ff223de22accc880012827a",
+    "lens_parts.py": "83c3b03c26cf6226afd256b33a2dc4aaa3dff0b9e49fa74d3539faab57506c0e",
+    "geometry.mjs": "303008068f8fa48ccdf590eb34dc499019c956e4f63b23882aa68a77585f6c2a",
+    "viewer.mjs": "eacb837a8b3a0bb00861e873b49b1461f9f90596463d74e66f0ba83b4f157609",
+    "README.md": "9d05c3a9a669851dd4b6a806282588db0c50d12f35036875c08ffac3572b55ec",
+    "lens.mjs": "5e105d433b65ca0f4cccb17f92f3c22fc9daab87d0838733f59e3ce5ff4608ed",
+    "detail_shapes.py": "9c8fea293e7507f7af7f83207dee66edca07760fed7da1a41fe7bfde0a7d50f1",
+    "thumbnail.webp": "1cb37cd4381a5a3241f798e4b24d0bb35a1fc8b68e42c18686ee624adf7fb3d5"
+  },
+  "renderOracleSha256": "99a869d59884207e762b2111ae982e2463f48b8be54a30253fa428912d9027f4",
+  "native": [
+    840,
+    735
+  ],
+  "bounds": [
+    -34.823195,
+    -34.823195,
+    -40.77,
+    34.823195,
+    34.823195,
+    40.73
+  ],
+  "meshes": 154,
+  "triangles": 118022,
+  "views": {
+    "fixed": [
+      -59.54,
+      0,
+      182.3,
+      31.77,
+      31.03,
+      9.36,
+      -20.85,
+      0,
+      0,
+      0
+    ],
+    "front": [
+      0,
+      12,
+      205,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "side": [
+      90,
+      12,
+      205,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "rear": [
+      180,
+      12,
+      205,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "grip": [
+      -68,
+      20,
+      104,
+      32,
+      0,
+      0,
+      0,
+      -22,
+      6,
+      8
+    ],
+    "optics": [
+      -26,
+      16,
+      92,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      20
+    ]
+  }
+}
