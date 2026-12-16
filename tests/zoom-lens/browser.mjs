@@ -310,7 +310,7 @@ async function instrument(page) {
       const modules = await import(${JSON.stringify(`/assets/${hosts[0]}`)});
       const Viewer = Object.values(modules).find(v => v?.prototype?.refreshTickers);
       if (!Viewer) throw new Error('Built Viewer constructor was not exported');
-      const test = window.__lensTest = { current: null, serial: 0, monitor: null };
+      const test = window.__lensTest = { current: null, serial: 0, disposals: [] };
       const start = Viewer.prototype.start;
       const fault = ${JSON.stringify(negative)};
       Viewer.prototype.start = function() {
@@ -321,7 +321,6 @@ async function instrument(page) {
           const rib = lens?.getObjectByName('Rubber-substrate');
           if (rib) lens.userData.tick = () => { const next = rib.clone(); next.geometry = rib.geometry.clone(); lens.add(next); };
         }
-        if (test.monitor) test.monitor(this);
         return start.call(this);
       };
       await import(${JSON.stringify(entry)});`;
@@ -882,11 +881,15 @@ async function observeDisposal(page) {
     for (const resource of [...geometries, ...textures]) resource.addEventListener('dispose', () => gone.add(resource));
     const dispose = viewer.dispose;
     viewer.dispose = function() {
-      dispose.call(this);
       const test = window.__lensTest;
-      void window.__lensDisposal({ id: viewer.__testId, geometries: geometries.size, textures: textures.size,
-        surviving: [...geometries, ...textures].filter(resource => !gone.has(resource)).length })
-        .then(count => { test.disposeCount = count; });
+      try {
+        dispose.call(this);
+        test.disposals.push({ id: viewer.__testId, geometries: geometries.size, textures: textures.size,
+          surviving: [...geometries, ...textures].filter(resource => !gone.has(resource)).length });
+      } catch (error) {
+        test.disposeError = error.stack;
+        throw error;
+      }
     };
   });
 }
@@ -918,26 +921,46 @@ async function perf(page, label) {
     }
     for (const member of summaries.filter(s => s.pass === pass && s.pose !== 'Sony')) member.ratio = member.p95 / p95.Sony;
   }
-  const disposed = [];
-  await page.exposeBinding('__lensDisposal', (_, result) => disposed.push(result));
+  await writeFile(join(out, `perf-${label}-summary.json`), JSON.stringify(summaries, null, 2) + '\n');
+  await stress(page, label);
+  for (const { ratio, pose, pass } of summaries.filter(s => s.pose !== 'Sony')) {
+    assert(ratio <= 1.25, `${label} pass ${pass + 1} ${pose} p95 ratio expected ≤1.25×; got ${ratio}`);
+  }
+  console.log(`PASS ${label}: p95 ratio, summed render calls and all ten warmed disposal cycles`);
+}
+
+async function stress(page, label) {
+  if (opt.case === 'stress') await instrument(page);
+  const browserDiagnostics = [];
+  page.on('console', message => {
+    if (message.type() === 'error' || /WebGL.*context/i.test(message.text())) browserDiagnostics.push(message.text());
+  });
+  const observedDisposals = () => page.evaluate(() => window.__lensTest.disposals);
   const memory = () => page.evaluate(() => {
     const viewer = window.__lensTest.current;
     const { geometries, textures } = viewer.renderer.info.memory;
     return { id: viewer.__testId, geometries, textures };
   });
-  const finishReturn = async () => {
-    await ready(page);
-    return page.evaluate(async () => {
-      await new Promise(resolve => {
-        let frames = 16;
-        const tick = () => --frames ? requestAnimationFrame(tick) : resolve();
-        requestAnimationFrame(tick);
-      });
-    });
+  const finishReturn = async cycle => {
+    try {
+      await ready(page);
+    } catch (error) {
+      console.error('Return diagnostics', JSON.stringify({ label, cycle, disposed: await observedDisposals(), browserDiagnostics,
+        state: await page.evaluate(() => ({ href: location.href, model: window.__IMG2THREEJS_WORKBENCH__?.model,
+          viewer: window.__lensTest?.current?.__testId, error: window.__lensTest?.disposeError, ready: window.__IMG2THREEJS_READY__,
+          body: document.querySelector('#app')?.textContent.slice(0, 300) })) }));
+      throw error;
+    }
+    // The phone gallery initially leaves its workbench canvas offscreen and paused.
+    // Sample resources after real renders, not merely after the document's RAF ticks.
+    await page.locator('#wb-canvas canvas').scrollIntoViewIfNeeded();
+    const startFrame = await page.evaluate(() => window.__IMG2THREEJS_WORKBENCH__.frame);
+    await page.waitForFunction(start => window.__IMG2THREEJS_WORKBENCH__.frame >= start + 16, startFrame);
   };
   await page.goto(stage.origin);
-  await finishReturn();
+  await finishReturn(0);
   const baseline = await memory();
+  console.log(`${label} warmed baseline`, JSON.stringify(baseline));
   const afterBack = [];
   for (let i = 0; i < 10; i++) {
     // A warm legacy navigation remains in the same document. Real browser Back then exercises the
@@ -958,21 +981,18 @@ async function perf(page, label) {
     await page.goBack();
     await page.waitForURL(`${stage.origin}/`);
     await ui.hud.waitFor({ state: 'detached' });
-    await finishReturn();
+    await finishReturn(i + 1);
     const state = await memory();
     afterBack.push(state);
-    await page.waitForFunction(count => window.__lensTest.disposeCount >= count, i + 1);
+    const disposed = await observedDisposals();
     assert.notEqual(state.id, departed.id, 'Back mounts a different viewer');
     assert.deepEqual([state.geometries, state.textures], [baseline.geometries, baseline.textures], `Warmed return resources after Back ${i + 1}`);
     assert.equal(disposed.length, i + 1, `Observed disposal event for each departing lens: cycle ${i + 1}`);
     assert.equal(disposed[i].id, departed.id, 'Disposal belongs to the departing lens renderer');
     assert.equal(disposed[i].surviving, 0, 'No surviving lens-owned geometry or texture');
+    console.log(`${label} Back ${i + 1}`, JSON.stringify({ state, disposed: disposed[i] }));
   }
-  await writeFile(join(out, `perf-${label}.json`), JSON.stringify({ baseline, afterBack, disposed, summaries }, null, 2) + '\n');
-  for (const { ratio, pose, pass } of summaries.filter(s => s.pose !== 'Sony')) {
-    assert(ratio <= 1.25, `${label} pass ${pass + 1} ${pose} p95 ratio expected ≤1.25×; got ${ratio}`);
-  }
-  console.log(`PASS ${label}: p95 ratio, summed render calls and all ten warmed disposal cycles`);
+  await writeFile(join(out, `stress-${label}.json`), JSON.stringify({ baseline, afterBack, disposed: await observedDisposals() }, null, 2) + '\n');
 }
 
 const archivePath = join(root, '.release/showcase-sources/zoom-lens-source.zip');
@@ -1092,7 +1112,7 @@ async function downloads(page) {
 
 const cases = {
   reference: captureReference, geometry, 'optics-geometry': opticsGeometry, reset: resetCase,
-  fidelity, journey, regression, downloads, perf,
+  fidelity, journey, regression, downloads, perf, stress,
 };
 assert(Object.hasOwn(cases, opt.case), `Unknown case ${opt.case}`);
 await mkdir(out, { recursive: true });
@@ -1103,7 +1123,7 @@ try {
   }
   browser = await launch({ headless: true });
   const variants = negative === 'hide-slider' ? [mobile]
-    : ['journey', 'regression', 'perf'].includes(opt.case) && negative !== 'retained-geometry' ? [desktop, mobile] : [desktop];
+    : ['journey', 'regression', 'perf', 'stress'].includes(opt.case) && negative !== 'retained-geometry' ? [desktop, mobile] : [desktop];
   const failures = [];
   for (const variant of variants) {
     const { ctx, page, errors, label } = await context(variant);
