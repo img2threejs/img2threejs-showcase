@@ -180,7 +180,7 @@ const authored: CatalogEntry[] = [
     generatedWith: 'img2threejs v2.5.0 · Procedural Three.js (pure code) · Based on public specifications',
     author: 'Hoài Nhớ',
     authorUrl: 'https://github.com/hoainho',
-    status: 'placeholder',
+    status: 'final',
     cameraPosition: [-3.25, 2.45, 5.05],
     cameraTarget: [0, .18, .36],
     cameraFov: 30,
