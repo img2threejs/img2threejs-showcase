@@ -349,11 +349,12 @@ export function renderWorkbench(
     })),
     ...demos.map((demo) => ({
       ...demo,
-      imageAlt: `Reference used to reconstruct ${demo.title}`,
-      imageLabel: 'Reference image',
+      imageAlt: demo.referenceAlt ?? `Reference used to reconstruct ${demo.title}`,
+      imageLabel: demo.referenceKind === 'authored' ? 'Rendered study' : 'Reference image',
       href: demoPath(demo.id, BASE),
-      generationLabel: extractVersion(demo.generatedWith) ?? CURRENT_VERSION,
-      referenceLabel: demo.referenceKind === 'model' ? 'Measured Model' : 'Image Reference',
+      generationLabel: demo.referenceKind === 'authored' ? 'Three.js study' : extractVersion(demo.generatedWith) ?? CURRENT_VERSION,
+      referenceLabel: demo.referenceKind === 'authored' ? 'Authored geometry'
+        : demo.referenceKind === 'model' ? 'Measured Model' : 'Image Reference',
       linkLabel: 'Open Live 3D Inspector',
       viewLabel: 'Live 3D on open',
     })),
@@ -799,6 +800,7 @@ export function renderWorkbench(
   /* ------------------------------------------------------------ element refs */
   const canvasMount = mount.querySelector<HTMLElement>('#wb-canvas')!;
   const refImg = mount.querySelector<HTMLImageElement>('#wb-ref-img')!;
+  const refCaption = mount.querySelector<HTMLElement>('#wb-ref figcaption')!;
   const titleEl = mount.querySelector<HTMLElement>('#wb-title')!;
   const blurbEl = mount.querySelector<HTMLElement>('#wb-blurb')!;
   const specsEl = mount.querySelector<HTMLElement>('#wb-specs')!;
@@ -956,7 +958,8 @@ export function renderWorkbench(
     blurbEl.innerHTML = brand(metadata.blurb);
     refImg.classList.remove('missing');
     refImg.src = metadata.referenceImage;
-    refImg.alt = `Reference image used to reconstruct ${metadata.title}`;
+    refImg.alt = metadata.referenceAlt ?? `Reference image used to reconstruct ${metadata.title}`;
+    refCaption.textContent = metadata.referenceKind === 'authored' ? 'Rendered study / Authored geometry' : '01 / SOURCE IMAGE';
     openFull.href = demoPath(metadata.id, BASE);
     copyLinkLabel.textContent = 'Copy Link';
     openSource.href = metadata.sourceUrl;

@@ -19,11 +19,14 @@ export interface DemoMetadata {
    * `model` — an existing 3D asset. Geometry is MEASURED: cross-sections, triangle counts and per-part
    * volumes are read off the reference, so a claim like "the reference's exact triangle count" means
    * something here and could not be stated at all from an image.
+   * `authored` — the thumbnail renders the authored scene; it is not a measurement input.
    *
-   * The two deserve different credit and different scepticism, and a visitor cannot tell them apart from
+   * These deserve different credit and different scepticism, and a visitor cannot tell them apart from
    * a thumbnail -- a render of a GLB and a photograph look alike.
    */
-  referenceKind?: 'image' | 'model';
+  referenceKind?: 'image' | 'model' | 'authored';
+  /** Optional alt text for a thumbnail that depicts the authored result. */
+  referenceAlt?: string;
   /** Where the reference itself can be inspected, when it is something a visitor can open. */
   referenceUrl?: string;
   /** Optional label when the linked asset is an additional reference rather than the source. */
