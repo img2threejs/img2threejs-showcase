@@ -132,20 +132,30 @@ const authored: CatalogEntry[] = [
     title: 'Mosaic Cloud Tree',
     subjectClass: 'object',
     blurb:
-      'A street-side cloud-pruned tree rebuilt as editable geometry from one photo, with layered foliage, ribbed bark, and a six-sided mosaic planter.',
-    referenceImage: `${BASE}references/mosaic-cloud-tree.jpg`,
+      'A street-side cloud-pruned tree rebuilt as editable geometry from one photo, with folded leaves, branching wind animation, fissured bark and a six-sided mosaic planter.',
+    referenceImage: `${BASE}references/mosaic-cloud-tree.webp`,
     sourcePath: 'src/demos/mosaic-cloud-tree/createMosaicCloudTreeModel.ts',
     sourceUrl: `${REPO}/src/demos/mosaic-cloud-tree/createMosaicCloudTreeModel.ts`,
     generatedWith: 'img2threejs 2.5.0',
     author: 'Hoai-Nho Nguyen',
     authorUrl: 'https://github.com/hoainho',
     status: 'final',
-    cameraPosition: [6.4, 4.2, 9.6],
-    cameraTarget: [0, 2.48, 0],
-    cameraFov: 33,
+    cameraPosition: [0, 4.5, 10.5],
+    cameraTarget: [0, 2.75, 0],
+    cameraFov: 31.5,
+    defaultAnimation: 'breeze',
+    environmentIntensity: 0.34,
+    exposure: 0.95,
+    toneMapping: 'neutral',
+    backgroundGradient: { inner: '#64685c', outer: '#171f1f' },
+    capturePinnedCamera: {
+      front: { position: [0, 4.5, 10.5], target: [0, 2.75, 0], fov: 31.5, near: 0.1, far: 60 },
+      back: { position: [0, 4.5, -10.5], target: [0, 2.75, 0], fov: 31.5, near: 0.1, far: 60 },
+    },
     loadRuntime: async () => {
-      const { createMosaicCloudTreeModel } = await import('./mosaic-cloud-tree/createMosaicCloudTreeModel');
+      const { createMosaicCloudTreeModel, installGardenLights } = await import('./mosaic-cloud-tree/createMosaicCloudTreeModel');
       return {
+        installLights: installGardenLights,
         build: (scene) => {
           const group = createMosaicCloudTreeModel();
           scene.add(group);
