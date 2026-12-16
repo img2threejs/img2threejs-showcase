@@ -325,11 +325,11 @@ type ProceduralTextureSet = {
 
 
 
-function makeProceduralTextureSet(
+function* proceduralTextureSteps(
   id: string,
   spec: SculptMaterialSpec,
   options: ProceduralModelOptions,
-): ProceduralTextureSet | null {
+): Generator<void, ProceduralTextureSet | null, void> {
   if (typeof document === 'undefined') return null;
   const qualityFirst = (options.qualityPriority ?? 'reference-fidelity') === 'reference-fidelity';
   const requested = options.textureSize ?? spec.textureResolution;
@@ -394,6 +394,7 @@ function makeProceduralTextureSet(
       }
       writePixel(images.albedo.data, index * 4, color[0], color[1], color[2]);
     }
+    yield;
   }
   const normalStrength = Math.max(0.05, readLayerNumber(spec.normal, ['strength', 'amplitude'], 0.35));
   const aoStrength = clamp01(readLayerNumber(spec.ambientOcclusion, ['cavityStrength', 'strength'], 0.35));
@@ -430,12 +431,18 @@ function makeProceduralTextureSet(
       );
       writePixel(images.ao.data, offset, ao * 255, ao * 255, ao * 255);
     }
+    yield;
   }
   contexts.albedo.putImageData(images.albedo, 0, 0);
+  yield;
   contexts.roughness.putImageData(images.roughness, 0, 0);
+  yield;
   contexts.height.putImageData(images.height, 0, 0);
+  yield;
   contexts.normal.putImageData(images.normal, 0, 0);
+  yield;
   contexts.ao.putImageData(images.ao, 0, 0);
+  yield;
   return {
     albedo: createMapTexture(canvases.albedo, THREE.SRGBColorSpace, spec, options),
     roughness: createMapTexture(canvases.roughness, THREE.NoColorSpace, spec, options),
@@ -446,21 +453,73 @@ function makeProceduralTextureSet(
   };
 }
 
+/**
+ * Five 1024px PBR sets are several seconds of CPU, which froze the page when they were built
+ * inside the synchronous factory. The factory now assembles the scene at once with flat
+ * fallback materials and queues the maps here; the generator runs in short slices that hand
+ * the main thread back between them, and the viewer's `prewarm` waits for the queue before it
+ * reveals or captures the model.
+ */
+const TEXTURE_SLICE_MS = 8;
+const pendingTextureJobs = new Set<Promise<void>>();
+let textureQueueTail: Promise<void> = Promise.resolve();
+
+function yieldToBrowser(): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, 0); });
+}
+
+async function runInSlices<T>(steps: Generator<void, T, void>): Promise<T> {
+  let deadline = performance.now() + TEXTURE_SLICE_MS;
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    if (performance.now() >= deadline) {
+      await yieldToBrowser();
+      deadline = performance.now() + TEXTURE_SLICE_MS;
+    }
+  }
+}
+
+function queueProceduralTextures(
+  material: THREE.MeshPhysicalMaterial,
+  id: string,
+  spec: SculptMaterialSpec,
+  options: ProceduralModelOptions,
+  denseComponent: boolean,
+): void {
+  if (typeof document === 'undefined') return;
+  // One material at a time: concurrent generators would only interleave the same CPU work.
+  const job = textureQueueTail.then(async () => {
+    await yieldToBrowser();
+    const textures = await runInSlices(proceduralTextureSteps(id, spec, options));
+    if (textures) applyProceduralTextures(material, textures, spec, denseComponent);
+  });
+  textureQueueTail = job.catch(() => undefined);
+  pendingTextureJobs.add(job);
+  void job.then(
+    () => { pendingTextureJobs.delete(job); },
+    () => { pendingTextureJobs.delete(job); },
+  );
+}
+
+/** Resolves once every texture set queued by `createHandCoffeeGrinderModel` is on its material. */
+export function prewarmHandCoffeeGrinder(): Promise<void> {
+  return Promise.all([...pendingTextureJobs]).then(() => undefined);
+}
+
 function createSculptMaterial(id: string, spec: SculptMaterialSpec, options: ProceduralModelOptions, denseComponent = false): THREE.MeshPhysicalMaterial {
   // A material that declares -- with evidence -- that its subject carries no texture
   // detail gets NO texture set. Synthesising one anyway is not a harmless default: the
-  // branch below then forces color to white and roughness to 1 and reads both from the
+  // texture pass (applyProceduralTextures) forces color to white and roughness to 1 and reads both from the
   // generated maps, so the authored albedo and the reference-derived roughness are both
   // discarded, and the model gains mottling the reference does not have. Measured on the
   // tuxedo cat, whose black fur rendered as speckled grey-and-white from a palette that
   // only ever described two flat regions.
   const textureless = (spec.textureless as { declared?: boolean } | undefined)?.declared === true;
-  const textures = textureless
-    ? null
-    : /* code-only showcase: reference map files are not bundled */ makeProceduralTextureSet(id, spec, options);
+  // Maps arrive later from the sliced texture queue; see queueProceduralTextures.
   const material = new THREE.MeshPhysicalMaterial({
-    color: textures ? 0xffffff : clampedAlbedoColor(spec),
-    roughness: textures ? 1 : clamp01(readLayerNumber(spec.roughness, ['base'], 0.76)),
+    color: clampedAlbedoColor(spec),
+    roughness: clamp01(readLayerNumber(spec.roughness, ['base'], 0.76)),
     metalness: clampPbrMetalness(readLayerNumber(spec.metalness, ['base'], 0.0)),
     clearcoat: clamp01(readLayerNumber(spec.clearcoat, ['base', 'amount'], 0)),
     clearcoatRoughness: clamp01(readLayerNumber(spec.clearcoatRoughness, ['base'], 0.25)),
@@ -487,40 +546,51 @@ function createSculptMaterial(id: string, spec: SculptMaterialSpec, options: Pro
     side: spec.doubleSided === true ? THREE.DoubleSide : THREE.FrontSide,
     flatShading: spec.flatShading === true,
   });
-  if (textures) {
-    material.map = textures.albedo;
-    material.roughnessMap = textures.roughness;
-    material.normalMap = textures.normal;
-    material.normalScale.setScalar(Math.max(0.05, readLayerNumber(spec.normal, ['strength', 'amplitude'], 0.35)));
-    material.aoMap = textures.ao;
-    material.aoMap.channel = 0;
-    material.aoMapIntensity = readLayerNumber(spec.ambientOcclusion, ['cavityStrength', 'strength'], 0.35);
-    const denseMesh = denseComponent || spec.denseMesh === true || spec.geometryDensity === 'dense' || spec.topologyClass === 'dense';
-    const bumpScale = Math.max(0, readLayerNumber(spec.bump, ['amplitude', 'strength'], 0));
-    const effectiveBumpScale = denseMesh ? Math.max(0.05, bumpScale) : bumpScale;
-    if (effectiveBumpScale > 0) {
-      material.bumpMap = textures.height;
-      material.bumpScale = effectiveBumpScale;
-    }
-    const displacementScale = Math.max(0, readLayerNumber(spec.displacement, ['amplitude', 'strength'], 0));
-    const effectiveDisplacementScale = denseMesh ? Math.max(0.005, displacementScale) : displacementScale;
-    if (effectiveDisplacementScale > 0) {
-      material.displacementMap = textures.height;
-      material.displacementScale = effectiveDisplacementScale;
-      material.displacementBias = -effectiveDisplacementScale * 0.5;
-    }
-  }
   material.envMapIntensity = readLayerNumber(spec, ['envMapIntensity'], 0.8);
   material.userData.sculptMaterial = spec;
   material.userData.proceduralMapsIndependent = true;
   material.userData.pbrConstraints = { albedoRange: [30, 240], binaryMetalness: true, f0Range: [0.02, 1], iorRange: [1, 2.5] };
-  material.userData.pbrTextureSource = textures?.source ?? 'flat-fallback';
+  material.userData.pbrTextureSource = 'flat-fallback';
   material.userData.referencePbr = spec.referencePbr ?? null;
   material.userData.referenceMaterialId = spec.referenceMaterialId ?? spec.materialReference?.profileId ?? null;
   material.userData.materialEvidence = spec.materialEvidence ?? null;
   material.userData.validationViews = spec.materialReference?.validationViews ?? [];
   material.needsUpdate = true;
+  if (!textureless) queueProceduralTextures(material, id, spec, options, denseComponent);
   return material;
+}
+
+function applyProceduralTextures(
+  material: THREE.MeshPhysicalMaterial,
+  textures: ProceduralTextureSet,
+  spec: SculptMaterialSpec,
+  denseComponent: boolean,
+): void {
+  material.color.set(0xffffff);
+  material.roughness = 1;
+  material.map = textures.albedo;
+  material.roughnessMap = textures.roughness;
+  material.normalMap = textures.normal;
+  material.normalScale.setScalar(Math.max(0.05, readLayerNumber(spec.normal, ['strength', 'amplitude'], 0.35)));
+  material.aoMap = textures.ao;
+  material.aoMap.channel = 0;
+  material.aoMapIntensity = readLayerNumber(spec.ambientOcclusion, ['cavityStrength', 'strength'], 0.35);
+  const denseMesh = denseComponent || spec.denseMesh === true || spec.geometryDensity === 'dense' || spec.topologyClass === 'dense';
+  const bumpScale = Math.max(0, readLayerNumber(spec.bump, ['amplitude', 'strength'], 0));
+  const effectiveBumpScale = denseMesh ? Math.max(0.05, bumpScale) : bumpScale;
+  if (effectiveBumpScale > 0) {
+    material.bumpMap = textures.height;
+    material.bumpScale = effectiveBumpScale;
+  }
+  const displacementScale = Math.max(0, readLayerNumber(spec.displacement, ['amplitude', 'strength'], 0));
+  const effectiveDisplacementScale = denseMesh ? Math.max(0.005, displacementScale) : displacementScale;
+  if (effectiveDisplacementScale > 0) {
+    material.displacementMap = textures.height;
+    material.displacementScale = effectiveDisplacementScale;
+    material.displacementBias = -effectiveDisplacementScale * 0.5;
+  }
+  material.userData.pbrTextureSource = textures.source;
+  material.needsUpdate = true;
 }
 
 type AttachmentEndpoint = {

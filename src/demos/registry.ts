@@ -151,10 +151,15 @@ const authored: CatalogEntry[] = [
     backgroundGradient: { inner: '#EDE9E3', outer: '#D6D0C8' },
     environmentIntensity: 0.33,
     loadRuntime: async () => {
-      const { createHandCoffeeGrinderModel, createHandCoffeeGrinderLookDevLights } = await import(
-        './hand-coffee-grinder/createHandCoffeeGrinderModel'
-      );
+      const {
+        createHandCoffeeGrinderModel,
+        createHandCoffeeGrinderLookDevLights,
+        prewarmHandCoffeeGrinder,
+      } = await import('./hand-coffee-grinder/createHandCoffeeGrinderModel');
       return {
+        // The factory assembles the scene at once and fills in its PBR maps in short slices;
+        // prewarm waits for them so the loader and capture never show the flat fallback.
+        prewarm: prewarmHandCoffeeGrinder,
         installLights: (scene) => {
           const lights = createHandCoffeeGrinderLookDevLights('reference');
           // Widen the key's shadow frustum so the long studio shadow and the exploded parts stay inside it.
