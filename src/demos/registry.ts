@@ -177,7 +177,7 @@ const authored: CatalogEntry[] = [
     referenceAlt: 'Authored render of a silver Canon EOS M6 Mark II with its external finder and compact zoom.',
     sourcePath: 'src/demos/eos-m6-mark-ii/createEosM6MarkIIModel.ts',
     sourceUrl: REPO + '/src/demos/eos-m6-mark-ii/createEosM6MarkIIModel.ts',
-    generatedWith: 'Hand-authored procedural Three.js · public specifications',
+    generatedWith: 'img2threejs v2.5.0 · Procedural Three.js (pure code) · Based on public specifications',
     author: 'Hoài Nhớ',
     authorUrl: 'https://github.com/hoainho',
     status: 'placeholder',
