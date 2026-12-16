@@ -1229,161 +1229,202 @@ export function createHandCoffeeGrinderModel(options: ProceduralModelOptions = {
   destructionGroups["drive-shaft"] ??= [];
   destructionGroups["drive-shaft"].push(node_drive_shaft_13);
 
-  const endpoint_outer_burr_14 = makeAttachmentEndpoint(null);
-  const node_outer_burr_14 = new THREE.Group();
-  node_outer_burr_14.name = "Outer burr ring__pivot";
-  node_outer_burr_14.scale.set(1, 1, 1);
-  if (endpoint_outer_burr_14) {
-    node_outer_burr_14.position.copy(endpoint_outer_burr_14.start);
-    node_outer_burr_14.rotation.set(0.0, 0.0, 0.0);
+  const endpoint_burr_flute_core_14 = makeAttachmentEndpoint(null);
+  const node_burr_flute_core_14 = new THREE.Group();
+  node_burr_flute_core_14.name = "Burr flute core__pivot";
+  node_burr_flute_core_14.scale.set(1, 1, 1);
+  if (endpoint_burr_flute_core_14) {
+    node_burr_flute_core_14.position.copy(endpoint_burr_flute_core_14.start);
+    node_burr_flute_core_14.rotation.set(0.0, 0.0, 0.0);
   } else {
-    node_outer_burr_14.position.set(0.0, 0.03499999999999992, 0.0);
-    node_outer_burr_14.rotation.set(0.0, 0.0, 0.0);
+    node_burr_flute_core_14.position.set(0.0, 0.2, 0.0);
+    node_burr_flute_core_14.rotation.set(0.0, 0.0, 0.0);
   }
-  node_outer_burr_14.userData.sculptComponent = {"id": "outer-burr", "name": "Outer burr ring", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Outer burr ring: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.4, 0.0], [0.62, 0.0], [0.62, 0.2], [0.4, 0.2], [0.36, 0.1835], [0.39, 0.1505], [0.36, 0.1175], [0.39, 0.0845], [0.36, 0.0515], [0.39, 0.0185], [0.4, 0.0]], "segments": 72}}, "parent": "upper-body", "attachment": null, "dimensions": {"width": 1.24, "height": 0.2, "depth": 1.24, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.03499999999999992, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "outer-burr", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "outer-burr-serration", "kind": "ridge", "notes": "Serrated inner bore that meets the cone [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
-  node_outer_burr_14.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "outer-burr", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}};
-  (nodes["upper-body"] ?? root).add(node_outer_burr_14);
-  nodes["outer-burr"] = node_outer_burr_14;
-  const mesh_outer_burr_14Geometry = endpoint_outer_burr_14
-    ? new THREE.CylinderGeometry(endpoint_outer_burr_14.endRadius, endpoint_outer_burr_14.baseRadius, endpoint_outer_burr_14.length, 16, 6)
-    : buildLatheGeometry({"points": [[0.4, 0.0], [0.62, 0.0], [0.62, 0.2], [0.4, 0.2], [0.36, 0.1835], [0.39, 0.1505], [0.36, 0.1175], [0.39, 0.0845], [0.36, 0.0515], [0.39, 0.0185], [0.4, 0.0]], "segments": 72});
-  if (!endpoint_outer_burr_14) {
-    mesh_outer_burr_14Geometry.scale(1.0, 1.0, 1.0);
+  node_burr_flute_core_14.userData.sculptComponent = {"id": "burr-flute-core", "name": "Burr flute core", "level": "micro", "role": "part", "importance": 0.35, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Burr flute core: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.0001, -0.11], [0.18, -0.11], [0.18, 0.11], [0.0001, 0.11]], "segments": 24}}, "parent": "inner-burr", "attachment": null, "dimensions": {"width": 0.36, "height": 0.22, "depth": 0.36, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.2, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "burr-flute-core", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "burr-flutes", "kind": "ridge", "notes": "12 cutting teeth around the cone [inf]; built by repetitionSystems burr-teeth."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "form-refinement", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
+  node_burr_flute_core_14.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "burr-flute-core", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}};
+  mesh_inner_burr_12.add(node_burr_flute_core_14);
+  node_burr_flute_core_14.userData.explodeWithParent = true;
+  nodes["burr-flute-core"] = node_burr_flute_core_14;
+  const mesh_burr_flute_core_14Geometry = endpoint_burr_flute_core_14
+    ? new THREE.CylinderGeometry(endpoint_burr_flute_core_14.endRadius, endpoint_burr_flute_core_14.baseRadius, endpoint_burr_flute_core_14.length, 16, 6)
+    : buildLatheGeometry({"points": [[0.0001, -0.11], [0.18, -0.11], [0.18, 0.11], [0.0001, 0.11]], "segments": 24});
+  if (!endpoint_burr_flute_core_14) {
+    mesh_burr_flute_core_14Geometry.scale(1.0, 1.0, 1.0);
   }
-  const mesh_outer_burr_14 = new THREE.Mesh(
-    mesh_outer_burr_14Geometry,
+  const mesh_burr_flute_core_14 = new THREE.Mesh(
+    mesh_burr_flute_core_14Geometry,
     materialMap["steel-polished"] ?? new THREE.MeshStandardMaterial({ color: 0x888888 })
   );
-  mesh_outer_burr_14.name = "Outer burr ring";
-  if (endpoint_outer_burr_14) {
-    mesh_outer_burr_14.position.copy(endpoint_outer_burr_14.midpoint);
-    mesh_outer_burr_14.quaternion.copy(endpoint_outer_burr_14.quaternion);
+  mesh_burr_flute_core_14.name = "Burr flute core";
+  if (endpoint_burr_flute_core_14) {
+    mesh_burr_flute_core_14.position.copy(endpoint_burr_flute_core_14.midpoint);
+    mesh_burr_flute_core_14.quaternion.copy(endpoint_burr_flute_core_14.quaternion);
   }
-  mesh_outer_burr_14.castShadow = options.castShadow ?? true;
-  mesh_outer_burr_14.receiveShadow = options.receiveShadow ?? true;
-  mesh_outer_burr_14.userData.sculptComponent = {"id": "outer-burr", "name": "Outer burr ring", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Outer burr ring: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.4, 0.0], [0.62, 0.0], [0.62, 0.2], [0.4, 0.2], [0.36, 0.1835], [0.39, 0.1505], [0.36, 0.1175], [0.39, 0.0845], [0.36, 0.0515], [0.39, 0.0185], [0.4, 0.0]], "segments": 72}}, "parent": "upper-body", "attachment": null, "dimensions": {"width": 1.24, "height": 0.2, "depth": 1.24, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.03499999999999992, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "outer-burr", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "outer-burr-serration", "kind": "ridge", "notes": "Serrated inner bore that meets the cone [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
-  node_outer_burr_14.add(mesh_outer_burr_14);
-  meshes["outer-burr"] = mesh_outer_burr_14;
+  mesh_burr_flute_core_14.castShadow = options.castShadow ?? true;
+  mesh_burr_flute_core_14.receiveShadow = options.receiveShadow ?? true;
+  mesh_burr_flute_core_14.userData.sculptComponent = {"id": "burr-flute-core", "name": "Burr flute core", "level": "micro", "role": "part", "importance": 0.35, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Burr flute core: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.0001, -0.11], [0.18, -0.11], [0.18, 0.11], [0.0001, 0.11]], "segments": 24}}, "parent": "inner-burr", "attachment": null, "dimensions": {"width": 0.36, "height": 0.22, "depth": 0.36, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.2, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "burr-flute-core", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "burr-flutes", "kind": "ridge", "notes": "12 cutting teeth around the cone [inf]; built by repetitionSystems burr-teeth."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "form-refinement", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
+  node_burr_flute_core_14.add(mesh_burr_flute_core_14);
+  mesh_burr_flute_core_14.userData.explodeWithParent = true;
+  meshes["burr-flute-core"] = mesh_burr_flute_core_14;
+  colliders["burr-flute-core"] = {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."};
+  destructionGroups["burr-flute-core"] ??= [];
+  destructionGroups["burr-flute-core"].push(node_burr_flute_core_14);
+
+  const endpoint_outer_burr_15 = makeAttachmentEndpoint(null);
+  const node_outer_burr_15 = new THREE.Group();
+  node_outer_burr_15.name = "Outer burr ring__pivot";
+  node_outer_burr_15.scale.set(1, 1, 1);
+  if (endpoint_outer_burr_15) {
+    node_outer_burr_15.position.copy(endpoint_outer_burr_15.start);
+    node_outer_burr_15.rotation.set(0.0, 0.0, 0.0);
+  } else {
+    node_outer_burr_15.position.set(0.0, 0.03499999999999992, 0.0);
+    node_outer_burr_15.rotation.set(0.0, 0.0, 0.0);
+  }
+  node_outer_burr_15.userData.sculptComponent = {"id": "outer-burr", "name": "Outer burr ring", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Outer burr ring: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.4, 0.0], [0.62, 0.0], [0.62, 0.2], [0.4, 0.2], [0.36, 0.1835], [0.39, 0.1505], [0.36, 0.1175], [0.39, 0.0845], [0.36, 0.0515], [0.39, 0.0185], [0.4, 0.0]], "segments": 72}}, "parent": "upper-body", "attachment": null, "dimensions": {"width": 1.24, "height": 0.2, "depth": 1.24, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.03499999999999992, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "outer-burr", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "outer-burr-serration", "kind": "ridge", "notes": "Serrated inner bore that meets the cone [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
+  node_outer_burr_15.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "outer-burr", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}};
+  (nodes["upper-body"] ?? root).add(node_outer_burr_15);
+  nodes["outer-burr"] = node_outer_burr_15;
+  const mesh_outer_burr_15Geometry = endpoint_outer_burr_15
+    ? new THREE.CylinderGeometry(endpoint_outer_burr_15.endRadius, endpoint_outer_burr_15.baseRadius, endpoint_outer_burr_15.length, 16, 6)
+    : buildLatheGeometry({"points": [[0.4, 0.0], [0.62, 0.0], [0.62, 0.2], [0.4, 0.2], [0.36, 0.1835], [0.39, 0.1505], [0.36, 0.1175], [0.39, 0.0845], [0.36, 0.0515], [0.39, 0.0185], [0.4, 0.0]], "segments": 72});
+  if (!endpoint_outer_burr_15) {
+    mesh_outer_burr_15Geometry.scale(1.0, 1.0, 1.0);
+  }
+  const mesh_outer_burr_15 = new THREE.Mesh(
+    mesh_outer_burr_15Geometry,
+    materialMap["steel-polished"] ?? new THREE.MeshStandardMaterial({ color: 0x888888 })
+  );
+  mesh_outer_burr_15.name = "Outer burr ring";
+  if (endpoint_outer_burr_15) {
+    mesh_outer_burr_15.position.copy(endpoint_outer_burr_15.midpoint);
+    mesh_outer_burr_15.quaternion.copy(endpoint_outer_burr_15.quaternion);
+  }
+  mesh_outer_burr_15.castShadow = options.castShadow ?? true;
+  mesh_outer_burr_15.receiveShadow = options.receiveShadow ?? true;
+  mesh_outer_burr_15.userData.sculptComponent = {"id": "outer-burr", "name": "Outer burr ring", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Outer burr ring: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.4, 0.0], [0.62, 0.0], [0.62, 0.2], [0.4, 0.2], [0.36, 0.1835], [0.39, 0.1505], [0.36, 0.1175], [0.39, 0.0845], [0.36, 0.0515], [0.39, 0.0185], [0.4, 0.0]], "segments": 72}}, "parent": "upper-body", "attachment": null, "dimensions": {"width": 1.24, "height": 0.2, "depth": 1.24, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.03499999999999992, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "outer-burr", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "outer-burr-serration", "kind": "ridge", "notes": "Serrated inner bore that meets the cone [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
+  node_outer_burr_15.add(mesh_outer_burr_15);
+  meshes["outer-burr"] = mesh_outer_burr_15;
   colliders["outer-burr"] = {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."};
   destructionGroups["outer-burr"] ??= [];
-  destructionGroups["outer-burr"].push(node_outer_burr_14);
+  destructionGroups["outer-burr"].push(node_outer_burr_15);
 
-  const endpoint_adjust_dial_15 = makeAttachmentEndpoint(null);
-  const node_adjust_dial_15 = new THREE.Group();
-  node_adjust_dial_15.name = "Grind adjustment dial__pivot";
-  node_adjust_dial_15.scale.set(1, 1, 1);
-  if (endpoint_adjust_dial_15) {
-    node_adjust_dial_15.position.copy(endpoint_adjust_dial_15.start);
-    node_adjust_dial_15.rotation.set(0.0, 0.0, 0.0);
+  const endpoint_adjust_dial_16 = makeAttachmentEndpoint(null);
+  const node_adjust_dial_16 = new THREE.Group();
+  node_adjust_dial_16.name = "Grind adjustment dial__pivot";
+  node_adjust_dial_16.scale.set(1, 1, 1);
+  if (endpoint_adjust_dial_16) {
+    node_adjust_dial_16.position.copy(endpoint_adjust_dial_16.start);
+    node_adjust_dial_16.rotation.set(0.0, 0.0, 0.0);
   } else {
-    node_adjust_dial_15.position.set(0.0, -0.12, 0.0);
-    node_adjust_dial_15.rotation.set(0.0, 0.0, 0.0);
+    node_adjust_dial_16.position.set(0.0, -0.12, 0.0);
+    node_adjust_dial_16.rotation.set(0.0, 0.0, 0.0);
   }
-  node_adjust_dial_15.userData.sculptComponent = {"id": "adjust-dial", "name": "Grind adjustment dial", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Grind adjustment dial: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.06, 0.0], [0.25, 0.0], [0.25, 0.08], [0.06, 0.08], [0.06, 0.0]], "segments": 24}}, "parent": "inner-burr", "attachment": null, "dimensions": {"width": 0.5, "height": 0.08, "depth": 0.5, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, -0.12, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "adjust-dial", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}}, "material": "steel-brushed", "materialLayers": ["steel-brushed"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "dial-knurl", "kind": "ridge", "notes": "24 flats read as a knurled click dial [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.34, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "brushed-anisotropic"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(184, 187, 191, 1.0)", "secondaryAlbedo": "rgba(142, 145, 150, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from upper-body (same material)."}};
-  node_adjust_dial_15.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "adjust-dial", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}};
-  (nodes["inner-burr"] ?? root).add(node_adjust_dial_15);
-  nodes["adjust-dial"] = node_adjust_dial_15;
-  const mesh_adjust_dial_15Geometry = endpoint_adjust_dial_15
-    ? new THREE.CylinderGeometry(endpoint_adjust_dial_15.endRadius, endpoint_adjust_dial_15.baseRadius, endpoint_adjust_dial_15.length, 16, 6)
+  node_adjust_dial_16.userData.sculptComponent = {"id": "adjust-dial", "name": "Grind adjustment dial", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Grind adjustment dial: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.06, 0.0], [0.25, 0.0], [0.25, 0.08], [0.06, 0.08], [0.06, 0.0]], "segments": 24}}, "parent": "inner-burr", "attachment": null, "dimensions": {"width": 0.5, "height": 0.08, "depth": 0.5, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, -0.12, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "adjust-dial", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}}, "material": "steel-brushed", "materialLayers": ["steel-brushed"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "dial-knurl", "kind": "ridge", "notes": "24 flats read as a knurled click dial [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.34, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "brushed-anisotropic"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(184, 187, 191, 1.0)", "secondaryAlbedo": "rgba(142, 145, 150, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from upper-body (same material)."}};
+  node_adjust_dial_16.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "adjust-dial", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}};
+  (nodes["inner-burr"] ?? root).add(node_adjust_dial_16);
+  nodes["adjust-dial"] = node_adjust_dial_16;
+  const mesh_adjust_dial_16Geometry = endpoint_adjust_dial_16
+    ? new THREE.CylinderGeometry(endpoint_adjust_dial_16.endRadius, endpoint_adjust_dial_16.baseRadius, endpoint_adjust_dial_16.length, 16, 6)
     : buildLatheGeometry({"points": [[0.06, 0.0], [0.25, 0.0], [0.25, 0.08], [0.06, 0.08], [0.06, 0.0]], "segments": 24});
-  if (!endpoint_adjust_dial_15) {
-    mesh_adjust_dial_15Geometry.scale(1.0, 1.0, 1.0);
+  if (!endpoint_adjust_dial_16) {
+    mesh_adjust_dial_16Geometry.scale(1.0, 1.0, 1.0);
   }
-  const mesh_adjust_dial_15 = new THREE.Mesh(
-    mesh_adjust_dial_15Geometry,
+  const mesh_adjust_dial_16 = new THREE.Mesh(
+    mesh_adjust_dial_16Geometry,
     materialMap["steel-brushed"] ?? new THREE.MeshStandardMaterial({ color: 0x888888 })
   );
-  mesh_adjust_dial_15.name = "Grind adjustment dial";
-  if (endpoint_adjust_dial_15) {
-    mesh_adjust_dial_15.position.copy(endpoint_adjust_dial_15.midpoint);
-    mesh_adjust_dial_15.quaternion.copy(endpoint_adjust_dial_15.quaternion);
+  mesh_adjust_dial_16.name = "Grind adjustment dial";
+  if (endpoint_adjust_dial_16) {
+    mesh_adjust_dial_16.position.copy(endpoint_adjust_dial_16.midpoint);
+    mesh_adjust_dial_16.quaternion.copy(endpoint_adjust_dial_16.quaternion);
   }
-  mesh_adjust_dial_15.castShadow = options.castShadow ?? true;
-  mesh_adjust_dial_15.receiveShadow = options.receiveShadow ?? true;
-  mesh_adjust_dial_15.userData.sculptComponent = {"id": "adjust-dial", "name": "Grind adjustment dial", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Grind adjustment dial: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.06, 0.0], [0.25, 0.0], [0.25, 0.08], [0.06, 0.08], [0.06, 0.0]], "segments": 24}}, "parent": "inner-burr", "attachment": null, "dimensions": {"width": 0.5, "height": 0.08, "depth": 0.5, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, -0.12, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "adjust-dial", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}}, "material": "steel-brushed", "materialLayers": ["steel-brushed"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "dial-knurl", "kind": "ridge", "notes": "24 flats read as a knurled click dial [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.34, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "brushed-anisotropic"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(184, 187, 191, 1.0)", "secondaryAlbedo": "rgba(142, 145, 150, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from upper-body (same material)."}};
-  node_adjust_dial_15.add(mesh_adjust_dial_15);
-  meshes["adjust-dial"] = mesh_adjust_dial_15;
+  mesh_adjust_dial_16.castShadow = options.castShadow ?? true;
+  mesh_adjust_dial_16.receiveShadow = options.receiveShadow ?? true;
+  mesh_adjust_dial_16.userData.sculptComponent = {"id": "adjust-dial", "name": "Grind adjustment dial", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Grind adjustment dial: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.06, 0.0], [0.25, 0.0], [0.25, 0.08], [0.06, 0.08], [0.06, 0.0]], "segments": 24}}, "parent": "inner-burr", "attachment": null, "dimensions": {"width": 0.5, "height": 0.08, "depth": 0.5, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, -0.12, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "adjust-dial", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}}, "material": "steel-brushed", "materialLayers": ["steel-brushed"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "dial-knurl", "kind": "ridge", "notes": "24 flats read as a knurled click dial [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.34, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "brushed-anisotropic"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(184, 187, 191, 1.0)", "secondaryAlbedo": "rgba(142, 145, 150, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from upper-body (same material)."}};
+  node_adjust_dial_16.add(mesh_adjust_dial_16);
+  meshes["adjust-dial"] = mesh_adjust_dial_16;
   colliders["adjust-dial"] = {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."};
   destructionGroups["adjust-dial"] ??= [];
-  destructionGroups["adjust-dial"].push(node_adjust_dial_15);
+  destructionGroups["adjust-dial"].push(node_adjust_dial_16);
 
-  const endpoint_bearing_plate_16 = makeAttachmentEndpoint(null);
-  const node_bearing_plate_16 = new THREE.Group();
-  node_bearing_plate_16.name = "Bearing support plate__pivot";
-  node_bearing_plate_16.scale.set(1, 1, 1);
-  if (endpoint_bearing_plate_16) {
-    node_bearing_plate_16.position.copy(endpoint_bearing_plate_16.start);
-    node_bearing_plate_16.rotation.set(0.0, 0.0, 0.0);
+  const endpoint_bearing_plate_17 = makeAttachmentEndpoint(null);
+  const node_bearing_plate_17 = new THREE.Group();
+  node_bearing_plate_17.name = "Bearing support plate__pivot";
+  node_bearing_plate_17.scale.set(1, 1, 1);
+  if (endpoint_bearing_plate_17) {
+    node_bearing_plate_17.position.copy(endpoint_bearing_plate_17.start);
+    node_bearing_plate_17.rotation.set(0.0, 0.0, 0.0);
   } else {
-    node_bearing_plate_16.position.set(0.0, 0.895, 0.0);
-    node_bearing_plate_16.rotation.set(0.0, 0.0, 0.0);
+    node_bearing_plate_17.position.set(0.0, 0.895, 0.0);
+    node_bearing_plate_17.rotation.set(0.0, 0.0, 0.0);
   }
-  node_bearing_plate_16.userData.sculptComponent = {"id": "bearing-plate", "name": "Bearing support plate", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Bearing support plate: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.32, 0.0], [0.92, 0.0], [0.92, 0.06], [0.32, 0.06], [0.32, 0.0]], "segments": 96}}, "parent": "upper-body", "attachment": {"parentId": "upper-body", "parentSocket": "housingBoreSocket", "localStart": [0, 0.895, 0], "localEnd": [0, 0.9550000000000001, 0], "contactType": "press-fit-in-bore", "embedDepth": 0.01, "gapTolerance": 0.003, "evidenceRefs": ["full-object"]}, "dimensions": {"width": 1.84, "height": 0.06, "depth": 1.84, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.895, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "bearing-plate", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}}, "material": "steel-brushed", "materialLayers": ["steel-brushed"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "plate-seat", "kind": "contour", "notes": "Annular plate that seats the upper bearing [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.34, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "brushed-anisotropic"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(184, 187, 191, 1.0)", "secondaryAlbedo": "rgba(142, 145, 150, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from upper-body (same material)."}};
-  node_bearing_plate_16.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "bearing-plate", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}};
-  (nodes["upper-body"] ?? root).add(node_bearing_plate_16);
-  nodes["bearing-plate"] = node_bearing_plate_16;
-  const mesh_bearing_plate_16Geometry = endpoint_bearing_plate_16
-    ? new THREE.CylinderGeometry(endpoint_bearing_plate_16.endRadius, endpoint_bearing_plate_16.baseRadius, endpoint_bearing_plate_16.length, 16, 6)
+  node_bearing_plate_17.userData.sculptComponent = {"id": "bearing-plate", "name": "Bearing support plate", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Bearing support plate: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.32, 0.0], [0.92, 0.0], [0.92, 0.06], [0.32, 0.06], [0.32, 0.0]], "segments": 96}}, "parent": "upper-body", "attachment": {"parentId": "upper-body", "parentSocket": "housingBoreSocket", "localStart": [0, 0.895, 0], "localEnd": [0, 0.9550000000000001, 0], "contactType": "press-fit-in-bore", "embedDepth": 0.01, "gapTolerance": 0.003, "evidenceRefs": ["full-object"]}, "dimensions": {"width": 1.84, "height": 0.06, "depth": 1.84, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.895, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "bearing-plate", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}}, "material": "steel-brushed", "materialLayers": ["steel-brushed"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "plate-seat", "kind": "contour", "notes": "Annular plate that seats the upper bearing [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.34, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "brushed-anisotropic"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(184, 187, 191, 1.0)", "secondaryAlbedo": "rgba(142, 145, 150, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from upper-body (same material)."}};
+  node_bearing_plate_17.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "bearing-plate", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}};
+  (nodes["upper-body"] ?? root).add(node_bearing_plate_17);
+  nodes["bearing-plate"] = node_bearing_plate_17;
+  const mesh_bearing_plate_17Geometry = endpoint_bearing_plate_17
+    ? new THREE.CylinderGeometry(endpoint_bearing_plate_17.endRadius, endpoint_bearing_plate_17.baseRadius, endpoint_bearing_plate_17.length, 16, 6)
     : buildLatheGeometry({"points": [[0.32, 0.0], [0.92, 0.0], [0.92, 0.06], [0.32, 0.06], [0.32, 0.0]], "segments": 96});
-  if (!endpoint_bearing_plate_16) {
-    mesh_bearing_plate_16Geometry.scale(1.0, 1.0, 1.0);
+  if (!endpoint_bearing_plate_17) {
+    mesh_bearing_plate_17Geometry.scale(1.0, 1.0, 1.0);
   }
-  const mesh_bearing_plate_16 = new THREE.Mesh(
-    mesh_bearing_plate_16Geometry,
+  const mesh_bearing_plate_17 = new THREE.Mesh(
+    mesh_bearing_plate_17Geometry,
     materialMap["steel-brushed"] ?? new THREE.MeshStandardMaterial({ color: 0x888888 })
   );
-  mesh_bearing_plate_16.name = "Bearing support plate";
-  if (endpoint_bearing_plate_16) {
-    mesh_bearing_plate_16.position.copy(endpoint_bearing_plate_16.midpoint);
-    mesh_bearing_plate_16.quaternion.copy(endpoint_bearing_plate_16.quaternion);
+  mesh_bearing_plate_17.name = "Bearing support plate";
+  if (endpoint_bearing_plate_17) {
+    mesh_bearing_plate_17.position.copy(endpoint_bearing_plate_17.midpoint);
+    mesh_bearing_plate_17.quaternion.copy(endpoint_bearing_plate_17.quaternion);
   }
-  mesh_bearing_plate_16.castShadow = options.castShadow ?? true;
-  mesh_bearing_plate_16.receiveShadow = options.receiveShadow ?? true;
-  mesh_bearing_plate_16.userData.sculptComponent = {"id": "bearing-plate", "name": "Bearing support plate", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Bearing support plate: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.32, 0.0], [0.92, 0.0], [0.92, 0.06], [0.32, 0.06], [0.32, 0.0]], "segments": 96}}, "parent": "upper-body", "attachment": {"parentId": "upper-body", "parentSocket": "housingBoreSocket", "localStart": [0, 0.895, 0], "localEnd": [0, 0.9550000000000001, 0], "contactType": "press-fit-in-bore", "embedDepth": 0.01, "gapTolerance": 0.003, "evidenceRefs": ["full-object"]}, "dimensions": {"width": 1.84, "height": 0.06, "depth": 1.84, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.895, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "bearing-plate", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}}, "material": "steel-brushed", "materialLayers": ["steel-brushed"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "plate-seat", "kind": "contour", "notes": "Annular plate that seats the upper bearing [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.34, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "brushed-anisotropic"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(184, 187, 191, 1.0)", "secondaryAlbedo": "rgba(142, 145, 150, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from upper-body (same material)."}};
-  node_bearing_plate_16.add(mesh_bearing_plate_16);
-  meshes["bearing-plate"] = mesh_bearing_plate_16;
+  mesh_bearing_plate_17.castShadow = options.castShadow ?? true;
+  mesh_bearing_plate_17.receiveShadow = options.receiveShadow ?? true;
+  mesh_bearing_plate_17.userData.sculptComponent = {"id": "bearing-plate", "name": "Bearing support plate", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Bearing support plate: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.32, 0.0], [0.92, 0.0], [0.92, 0.06], [0.32, 0.06], [0.32, 0.0]], "segments": 96}}, "parent": "upper-body", "attachment": {"parentId": "upper-body", "parentSocket": "housingBoreSocket", "localStart": [0, 0.895, 0], "localEnd": [0, 0.9550000000000001, 0], "contactType": "press-fit-in-bore", "embedDepth": 0.01, "gapTolerance": 0.003, "evidenceRefs": ["full-object"]}, "dimensions": {"width": 1.84, "height": 0.06, "depth": 1.84, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.895, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "bearing-plate", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-brushed"}}, "material": "steel-brushed", "materialLayers": ["steel-brushed"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "plate-seat", "kind": "contour", "notes": "Annular plate that seats the upper bearing [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.34, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "brushed-anisotropic"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(184, 187, 191, 1.0)", "secondaryAlbedo": "rgba(142, 145, 150, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from upper-body (same material)."}};
+  node_bearing_plate_17.add(mesh_bearing_plate_17);
+  meshes["bearing-plate"] = mesh_bearing_plate_17;
   colliders["bearing-plate"] = {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."};
   destructionGroups["bearing-plate"] ??= [];
-  destructionGroups["bearing-plate"].push(node_bearing_plate_16);
+  destructionGroups["bearing-plate"].push(node_bearing_plate_17);
 
-  const endpoint_upper_bearing_17 = makeAttachmentEndpoint(null);
-  const node_upper_bearing_17 = new THREE.Group();
-  node_upper_bearing_17.name = "Upper ball bearing__pivot";
-  node_upper_bearing_17.scale.set(1, 1, 1);
-  if (endpoint_upper_bearing_17) {
-    node_upper_bearing_17.position.copy(endpoint_upper_bearing_17.start);
-    node_upper_bearing_17.rotation.set(0.0, 0.0, 0.0);
+  const endpoint_upper_bearing_18 = makeAttachmentEndpoint(null);
+  const node_upper_bearing_18 = new THREE.Group();
+  node_upper_bearing_18.name = "Upper ball bearing__pivot";
+  node_upper_bearing_18.scale.set(1, 1, 1);
+  if (endpoint_upper_bearing_18) {
+    node_upper_bearing_18.position.copy(endpoint_upper_bearing_18.start);
+    node_upper_bearing_18.rotation.set(0.0, 0.0, 0.0);
   } else {
-    node_upper_bearing_17.position.set(0.0, 0.9550000000000001, 0.0);
-    node_upper_bearing_17.rotation.set(0.0, 0.0, 0.0);
+    node_upper_bearing_18.position.set(0.0, 0.9550000000000001, 0.0);
+    node_upper_bearing_18.rotation.set(0.0, 0.0, 0.0);
   }
-  node_upper_bearing_17.userData.sculptComponent = {"id": "upper-bearing", "name": "Upper ball bearing", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Upper ball bearing: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.13, 0.0], [0.3, 0.0], [0.32, 0.02], [0.32, 0.14], [0.3, 0.16], [0.13, 0.16], [0.13, 0.0]], "segments": 72}}, "parent": "upper-body", "attachment": null, "dimensions": {"width": 0.64, "height": 0.16, "depth": 0.64, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.9550000000000001, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "upper-bearing", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "bearing-races", "kind": "contour", "notes": "Sealed bearing that centres the shaft [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
-  node_upper_bearing_17.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "upper-bearing", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}};
-  (nodes["upper-body"] ?? root).add(node_upper_bearing_17);
-  nodes["upper-bearing"] = node_upper_bearing_17;
-  const mesh_upper_bearing_17Geometry = endpoint_upper_bearing_17
-    ? new THREE.CylinderGeometry(endpoint_upper_bearing_17.endRadius, endpoint_upper_bearing_17.baseRadius, endpoint_upper_bearing_17.length, 16, 6)
+  node_upper_bearing_18.userData.sculptComponent = {"id": "upper-bearing", "name": "Upper ball bearing", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Upper ball bearing: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.13, 0.0], [0.3, 0.0], [0.32, 0.02], [0.32, 0.14], [0.3, 0.16], [0.13, 0.16], [0.13, 0.0]], "segments": 72}}, "parent": "upper-body", "attachment": null, "dimensions": {"width": 0.64, "height": 0.16, "depth": 0.64, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.9550000000000001, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "upper-bearing", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "bearing-races", "kind": "contour", "notes": "Sealed bearing that centres the shaft [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
+  node_upper_bearing_18.userData.actionProfile = {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "upper-bearing", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}};
+  (nodes["upper-body"] ?? root).add(node_upper_bearing_18);
+  nodes["upper-bearing"] = node_upper_bearing_18;
+  const mesh_upper_bearing_18Geometry = endpoint_upper_bearing_18
+    ? new THREE.CylinderGeometry(endpoint_upper_bearing_18.endRadius, endpoint_upper_bearing_18.baseRadius, endpoint_upper_bearing_18.length, 16, 6)
     : buildLatheGeometry({"points": [[0.13, 0.0], [0.3, 0.0], [0.32, 0.02], [0.32, 0.14], [0.3, 0.16], [0.13, 0.16], [0.13, 0.0]], "segments": 72});
-  if (!endpoint_upper_bearing_17) {
-    mesh_upper_bearing_17Geometry.scale(1.0, 1.0, 1.0);
+  if (!endpoint_upper_bearing_18) {
+    mesh_upper_bearing_18Geometry.scale(1.0, 1.0, 1.0);
   }
-  const mesh_upper_bearing_17 = new THREE.Mesh(
-    mesh_upper_bearing_17Geometry,
+  const mesh_upper_bearing_18 = new THREE.Mesh(
+    mesh_upper_bearing_18Geometry,
     materialMap["steel-polished"] ?? new THREE.MeshStandardMaterial({ color: 0x888888 })
   );
-  mesh_upper_bearing_17.name = "Upper ball bearing";
-  if (endpoint_upper_bearing_17) {
-    mesh_upper_bearing_17.position.copy(endpoint_upper_bearing_17.midpoint);
-    mesh_upper_bearing_17.quaternion.copy(endpoint_upper_bearing_17.quaternion);
+  mesh_upper_bearing_18.name = "Upper ball bearing";
+  if (endpoint_upper_bearing_18) {
+    mesh_upper_bearing_18.position.copy(endpoint_upper_bearing_18.midpoint);
+    mesh_upper_bearing_18.quaternion.copy(endpoint_upper_bearing_18.quaternion);
   }
-  mesh_upper_bearing_17.castShadow = options.castShadow ?? true;
-  mesh_upper_bearing_17.receiveShadow = options.receiveShadow ?? true;
-  mesh_upper_bearing_17.userData.sculptComponent = {"id": "upper-bearing", "name": "Upper ball bearing", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Upper ball bearing: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.13, 0.0], [0.3, 0.0], [0.32, 0.02], [0.32, 0.14], [0.3, 0.16], [0.13, 0.16], [0.13, 0.0]], "segments": 72}}, "parent": "upper-body", "attachment": null, "dimensions": {"width": 0.64, "height": 0.16, "depth": 0.64, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.9550000000000001, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "upper-bearing", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "bearing-races", "kind": "contour", "notes": "Sealed bearing that centres the shaft [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
-  node_upper_bearing_17.add(mesh_upper_bearing_17);
-  meshes["upper-bearing"] = mesh_upper_bearing_17;
+  mesh_upper_bearing_18.castShadow = options.castShadow ?? true;
+  mesh_upper_bearing_18.receiveShadow = options.receiveShadow ?? true;
+  mesh_upper_bearing_18.userData.sculptComponent = {"id": "upper-bearing", "name": "Upper ball bearing", "level": "meso", "role": "part", "importance": 0.6, "confidence": 0.45, "primitive": "lathe", "topologyClass": "assembled-solid", "topologyRationale": "Upper ball bearing: assembled-solid per surface_topology decision tree (single closed lathe).", "geometryDescriptor": {"topologyIntent": "lathe built in real units (geometry scale 1)", "edgeTreatment": {"type": "chamfer", "bevelRadius": 0.012, "segments": 1}, "deformationStack": [], "uvStrategy": "generated procedural coordinates", "normalStrategy": "vertex normals from generated geometry", "latheProfile": {"points": [[0.13, 0.0], [0.3, 0.0], [0.32, 0.02], [0.32, 0.14], [0.3, 0.16], [0.13, 0.16], [0.13, 0.0]], "segments": 72}}, "parent": "upper-body", "attachment": null, "dimensions": {"width": 0.64, "height": 0.16, "depth": 0.64, "units": "relative", "confidence": 0.45}, "transform": {"position": [0, 0.9550000000000001, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}, "actionProfile": {"animationRole": "static", "pivot": {"mode": "center", "localPosition": [0, 0, 0], "axis": [0, 1, 0], "confidence": 0.45}, "transformChannels": {"translate": true, "rotate": false, "scale": true, "bend": false, "twist": false, "detach": false, "visibility": true, "materialState": true}, "sockets": [], "collider": {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."}, "constraints": [], "destruction": {"breakable": false, "fractureGroup": "upper-bearing", "seamRefs": [], "detachableFragments": [], "breakImpulse": 0.0, "debrisMaterial": "steel-polished"}}, "material": "steel-polished", "materialLayers": ["steel-polished"], "deformations": [], "joints": [], "seams": [], "localFeatures": [{"id": "bearing-races", "kind": "contour", "notes": "Sealed bearing that centres the shaft [inf]."}], "surfaceDetail": {"macroRoughness": 0.02, "microRoughness": 0.16, "bumpAmplitude": 0.0, "normalPattern": "", "displacementPattern": "", "occlusionPattern": "", "edgeWearPattern": "", "notes": "polished"}, "evidenceRefs": ["full-object"], "details": [], "fidelityTier": "structural-pass", "colorMaterialRecipe": {"dominantAlbedo": "rgba(198, 198, 204, 1.0)", "secondaryAlbedo": "rgba(150, 150, 156, 1.0)", "materialClass": "metal", "materialClassConfidence": 0.8, "evidenceRef": "hand-grinder.png", "notes": "Internal part, not visible in the reference: recipe copied from arm-nut (same material)."}};
+  node_upper_bearing_18.add(mesh_upper_bearing_18);
+  meshes["upper-bearing"] = mesh_upper_bearing_18;
   colliders["upper-bearing"] = {"type": "cylinder", "offset": [0, 0, 0], "scale": [1, 1, 1], "isTrigger": false, "notes": "Replace with sphere/capsule/compound proxy when the object shape demands it."};
   destructionGroups["upper-bearing"] ??= [];
-  destructionGroups["upper-bearing"].push(node_upper_bearing_17);
+  destructionGroups["upper-bearing"].push(node_upper_bearing_18);
 
   // repetition system: grip-rib-ring (InstancedMesh, radial, count=36, level=micro)
   {
@@ -1423,6 +1464,48 @@ export function createHandCoffeeGrinderModel(options: ProceduralModelOptions = {
     cluster.castShadow = options.castShadow ?? true;
     cluster.receiveShadow = options.receiveShadow ?? true;
     cluster.name = "Grip ribs (36)";
+    cluster.userData.explodeWithParent = true;
+    parent.add(cluster);
+  }
+
+  // repetition system: burr-teeth (InstancedMesh, radial, count=12, level=micro)
+  {
+    const parent = nodes["burr-flute-core"] ?? root;
+    const geo = new THREE.BoxGeometry(1, 1, 1, 4, 4, 4);
+    const mat = materialMap["steel-polished"] ?? new THREE.MeshStandardMaterial({ color: 0x888888 });
+    // Contract (PLAN_1.5 WS-E): instanceScale is ABSOLUTE, in the parent pivot's
+    // local units -- it is never multiplied by the parent component's own declared
+    // dimensional scale. This falls out of the same fix as componentTree: the pivot
+    // Group this cluster is parented to always carries identity scale (dimensions are
+    // baked into that component's OWN geometry, not exposed on the Group), so an
+    // instanced fastener/tooth/spoke sized [0.05, 0.05, 0.05] renders at exactly that
+    // size regardless of how non-uniformly its host component is shaped, and a
+    // `radial` ring's placement stays circular instead of being squashed into an
+    // ellipse by a non-uniform host.
+    const scl = [0.12, 0.26, 0.03];
+    const axis = new THREE.Vector3(0.0, 1.0, 0.0).normalize();
+    const radius = 0.62;
+    const seed = Math.abs(axis.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+    const perp = new THREE.Vector3().crossVectors(axis, seed).normalize();
+    // One InstancedMesh = one draw call for all repeated parts (teeth/fasteners/spokes),
+    // replacing the former per-instance Mesh clone loop (real-time perf principle).
+    const cluster = new THREE.InstancedMesh(geo, mat, 12);
+    const _m = new THREE.Matrix4();
+    const _p = new THREE.Vector3();
+    const _q = new THREE.Quaternion();
+    const _s = new THREE.Vector3(scl[0], scl[1], scl[2]);
+    for (let i = 0; i < 12; i++) {
+      const ang = ((0.0) + (i * 360) / 12) * Math.PI / 180;
+      const dir = perp.clone().applyQuaternion(new THREE.Quaternion().setFromAxisAngle(axis, ang));
+      _p.copy(radius > 0 ? dir.clone().multiplyScalar(radius * 0.5) : new THREE.Vector3());
+      _q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+      _m.compose(_p, _q, _s);
+      cluster.setMatrixAt(i, _m);
+    }
+    cluster.instanceMatrix.needsUpdate = true;
+    cluster.castShadow = options.castShadow ?? true;
+    cluster.receiveShadow = options.receiveShadow ?? true;
+    cluster.name = "Burr cutting teeth (12)";
     cluster.userData.explodeWithParent = true;
     parent.add(cluster);
   }
