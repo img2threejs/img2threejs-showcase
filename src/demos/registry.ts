@@ -132,12 +132,12 @@ const authored: CatalogEntry[] = [
       'A manual burr coffee grinder rebuilt in code from one studio reference image with the '
       + 'img2threejs 2.5 procedural workflow: a black anodized catch cup, a polished seam ring, a '
       + 'brushed steel burr housing wrapped in a 36-rib rubber grip, a three-step lid and a crank arm '
-      + 'with a hex nut and a turned walnut knob. Inside sits the grinding mechanism: a drive shaft, a '
-      + 'conical burr, an outer burr ring, an adjustment dial and a bearing on its support plate. All 17 '
+      + 'with a hex nut and a turned walnut knob. Inside sits the grinding mechanism: a conical '
+      + 'burr on its drive shaft, an outer burr ring, an adjustment dial and a bearing on its support plate. All 16 '
       + 'parts are named, so the explode control pulls the grinder apart layer by layer and every piece '
       + 'can be clicked and inspected.',
     shareDescription:
-      'A hand coffee grinder rebuilt in code from one image with img2threejs 2.5: 17 named parts, '
+      'A hand coffee grinder rebuilt in code from one image with img2threejs 2.5: 16 named parts, '
       + 'including the burr mechanism inside, that you can explode, click and inspect.',
     referenceImage: `${BASE}references/hand-coffee-grinder.webp`,
     referenceKind: 'image',
