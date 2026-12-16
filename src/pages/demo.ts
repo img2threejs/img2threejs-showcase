@@ -95,13 +95,14 @@ export async function renderDemo(
     return renderRobotStudio(mount, demo, { galleryHref: BASE, mountExports: mountRobotStudioExports });
   }
   const refKind = demo.referenceKind ?? 'image';
-  const refCaption = refKind === 'authored' ? 'Rendered study'
-    : refKind === 'model' ? 'Reference Model' : 'Source Reference';
-  const refTooltip = refKind === 'authored'
+  const { authoredStudy } = demo;
+  const refCaption = authoredStudy?.label ?? (refKind === 'authored' ? 'Rendered study'
+    : refKind === 'model' ? 'Reference Model' : 'Source Reference');
+  const refTooltip = authoredStudy?.tooltip ?? (refKind === 'authored'
     ? 'Rendered from authored geometry; the optics and cap travel are illustrative.'
     : refKind === 'model'
       ? 'Rebuilt from a 3D asset: geometry is measured, so triangle counts and cross-sections are read off the reference.'
-      : 'Rebuilt from images: depth and every hidden face are inferred, not measured.';
+      : 'Rebuilt from images: depth and every hidden face are inferred, not measured.');
   const turntable = (demo as { turntable?: boolean }).turntable ?? false;
   // The version gets a badge of its own; the rest of `generatedWith` -- adapter names, pipeline notes --
   // moves to its tooltip. It is a sentence, and a sentence in a pill is not a badge.
@@ -182,12 +183,12 @@ export async function renderDemo(
                   <div class="demo-overview">
                     <figure class="demo-ref">
                       <img class="demo-ref-thumb" src="${demo.referenceImage}" alt="${escapeAttr(demo.referenceAlt ?? `${demo.title} reference`)}" />
-                      <figcaption>${refCaption}</figcaption>
+                      <figcaption>${escapeAttr(refCaption)}</figcaption>
                     </figure>
                     <div class="demo-meta">
                       <span class="parts-title">Model Profile</span>
                       <div class="badges">
-                        <span class="badge badge-ref badge-ref-${refKind}" title="${refTooltip}">${refKind === 'authored' ? 'Authored geometry' : `${refKind} reference`}</span>
+                        <span class="badge badge-ref badge-ref-${refKind}" title="${escapeAttr(refTooltip)}">${escapeAttr(authoredStudy?.label ?? (refKind === 'authored' ? 'Authored geometry' : `${refKind} reference`))}</span>
                         <span class="badge badge-${demo.subjectClass}">${demo.subjectClass}</span>
                         ${version ? `<span class="badge badge-version"
                           title="${escapeAttr(demo.generatedWith)}">${version}</span>` : ''}

@@ -54,6 +54,7 @@
   },
   "fallbackCard": {
     "zoom-lens": "Owner-approved shared fallback; the authored render is a gallery thumbnail only",
+    "eos-m6-mark-ii": "Authored gallery render is not separately approved as a social card",
     "eos-m6-lens-studio": "Licence needs attribution",
     "coffee-house": "Rights not yet approved",
     "awp-medusa-v2": "Draws image data whose rights the repo does not record",

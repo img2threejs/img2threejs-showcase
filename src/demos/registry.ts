@@ -27,6 +27,10 @@ export interface DemoMetadata {
   referenceKind?: 'image' | 'model' | 'authored';
   /** Optional alt text for a thumbnail that depicts the authored result. */
   referenceAlt?: string;
+  /** Exhibit-specific wording for the authored render and its actual construction basis. */
+  authoredStudy?: { label: string; tooltip: string; basis: string };
+  /** Set false to keep the runtime out of the initial bare landing preview. */
+  autoPreview?: false;
   /** Where the reference itself can be inspected, when it is something a visitor can open. */
   referenceUrl?: string;
   /** Optional label when the linked asset is an additional reference rather than the source. */
@@ -161,6 +165,46 @@ const authored: CatalogEntry[] = [
           const model = createZoomLensModel();
           scene.add(model);
           return model;
+        },
+      };
+    },
+  },
+  {
+    id: 'eos-m6-mark-ii',
+    updatedAt: '2026-12-16',
+    title: 'Canon EOS M6 Mark II — Silver Camera Study',
+    subjectClass: 'object',
+    blurb: 'Orbit a silver EOS M6 Mark II fitted with an EVF-DC2 finder and EF-M 15–45mm zoom. Tilt the rear screen and inspect the assembly. This independent procedural study uses Canon’s published specifications; unmeasured details and the hinge motion are illustrative.',
+    shareDescription: 'Explore a silver Canon EOS M6 Mark II with a tilting screen, external viewfinder and compact zoom. An independent Three.js study built from public specifications.',
+    referenceImage: BASE + 'references/eos-m6-mark-ii.webp',
+    referenceKind: 'authored',
+    referenceAlt: 'Authored render of a silver Canon EOS M6 Mark II with its external finder and compact zoom.',
+    authoredStudy: {
+      label: 'Authored model study',
+      tooltip: 'A render of this model, not its input.',
+      basis: 'public specs',
+    },
+    autoPreview: false,
+    sourcePath: 'src/demos/eos-m6-mark-ii/createEosM6MarkIIModel.ts',
+    sourceUrl: REPO + '/src/demos/eos-m6-mark-ii/createEosM6MarkIIModel.ts',
+    generatedWith: 'Hand-authored procedural Three.js · public specifications',
+    author: 'Hoài Nhớ',
+    authorUrl: 'https://github.com/hoainho',
+    status: 'placeholder',
+    cameraPosition: [-3.25, 2.45, 5.05],
+    cameraTarget: [0, .18, .36],
+    cameraFov: 30,
+    backgroundGradient: { inner: '#414951', outer: '#14191d' },
+    exposure: 1.05,
+    environmentIntensity: 1.12,
+    loadRuntime: async () => {
+      // Keep the camera factory out of the metadata catalog and unselected routes.
+      const { createEosM6MarkIIModel } = await import('./eos-m6-mark-ii/createEosM6MarkIIModel');
+      return {
+        build: (scene) => {
+          const group = createEosM6MarkIIModel();
+          scene.add(group);
+          return group;
         },
       };
     },
