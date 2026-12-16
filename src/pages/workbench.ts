@@ -1,4 +1,4 @@
-import { demos, getDemo, loadDemo, type DemoEntry, type DemoMetadata } from '../demos/registry';
+import { authoredStudyPresentation, demos, getDemo, loadDemo, type DemoEntry, type DemoMetadata } from '../demos/registry';
 import { pixiDemos } from '../pixi/registry';
 import { lensStudio } from '../eos-m6-lens-studio/exhibit';
 import { Viewer, type PartInfo, type SubjectStats } from '../scene';
@@ -148,7 +148,7 @@ type AnimationController = {
  * open at their lowest, and the loader covers the gap — rather than by showing something else.
  */
 function defaultExhibit(): DemoMetadata {
-  return demos.find((demo) => demo.autoPreview !== false) ?? demos[0];
+  return demos.find((demo) => authoredStudyPresentation[demo.id]?.autoPreview !== false) ?? demos[0];
 }
 
 /* ------------------------------------------------------------------- render */
@@ -347,18 +347,22 @@ export function renderWorkbench(
       linkLabel: 'Open Live 2D Showcase',
       viewLabel: 'Live 2D on open',
     })),
-    ...demos.map((demo) => ({
-      ...demo,
-      imageAlt: demo.referenceAlt ?? `Reference used to reconstruct ${demo.title}`,
-      imageLabel: demo.authoredStudy?.label ?? (demo.referenceKind === 'authored' ? 'Rendered study' : 'Reference image'),
-      href: demoPath(demo.id, BASE),
-      generationLabel: demo.authoredStudy ? 'Procedural Three.js'
-        : demo.referenceKind === 'authored' ? 'Three.js study' : extractVersion(demo.generatedWith) ?? CURRENT_VERSION,
-      referenceLabel: demo.authoredStudy?.label ?? (demo.referenceKind === 'authored' ? 'Authored geometry'
-        : demo.referenceKind === 'model' ? 'Measured Model' : 'Image Reference'),
-      linkLabel: 'Open Live 3D Inspector',
-      viewLabel: 'Live 3D on open',
-    })),
+    ...demos.map((demo) => {
+      const authoredStudy = authoredStudyPresentation[demo.id];
+      return {
+        ...demo,
+        authoredCaption: authoredStudy?.label,
+        imageAlt: demo.referenceAlt ?? `Reference used to reconstruct ${demo.title}`,
+        imageLabel: authoredStudy?.label ?? (demo.referenceKind === 'authored' ? 'Rendered study' : 'Reference image'),
+        href: demoPath(demo.id, BASE),
+        generationLabel: authoredStudy ? 'Procedural Three.js'
+          : demo.referenceKind === 'authored' ? 'Three.js study' : extractVersion(demo.generatedWith) ?? CURRENT_VERSION,
+        referenceLabel: authoredStudy?.label ?? (demo.referenceKind === 'authored' ? 'Authored geometry'
+          : demo.referenceKind === 'model' ? 'Measured Model' : 'Image Reference'),
+        linkLabel: 'Open Live 3D Inspector',
+        viewLabel: 'Live 3D on open',
+      };
+    }),
   ].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
   const archiveCharacterCount = archiveEntries.filter((demo) => demo.subjectClass === 'character').length;
   const archiveObjectCount = archiveEntries.filter((demo) => demo.subjectClass === 'object').length;
@@ -371,13 +375,13 @@ export function renderWorkbench(
       <a class="archive-card${i === 0 ? ' archive-card-latest' : ''}" href="${demo.href}" data-archive-id="${demo.id}" data-archive-subject="${demo.subjectClass}" data-updated-at="${demo.updatedAt}">
         <div class="archive-card-surface">
           <figure class="archive-image">
-            ${'authoredStudy' in demo && demo.authoredStudy ? '' : `<span class="archive-live mono">${escapeAttr(demo.imageLabel)}</span>`}
+            ${'authoredCaption' in demo && demo.authoredCaption ? '' : `<span class="archive-live mono">${escapeAttr(demo.imageLabel)}</span>`}
             <span class="archive-model-stage">
               <img src="${demo.referenceImage}" alt="${escapeAttr(demo.imageAlt)}" loading="lazy"
                    onerror="this.classList.add('missing')" />
             </span>
             <span class="archive-viewer-cue mono" aria-hidden="true">${escapeAttr(demo.linkLabel)}</span>
-            <figcaption class="mono">${'authoredStudy' in demo && demo.authoredStudy ? escapeAttr(demo.imageLabel) : `${String(i + 1).padStart(2, '0')} / ${demo.subjectClass}`}</figcaption>
+            <figcaption class="mono">${'authoredCaption' in demo && demo.authoredCaption ? escapeAttr(demo.authoredCaption) : `${String(i + 1).padStart(2, '0')} / ${demo.subjectClass}`}</figcaption>
           </figure>
           <div class="archive-copy">
             <div class="archive-card-head">
@@ -961,9 +965,10 @@ export function renderWorkbench(
     refImg.classList.remove('missing');
     refImg.src = metadata.referenceImage;
     refImg.alt = metadata.referenceAlt ?? `Reference image used to reconstruct ${metadata.title}`;
-    refCaption.textContent = metadata.authoredStudy?.label
+    const authoredStudy = authoredStudyPresentation[metadata.id];
+    refCaption.textContent = authoredStudy?.label
       ?? (metadata.referenceKind === 'authored' ? 'Rendered study / Authored geometry' : '01 / SOURCE IMAGE');
-    refOrigin.textContent = metadata.authoredStudy?.basis ?? 'reference';
+    refOrigin.textContent = authoredStudy?.basis ?? 'reference';
     openFull.href = demoPath(metadata.id, BASE);
     copyLinkLabel.textContent = 'Copy Link';
     openSource.href = metadata.sourceUrl;

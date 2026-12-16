@@ -27,10 +27,6 @@ export interface DemoMetadata {
   referenceKind?: 'image' | 'model' | 'authored';
   /** Optional alt text for a thumbnail that depicts the authored result. */
   referenceAlt?: string;
-  /** Exhibit-specific wording for the authored render and its actual construction basis. */
-  authoredStudy?: { label: string; tooltip: string; basis: string };
-  /** Set false to keep the runtime out of the initial bare landing preview. */
-  autoPreview?: false;
   /** Where the reference itself can be inspected, when it is something a visitor can open. */
   referenceUrl?: string;
   /** Optional label when the linked asset is an additional reference rather than the source. */
@@ -179,12 +175,6 @@ const authored: CatalogEntry[] = [
     referenceImage: BASE + 'references/eos-m6-mark-ii.webp',
     referenceKind: 'authored',
     referenceAlt: 'Authored render of a silver Canon EOS M6 Mark II with its external finder and compact zoom.',
-    authoredStudy: {
-      label: 'Authored model study',
-      tooltip: 'A render of this model, not its input.',
-      basis: 'public specs',
-    },
-    autoPreview: false,
     sourcePath: 'src/demos/eos-m6-mark-ii/createEosM6MarkIIModel.ts',
     sourceUrl: REPO + '/src/demos/eos-m6-mark-ii/createEosM6MarkIIModel.ts',
     generatedWith: 'Hand-authored procedural Three.js · public specifications',
@@ -1830,6 +1820,21 @@ const authored: CatalogEntry[] = [
     },
   },
 ];
+
+/** Site-only presentation; the portable source ZIP does not include this gallery policy. */
+export const authoredStudyPresentation: Readonly<Partial<Record<string, {
+  label: string;
+  tooltip: string;
+  basis: string;
+  autoPreview?: false;
+}>>> = {
+  'eos-m6-mark-ii': {
+    label: 'Authored model study',
+    tooltip: 'A render of this model, not its input.',
+    basis: 'public specs',
+    autoPreview: false,
+  },
+};
 
 /**
  * The gallery, newest first.

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getDemo, loadDemo } from '../demos/registry';
+import { authoredStudyPresentation, getDemo, loadDemo } from '../demos/registry';
 import { Viewer, type PartInfo } from '../scene';
 import { navigate } from '../router';
 
@@ -95,7 +95,7 @@ export async function renderDemo(
     return renderRobotStudio(mount, demo, { galleryHref: BASE, mountExports: mountRobotStudioExports });
   }
   const refKind = demo.referenceKind ?? 'image';
-  const { authoredStudy } = demo;
+  const authoredStudy = authoredStudyPresentation[demo.id];
   const refCaption = authoredStudy?.label ?? (refKind === 'authored' ? 'Rendered study'
     : refKind === 'model' ? 'Reference Model' : 'Source Reference');
   const refTooltip = authoredStudy?.tooltip ?? (refKind === 'authored'
