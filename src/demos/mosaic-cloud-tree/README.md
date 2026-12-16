@@ -1,12 +1,12 @@
 # Mosaic Cloud Tree
 
-A procedural reconstruction of a cloud-pruned street tree and its tiled planter. Nick’s one photograph is the only visual reference. The catalog shows an AI-isolated cutout of that photograph; no street background, original photo or camera recording is embedded in the factory. The back, root system below the soil and actual material properties are not recoverable from one view.
+An editable procedural interpretation of a cloud-pruned street tree and its tiled planter. Nick’s one photograph is the only visual source. The catalog uses a background-free derivative, while the factory uses no photographic projection or video frames. Unseen surfaces and actual material properties are not recoverable from the photo.
 
-## Edit the model
+## Inspect and edit
 
-- The factory exposes `DESIGN` for the faceted vessel profile, trunk and asymmetric foliage pads.
-- Folded leaf geometry, small twig sprays and seeded variants give each pad a distinct silhouette without imported meshes.
-- The fissured bark, mosaic colors and grout are procedural. The reference is not projected onto the geometry.
-- In the gallery, use **Motion → Garden breeze** to play a loop. The connected branch and twig pivots carry the leaves; the planter stays still. **Stop and Return to Idle** returns to the inspection pose. The model includes a glTF-compatible quaternion animation clip.
+- `DESIGN` controls the faceted vessel section, the trunk and the asymmetric foliage pads.
+- The canopy uses multiple procedural leaf profiles with tapered petioles, curved blades, variable silhouettes, subdued ribs, generated relief and wax response. Leaf and twig geometry is seeded and instanced; reactions vary between mature leaves and young growth.
+- Bark grooves, leaf pigment, broken ceramic tesserae and soil are generated locally. Materials do not include imported textures.
+- **Motion → Garden breeze** drives a 12-second cyclic animation through the branch and shoot pivots. Leaves stay attached; the planter remains fixed. The GLB includes the 98-track loop.
 
-The cutout passed intake and was studied with the pinned img2threejs 2.5.0 procedural guidance (release tag `v2.5`, commit `79a683f`). The editable factory is authored in Three.js, rather than emitted by a full Forge build or scanned from video. No metered model provider was used.
+The isolated reference was admitted, assessed and studied using the pinned img2threejs 2.5.0 standalone guidance. The procedural Three.js source was authored with GPT-6.3 Astra and checked independently in the showcase viewer, rather than emitted by a full Forge build or scanned from video.

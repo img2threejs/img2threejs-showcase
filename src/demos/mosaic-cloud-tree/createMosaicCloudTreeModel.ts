@@ -150,26 +150,71 @@ function ceramic(panel:boolean) {
 function barkMaterial() {
   const maps=surface('Furrowed hardwood',512,512,2.5,(u,v,s)=>{
     const warp=u+.05*noise(u*12,v*4)+.013*noise(u*32,v*14);
-    const ridges=noise(warp*49,v*7), fine=noise(warp*170,v*49);
-    const split=unit((ridges-.26)*3.6);
-    const mottling=noise(u*25,v*18);
-    return [mottling>.7?0x685f45:0x55483b,
-      (.35+.72*split)*(.37+.54*fine+.39*s),.49*split+.25*fine+.13*s];
+    const ridges=noise(warp*41,v*7), fine=noise(warp*158,v*53);
+    const shear=noise(u*25+9,v*35);
+    const split=unit((ridges-(.24+.13*shear))*3.6);
+    const blotch=noise(u*11,v*6)*.47+.34*noise(u*27,v*25)+.19*fine;
+    const lichen=blotch>.647 && v<.66;
+    const pigment=lichen?0x5e6244:blotch>.495?0x4c4836:0x403d31;
+    return [pigment,(.40+.70*split)*(.39+.48*fine+.26*s)*(.54+.91*blotch),
+      .43*split+.24*fine+.13*s+.14*shear];
   });
   return new T.MeshStandardMaterial({name:'Fluted bark and lichen',...maps,
     roughness:.98,vertexColors:true,side:T.DoubleSide});
 }
 
-function leafMaterial() {
-  const maps=surface('Leaf',128,256,.56,(u,v,s)=>{
-    const x=abs(u-.5)*2, midrib=exp(-x*x*860)*(1-.8*v);
-    const d=sin((v-.23*x+.09*x*x)*TAU*10);
-    const veins=pow(max(d,0),12)*(1-x);
-    return [0xf9fbe4,.68+.19*v+.09*x+.32*midrib+.12*veins+.061*s,
-      .23*midrib+.11*veins+.019*s];
+// Blade families sampled from the visible envelope in the source. No species
+// identification and no texture pixels from the reference are assumed.
+const LAMINAE = [
+  { name:'Young lanceolate', width:.36, apex:.47, camber:.135, keel:.065, droop:.12, twist:.118, skew:.045 },
+  { name:'Mature elliptical', width:.388, apex:.44, camber:.098, keel:.059, droop:.2, twist:-.092, skew:-.07 },
+  { name:'Thin shade blade', width:.42, apex:.46, camber:.096, keel:.056, droop:.26, twist:.145, skew:.086 },
+] as const;
+const LEAF_ATLAS = { width:768, height:576, cell:192 };
+
+function laminaMaterial() {
+  // Atlas: three blade types × adaxial/abaxial. The underside is intentionally
+  // matte and grey-olive. Secondary veins arc towards the margin and fade;
+  // they are pigment/relief, not a green line painted on top of the leaf.
+  const { width:w,height:h,cell:c }=LEAF_ATLAS;
+  const wax=new Uint8Array(w*h*4);
+  const pigmentTop=[0x99ab57,0x6e893f,0x4f6d3e];
+  const pigmentBack=[0xa0ac6e,0x909b66,0x7f9066];
+  const maps=surface('Lamina atlas',w,h,.74,(u,v,s)=>{
+    const X=u*w,Y=v*h, type=min(2,floor(X/c)), underside=Y>=c;
+    const sU=(X%c)/c,sV=(Y%c)/c;
+    const x=(sU-.5)*2, e=abs(x), z=sV;
+    const asymmetry=x<0?.966:1.035;
+    const fine=noise(sU*37+type*5,sV*51);
+    const growth=noise(sU*8+3.12*type,sV*13);
+    const cells=noise(sU*126,sV*126);
+    const midrib=exp(-e*e/(.00068*pow(1.14-.85*z,2)))*Math.pow(1-z,.65);
+    const R=z-(.435*e-.195*e*e)*asymmetry+.018*sin(e*3.6+z*4.1);
+    const number=5+type;
+    const stripe=R*number;
+    const d=abs(stripe-Math.round(stripe));
+    const secondary=exp(-d*d/.00145)*pow(1-e,.42)*sin(Math.PI*z)*mix(.52,1,growth);
+    const smallStripe=(R+.091*sin(x*4.7)+z*.204)*(2*number)+.44;
+    const smallDist=abs(smallStripe-Math.round(smallStripe));
+    const reticulum=exp(-smallDist*smallDist/.0038)*exp(-d*d/.087)*unit(.2+2*(growth-.35))*sin(Math.PI*z);
+    const dead=type===2?unit((noise(sU*31+11,sV*39)-.76)*9)*pow(e,7):0;
+    const waxPatch=.31+.20*(underside?1:0)+.13*growth+.055*cells-.07*secondary+.067*midrib;
+    const i=(floor(X)+floor(Y)*w)*4;
+    wax.set([255,255*unit(waxPatch),0,255],i);
+    const back=underside?1:0;
+    const base=(underside?pigmentBack:pigmentTop)[type];
+    const widthFade=1-.13*pow(e,.9+type*.12), vertical=.87+.136*sin(z*2.3+.27*type);
+    const value=widthFade*vertical*(.75+.25*growth+.088*fine+.056*cells+.032*s)+
+      (.164+.071*back)*midrib+(.082+.023*back)*secondary+.017*reticulum;
+    return [dead>.52?0x6b6039:base,value,
+      .42*midrib+.112*secondary+.019*reticulum+.049*fine+.036*cells+.006*s];
   });
-  return new T.MeshStandardMaterial({name:'Waxy laminae',...maps,
-    roughness:.515,side:T.DoubleSide});
+  const roughnessMap=new T.DataTexture(wax,w,h);
+  roughnessMap.name='Lamina wax gradient';
+  roughnessMap.magFilter=T.LinearFilter; roughnessMap.minFilter=T.LinearMipmapLinearFilter;
+  roughnessMap.generateMipmaps=true; roughnessMap.needsUpdate=true;
+  return new T.MeshStandardMaterial({ name:'Cuticle and underside',...maps,roughnessMap,roughness:1,
+    metalness:0,side:T.FrontSide,vertexColors:false });
 }
 
 class Batch {
@@ -262,7 +307,7 @@ function buildPot(root:T.Group,design:Shape) {
       if(i && j) ground.quad(base-6*sideCount-2,base-1,base,base-6*sideCount-1);
     }
   }
-  const soilMap=surface('Crumbled soil',256,256,2,(_,__,f)=>[0x49352a,.65+f*.7,f*.6]);
+  const soilMap=surface('Crumbled soil',256,256,2,(x,y,f)=>[0x41362e,.48+.27*noise(x*39,y*41)+f*.61,f*.47]);
   attach(stone,'Earth',ground,new T.MeshStandardMaterial({
     ...soilMap,roughness:1,side:T.DoubleSide,vertexColors:true,name:'Dark loam',
   }));
@@ -301,8 +346,8 @@ function sweep(batch:Batch,path:T.Vector3[],r0:number,r1:number,sides:number,see
     const radius=mix(r0,r1,t)*(1+.07*sin(j*1.43+phase));
     for(let k=0; k<=sides; k++) {
       const u=k/sides, a=TAU*u;
-      const blade=sin(7*a+phase+distance*3)*.082+sin(3*a+phase)*.065;
-      const ridge=sides>10?.075*sin(21*a+phase+distance*7):0;
+      const blade=sin(7*a+phase+distance*4)*(.041+.023*sin(distance*17+phase))+sin(3*a+phase)*.037;
+      const ridge=sides>10?.036*sin(21*a+phase+distance*17)*(.72+.28*sin(distance*23)):0;
       const r=radius*(1+blade+ridge);
       const q=p.clone().addScaledVector(side,r*cos(a)).addScaledVector(up,r*sin(a));
       const i=batch.positions.length/3;
@@ -320,7 +365,7 @@ function stem(batch:Batch,from:T.Vector3,to:T.Vector3,r0:number,r1:number,
   for(let i=0; i<=steps; i++) {
     const t=i/steps;
     const p=from.clone().lerp(to,t).addScaledVector(bend,sin(Math.PI*t));
-    if(i>0 && i<steps) p.addScaledVector(vec(rand()-.5,rand()-.5,rand()-.5),.059*size);
+    if(i>0 && i<steps) p.addScaledVector(vec(rand()-.5,rand()-.5,rand()-.5),(steps>4?.042:.036)*size);
     path.push(p);
   }
   sweep(batch,path,r0,r1,sides,rand());
@@ -345,19 +390,20 @@ function buildLeader(tree:T.Group,design:Shape,bark:T.Material) {
     const c=curve.getPoint(t);
     const r=mix(design.trunk[s][3],design.trunk[s+1][3],k-s);
     for(let n=0;n<=sides;n++) {
-      const a=TAU*n/sides, twist=a+.17*sin(5*c.y+a)+.08*c.y;
-      const furrow=.078*sin(7*twist)+.054*sin(15*twist+1)+.028*sin(28*twist);
-      const flare=.37*pow(1-t,19)*sin(5*a);
+      const a=TAU*n/sides, twist=a+.12*sin(5*c.y+a)+.06*c.y+.066*noise(n/sides*13,c.y*8);
+      const breaks=.44+.56*noise(n/sides*23,c.y*31);
+      const furrow=breaks*(.066*sin(7*twist)+.041*sin(15*twist+1)+.032*sin(28*twist));
+      const flare=.25*pow(1-t,19)*sin(5*a);
       const rr=r*(1+furrow+flare+.085*sin(3*twist+c.y)+.034*sin(32*c.y+6*a));
       const i=b.positions.length/3;
       b.add(vec(c.x+rr*sin(a),c.y,c.z+rr*cos(a)),n/sides,c.y/.84,
-        (.74+1.8*furrow)*(.62+.34*unit((c.y-1.44)*4)));
+        (.75+1.3*furrow)*(.62+.34*unit((c.y-1.44)*4)));
       if(n && j) b.quad(i-sides-2,i-sides-1,i,i-1);
     }
   }
   for(let j=0; j<9; j++) {
     const a=j*2.398, r=.29+.175*rand();
-    stem(b,trunkAt(1.6+rand()*.11),vec(sin(a)*r,1.432,cos(a)*r),.115,.012,rand,9,12);
+    stem(b,trunkAt(1.6+rand()*.11),vec(sin(a)*r,1.407,cos(a)*r),.093,.011,rand,9,12);
   }
   for(const [h,angle] of [[2.28,-.85],[2.42,-.43],[2.64,.89],[3.16,-1.2],[3.41,.37],[3.74,-.6]]) {
     const p=trunkAt(h);
@@ -376,27 +422,70 @@ function buildLeader(tree:T.Group,design:Shape,bark:T.Material) {
   return trunkAt;
 }
 
-// Local +Z follows the midrib and the petiole starts exactly at the shoot.
-// The two blade halves meet at a crease; shoulders rise and the tip turns down.
-function blade() {
-  const b=new Batch();
-  const rows=[[0,.013],[.18,.254],[.43,.473],[.65,.493],[.855,.276],[1,.005]];
-  for(const [t,r] of rows) {
-    for(const side of [-1,0,1]) {
-      const x=r*side*(1+.07*side);
-      const y=.13*sin(t*3.5)-.08*t*t+.124*abs(x)+.12*x*(t-.5);
-      const i=b.positions.length/3;
-      b.add(vec(x,y,t),.5+side*.5,t);
-      if(t && side!==-1) b.quad(i-4,i-1,i,i-3);
+// Closed-ish lamina shells with separate lit and underside UVs. A thin
+// connect-to-stem petiole follows local Z; the apex droops at maturity.
+function blade(type:number,detail:boolean) {
+  const profile=LAMINAE[type], b=new Batch();
+  const ts=detail?[0,.062,.142,.259,.376,.493,.62,.744,.836,.910,.968,1]:[0,.109,.263,.468,.667,.849,.953,1];
+  const widths=detail?[-1,-.64,-.27,0,.25,.58,1]:[-1,-.40,0,.40,1], stride=widths.length;
+  const uv=(x:number,t:number,back:number)=>[
+    (type*LEAF_ATLAS.cell+2+x*(LEAF_ATLAS.cell-4))/LEAF_ATLAS.width,
+    (back*LEAF_ATLAS.cell+2+t*(LEAF_ATLAS.cell-4))/LEAF_ATLAS.height,
+  ] as const;
+  const keel=(t:number)=>profile.camber*sin(Math.PI*t)-profile.droop*pow(t,5)+.022*sin(TAU*t+.1);
+  const petiole=.085+type*.012;
+  for(let back=0; back<2; back++) {
+    for(let j=0;j<ts.length;j++){
+      const t=ts[j], wave=sin(Math.PI*unit(t+.05*(t-t*t)*(1-2*profile.apex)));
+      const swell=t>profile.apex?pow(wave,1.11+type*.08):pow(wave,.84+type*.12);
+      const span=max(.0006,profile.width*.51*swell);
+      for(let k=0;k<stride;k++){
+        const q=widths[k];
+        const edgeRipple=(.012*sin(47*t+type*.8)+.015*sin(19*t+3*q))*pow(abs(q),3)*swell;
+        const x=(q*(span+edgeRipple)*(1+.11*q*sin(3*t+.72*type))+profile.skew*t*t*swell);
+        const transverse=profile.keel*(.83*cos(q*1.61)-.55*q*q)*wave;
+        const curl=.048*sin(t*7.9+type*.61+q*.64)*q*q*wave;
+        const y=keel(t)+transverse+curl+(q===0?.007*wave:0)+profile.twist*q*t*wave-(back?.0031*(.38+.62*wave)*(1-.65*abs(q)):0);
+        const z=petiole+(1-petiole)*t+.035*q*q*pow(swell,1.6);
+        const i=b.positions.length/3;
+        b.add(vec(x,y,z),...uv((q+1)/2,t,back));
+        if(j && k) {
+          if(back) b.quad(i-stride-1,i-stride,i,i-1);
+          else b.quad(i-stride-1,i-1,i,i-stride);
+        }
+      }
     }
   }
-  return b.geometry();
+  // Short turned petiole beginning exactly at the sampled parent-shoot node.
+  const offset=b.positions.length/3, sides=detail?5:3, stems=detail?4:3;
+  for(let j=0;j<stems;j++){
+    const t=j/(stems-1);
+    for(let k=0;k<sides;k++){
+      const a=k*TAU/sides,r=.0101*(1-.49*t);
+      b.add(vec(r*cos(a),r*sin(a)+keel(0)*t+.009*sin(Math.PI*t),t*petiole),
+        ...uv(.45+.1*cos(a),.04+(k%3)*.023,k>2?1:0));
+      if(j){const i=offset+j*sides+k,l=offset+j*sides+(k+1)%sides;
+        b.quad(i-sides,l-sides,l,i);}
+    }
+  }
+  const geometry=b.geometry();
+  geometry.deleteAttribute('color');
+  geometry.computeBoundingSphere();
+  return geometry;
 }
+
+
+function along(points:T.Vector3[],t:number) {
+  const step=unit(t)*(points.length-1),i=min(floor(step),points.length-2);
+  return points[i].clone().lerp(points[i+1],step-i);
+}
+
+interface LaminaPlacement { matrix:T.Matrix4; color:T.Color }
 
 interface Joint { node:T.Group; phase:number; flex:number; isSpray:boolean }
 
 function growPad(index:number,pad:Pad,junction:T.Vector3,tree:T.Group,joints:Joint[],
-  bark:T.Material,leaf:T.Material,geo:T.BufferGeometry,rand:()=>number) {
+  bark:T.Material,twig:T.Material,leaf:T.Material,geometries:T.BufferGeometry[],rand:()=>number) {
   const [x,y,z,rx,ry,rz,,slope]=pad;
   const centre=vec(x,y,z).sub(junction);
   const limb=new T.Group();
@@ -428,48 +517,78 @@ function growPad(index:number,pad:Pad,junction:T.Vector3,tree:T.Group,joints:Joi
     spray.position.copy(fork);
     limb.add(spray);
     joints.push({node:spray,phase:phase+rand()*1.7,flex:.049+rand()*.042,isSpray:true});
-    const wood=new Batch(), leaves=new T.InstancedMesh(geo,leaf,shoots*8);
-    leaves.name=spray.name+'_Leaves';
-    const m=new T.Matrix4(), tint=new T.Color();
-    let count=0;
+    const wood=new Batch(), placed:LaminaPlacement[][]=LAMINAE.map(()=>[]);
     const base=centre.clone().sub(fork);
-    for(let s=0; s<shoots; s++) {
-      const angle=a+(rand()-.5)*spacing*1.24;
-      const radial=sqrt(rand())*(.91+.09*sin(5*angle+spin));
+
+    // Split each moving spray into four or five tapered secondary veins of
+    // wood. Children root on a sampled point of a real parent, never on the
+    // bounding ellipsoid. Short shoots build the irregular crown skin.
+    const arms:number[]=[], axes:T.Vector3[][]=[];
+    const armsN=4+(index<3?1:0);
+    for(let i=0;i<armsN;i++){
+      const theta=a+(i/(armsN-1)-.5)*spacing*1.28+.16*(rand()-.5);
+      const r=.38+.41*rand();
+      const endpoint=vec(rx*sin(theta)*r,-ry*.49+ry*.28*rand(),rz*cos(theta)*r).add(base);
+      arms.push(theta);
+      axes.push(stem(wood,vec(),endpoint,.009+.005*rand(),.0042,rand,6,7));
+    }
+    for(let s=0;s<shoots;s++) {
+      const angle=a+(rand()-.5)*spacing*1.27;
+      const radial=pow(rand(),.67)*(.91+.089*sin(5*angle+spin));
       const dx=sin(angle)*radial, dz=cos(angle)*radial;
-      const h=sqrt(1-radial*radial)*(.37+rand()*.78)-.54;
-      const end=vec(rx*dx,h*ry*1.51+slope*dx-.022,rz*dz).add(base);
-      const paths=stem(wood,vec(),end,.0098,.0035,rand,4,4);
-      const n=5+floor(rand()*4), startAngle=TAU*rand();
-      const tipTone=rand();
-      for(let i=0; i<n; i++) {
-        const t=i/(n-1);
-        const p=paths[3].clone().lerp(end,t);
-        const angle=startAngle+i*2.39996;
-        const elevation=-.32+rand()*.69+.91*t;
-        const dir=vec(sin(angle)*cos(elevation),sin(elevation),cos(angle)*cos(elevation));
-        const width=vec(cos(angle),0,-sin(angle)).applyAxisAngle(dir,(rand()-.5)*1.57);
-        const normal=vec().crossVectors(dir,width);
-        const length=(.079+.083*rand())*(index===0?1.11:index>11?.85:.94);
-        m.makeBasis(width,normal,dir).scale(vec(length*(.35+rand()*.22),length,length));
-        m.setPosition(p);
-        leaves.setMatrixAt(count,m);
-        const fresh=t>.57 && tipTone>.59;
-        tint.setHex(fresh?0xa7bc28:tipTone>.45?0x779322:0x527421);
-        const illumination=unit(.34+.75*h+.34*t+.21*dx);
-        tint.multiplyScalar((.21+1.05*illumination)*(.53+.68*rand())*(index>10?.74:index%3===0?1.19:1));
-        if(rand()<.004) tint.setHex(0xc4983b);
-        leaves.setColorAt(count++,clampTint(tint));
+      const dome=sqrt(1-radial*radial);
+      const h=(.36+rand()*.84)*dome-.56;
+      const rng=rand();
+      const end=vec(rx*dx, h*ry*(index===0?1.95:1.61)+slope*dx-.023,rz*dz).add(base);
+      if(rng<.132&&index>0&&x!==0) {
+        end.x-=Math.sign(x)*min(rx*.31,abs(end.x+fork.x)*.31)*(.4+3*rng);
+        end.y-=.04+.039*abs(dx);
+      }
+      let best=0;
+      for(let arm=1;arm<arms.length;arm++) if(abs(arms[arm]-angle)<abs(arms[best]-angle)) best=arm;
+      const origin=along(axes[best],unit(.35+radial*.47+.27*(rng-.36)));
+      const shootLength=origin.distanceTo(end);
+      const shoot=stem(wood,origin,end,min(.0037,.0016+.027*shootLength),.00081,rand,4,5);
+      const n=4+floor(rand()*5), startAngle=(rand()-.5)*2.8;
+      const young=rand(), flutter=rand();
+      const forward=end.clone().sub(origin).normalize();
+      const shootAzimuth=Math.atan2(forward.x,forward.z);
+      for(let i=0;i<n;i++){
+        const rank=floor(i/2), ranks=Math.ceil(n/2);
+        const apical=i===n-1;
+        const t=apical?1:unit(.32+.57*(rank+.16*(i%2))/max(1,ranks-1)+.064*(rand()-.45));
+        const at=along(shoot,apical?.992:t);
+        const phi=shootAzimuth+startAngle+(apical?flutter-.4:(i%2)*Math.PI+rank*(1.08+flutter*.48))+
+          (rand()-.5)*.72;
+        const shootTilt=forward.y*.18;
+        const up=shootTilt-.41+.77*rand()+.43*t+(apical?.35:0);
+        const below=(h<-.16 || rng<.19) && !apical;
+        const type=apical||young>.82&&t>.68?0:below?2:1;
+        const dir=vec(sin(phi)*cos(up),sin(up),cos(phi)*cos(up));
+        const width=vec(cos(phi),0,-sin(phi)).applyAxisAngle(dir,(rand()-.5)*1.44+(below?.18:0));
+        const face=vec().crossVectors(dir,width);
+        const L=(.073+.076*rand())*(index===0?1.23:index>10?.89:1)*(type===0?.76:1);
+        const m=new T.Matrix4().makeBasis(width,face,dir)
+          .scale(vec(L*(.83+.35*rand()),L*(.66+.56*rand()),L)).setPosition(at);
+        const illumination=unit(.43+.64*h+.16*t+.18*dx);
+        const color=new T.Color().setRGB(.61+illumination*.39,.79+illumination*.17,.54+illumination*.24);
+        // Variants are reflectance multipliers in linear space; no HDR vertex
+        // colors, no invalid accessor bounds in EXT_mesh_gpu_instancing.
+        color.multiplyScalar((.55+.47*rand())*(index>9?.81:index===0?1.23:1));
+        if(rand()<.008) color.setRGB(.92,.69,.217);
+        placed[type].push({ matrix:m,color:clampTint(color) });
       }
     }
-    leaves.count=count;
-    // Export only populated instance colors, in the same order as the active transforms.
-    if(leaves.instanceColor && leaves.instanceColor.count!==count) {
-      leaves.instanceColor=new T.InstancedBufferAttribute(leaves.instanceColor.array.slice(0,count*3),3);
-    }
-    leaves.castShadow=leaves.receiveShadow=true;
-    spray.add(leaves);
-    attach(spray,spray.name+'_Twigs',wood,bark);
+    placed.forEach((batch,type)=>{
+      if(!batch.length) return;
+      const leaves=new T.InstancedMesh(geometries[type],leaf,batch.length);
+      leaves.name=spray.name+'_Leaves_'+type;
+      batch.forEach(({matrix,color},i)=>{leaves.setMatrixAt(i,matrix);leaves.setColorAt(i,color);});
+      leaves.castShadow=leaves.receiveShadow=true;
+      spray.add(leaves);
+    });
+    attach(spray,spray.name+'_Twigs',wood,twig);
+
   }
   attach(limb,limb.name+'_Scaffold',b,bark);
 }
@@ -523,26 +642,34 @@ export function createMosaicCloudTreeModel(design=DESIGN):T.Group {
   tree.name='Cloud-pruned tree';
   root.add(tree);
   buildPot(root,design);
-  const bark=barkMaterial(), leaf=leafMaterial(), geo=blade();
+  const bark=barkMaterial(), leaf=laminaMaterial();
+  // Give the photographed foreground fan true close-up silhouettes. The same
+  // displaced profile and atlas cover farther leaves with fewer longitudinal cuts.
+  const high=LAMINAE.map((_,type)=>blade(type,true));
+  const standard=LAMINAE.map((_,type)=>blade(type,false));
+  const twig=bark.clone();
+  twig.name='Fine woody shoots';
+  twig.color.setHex(0xbca969);
+  twig.normalScale.setScalar(.5);
   const trunkAt=buildLeader(tree,design,bark);
   const joints:Joint[]=[];
   design.pads.forEach((pad,i)=>growPad(i,pad,trunkAt(pad[6]),tree,joints,
-    bark,leaf,geo,random(design.seed+129*i)));
+    bark,twig,leaf,i===0?high:standard,random(design.seed+129*i)));
   wind(root,joints);
   return root;
 }
 
 export function installGardenLights(scene:T.Scene) {
-  const key=new T.DirectionalLight(0xfff4df,2.13);
+  const key=new T.DirectionalLight(0xfff9ed,1.99);
   key.position.set(-3.1,8,3.7);
   key.target.position.set(0,2.6,0);
   key.castShadow=true;
   key.shadow.mapSize.set(1536,1536);
   Object.assign(key.shadow.camera,{left:-3.3,right:3.3,bottom:-3.3,top:3.3,near:.1,far:14});
   key.shadow.camera.updateProjectionMatrix();
-  key.shadow.normalBias=.004;
+  key.shadow.normalBias=.0024;
   key.shadow.bias=-.00017;
-  const rim=new T.DirectionalLight(0xfff3cd,1.26);
+  const rim=new T.DirectionalLight(0xeceff4,1.14);
   rim.position.set(3.5,5,-4.6);
-  scene.add(key,key.target,rim,new T.HemisphereLight(0xf7fbff,0x806348,.45));
+  scene.add(key,key.target,rim,new T.HemisphereLight(0xe9f2ff,0x837461,.57));
 }
