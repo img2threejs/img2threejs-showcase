@@ -166,6 +166,40 @@ const authored: CatalogEntry[] = [
     },
   },
   {
+    id: 'eos-m6-mark-ii',
+    updatedAt: '2026-12-16',
+    title: 'Canon EOS M6 Mark II — Silver Camera Study',
+    subjectClass: 'object',
+    blurb: 'Orbit a silver EOS M6 Mark II fitted with an EVF-DC2 finder and EF-M 15–45mm zoom. Tilt the rear screen and inspect the assembly. This independent procedural study uses Canon’s published specifications; unmeasured details and the hinge motion are illustrative.',
+    shareDescription: 'Explore a silver Canon EOS M6 Mark II with a tilting screen, external viewfinder and compact zoom. An independent Three.js study built from public specifications.',
+    referenceImage: BASE + 'references/eos-m6-mark-ii.webp',
+    referenceKind: 'authored',
+    referenceAlt: 'Authored render of a silver Canon EOS M6 Mark II with its external finder and compact zoom.',
+    sourcePath: 'src/demos/eos-m6-mark-ii/createEosM6MarkIIModel.ts',
+    sourceUrl: REPO + '/src/demos/eos-m6-mark-ii/createEosM6MarkIIModel.ts',
+    generatedWith: 'img2threejs v2.5.0 · Procedural Three.js (pure code) · Based on public specifications',
+    author: 'Hoài Nhớ',
+    authorUrl: 'https://github.com/hoainho',
+    status: 'final',
+    cameraPosition: [-3.25, 2.45, 5.05],
+    cameraTarget: [0, .18, .36],
+    cameraFov: 30,
+    backgroundGradient: { inner: '#414951', outer: '#14191d' },
+    exposure: 1.05,
+    environmentIntensity: 1.12,
+    loadRuntime: async () => {
+      // Keep the camera factory out of the metadata catalog and unselected routes.
+      const { createEosM6MarkIIModel } = await import('./eos-m6-mark-ii/createEosM6MarkIIModel');
+      return {
+        build: (scene) => {
+          const group = createEosM6MarkIIModel();
+          scene.add(group);
+          return group;
+        },
+      };
+    },
+  },
+  {
     id: 'tropical-island',
     updatedAt: '2026-10-06',
     title: 'Tropical Island — Code-only Diorama',
@@ -1786,6 +1820,21 @@ const authored: CatalogEntry[] = [
     },
   },
 ];
+
+/** Site-only presentation; the portable source ZIP does not include this gallery policy. */
+export const authoredStudyPresentation: Readonly<Partial<Record<string, {
+  label: string;
+  tooltip: string;
+  basis: string;
+  autoPreview?: false;
+}>>> = {
+  'eos-m6-mark-ii': {
+    label: 'Authored model study',
+    tooltip: 'A render of this model, not its input.',
+    basis: 'public specs',
+    autoPreview: false,
+  },
+};
 
 /**
  * The gallery, newest first.

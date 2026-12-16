@@ -1,4 +1,4 @@
-import { demos, getDemo, loadDemo, type DemoEntry, type DemoMetadata } from '../demos/registry';
+import { authoredStudyPresentation, demos, getDemo, loadDemo, type DemoEntry, type DemoMetadata } from '../demos/registry';
 import { pixiDemos } from '../pixi/registry';
 import { lensStudio } from '../eos-m6-lens-studio/exhibit';
 import { Viewer, type PartInfo, type SubjectStats } from '../scene';
@@ -135,12 +135,12 @@ type AnimationController = {
 };
 
 /**
- * The exhibit the workbench opens on: the first one in the gallery, whatever that is.
+ * The newest exhibit eligible to open on the bare landing page.
  *
- * The registry sorts newest-first, so this is the most recent piece of work — which is the one a
- * first-time visitor should meet. It used to skip any exhibit declaring `prewarm`, on the reasoning
- * that a multi-second field precompute is a poor first impression. That trade stopped being worth
- * it once the newest exhibits became the heavy ones: the site opened on a months-old model while
+ * Only an explicit preview opt-out is honored. The landing used to skip any exhibit declaring
+ * `prewarm`, on the reasoning that a multi-second field precompute is a poor first impression.
+ * That trade stopped being worth it once the newest exhibits became the heavy ones: the site
+ * opened on a months-old model while
  * the work it exists to show sat three places down the rail, and the landing URL was rewritten to
  * that older exhibit as if the visitor had asked for it.
  *
@@ -148,7 +148,7 @@ type AnimationController = {
  * open at their lowest, and the loader covers the gap — rather than by showing something else.
  */
 function defaultExhibit(): DemoMetadata {
-  return demos[0];
+  return demos.find((demo) => authoredStudyPresentation[demo.id]?.autoPreview !== false) ?? demos[0];
 }
 
 /* ------------------------------------------------------------------- render */
@@ -165,7 +165,7 @@ export function renderWorkbench(
   opts: { focusId?: string; drawer?: string } = {},
 ): () => void {
   const { focusId, drawer: initialDrawer } = opts;
-  const initial = (focusId && getDemo(focusId)) || defaultExhibit();
+  const initial = (focusId && getDemo(focusId)) || (focusId || initialDrawer ? demos[0] : defaultExhibit());
   let index = Math.max(0, demos.indexOf(initial));
   /**
    * Whether the address bar is currently describing a chosen exhibit.
@@ -347,17 +347,22 @@ export function renderWorkbench(
       linkLabel: 'Open Live 2D Showcase',
       viewLabel: 'Live 2D on open',
     })),
-    ...demos.map((demo) => ({
-      ...demo,
-      imageAlt: demo.referenceAlt ?? `Reference used to reconstruct ${demo.title}`,
-      imageLabel: demo.referenceKind === 'authored' ? 'Rendered study' : 'Reference image',
-      href: demoPath(demo.id, BASE),
-      generationLabel: demo.referenceKind === 'authored' ? 'Three.js study' : extractVersion(demo.generatedWith) ?? CURRENT_VERSION,
-      referenceLabel: demo.referenceKind === 'authored' ? 'Authored geometry'
-        : demo.referenceKind === 'model' ? 'Measured Model' : 'Image Reference',
-      linkLabel: 'Open Live 3D Inspector',
-      viewLabel: 'Live 3D on open',
-    })),
+    ...demos.map((demo) => {
+      const authoredStudy = authoredStudyPresentation[demo.id];
+      return {
+        ...demo,
+        authoredCaption: authoredStudy?.label,
+        imageAlt: demo.referenceAlt ?? `Reference used to reconstruct ${demo.title}`,
+        imageLabel: authoredStudy?.label ?? (demo.referenceKind === 'authored' ? 'Rendered study' : 'Reference image'),
+        href: demoPath(demo.id, BASE),
+        generationLabel: authoredStudy ? 'Procedural Three.js'
+          : demo.referenceKind === 'authored' ? 'Three.js study' : extractVersion(demo.generatedWith) ?? CURRENT_VERSION,
+        referenceLabel: authoredStudy?.label ?? (demo.referenceKind === 'authored' ? 'Authored geometry'
+          : demo.referenceKind === 'model' ? 'Measured Model' : 'Image Reference'),
+        linkLabel: 'Open Live 3D Inspector',
+        viewLabel: 'Live 3D on open',
+      };
+    }),
   ].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
   const archiveCharacterCount = archiveEntries.filter((demo) => demo.subjectClass === 'character').length;
   const archiveObjectCount = archiveEntries.filter((demo) => demo.subjectClass === 'object').length;
@@ -370,13 +375,13 @@ export function renderWorkbench(
       <a class="archive-card${i === 0 ? ' archive-card-latest' : ''}" href="${demo.href}" data-archive-id="${demo.id}" data-archive-subject="${demo.subjectClass}" data-updated-at="${demo.updatedAt}">
         <div class="archive-card-surface">
           <figure class="archive-image">
-            <span class="archive-live mono">${escapeAttr(demo.imageLabel)}</span>
+            ${'authoredCaption' in demo && demo.authoredCaption ? '' : `<span class="archive-live mono">${escapeAttr(demo.imageLabel)}</span>`}
             <span class="archive-model-stage">
               <img src="${demo.referenceImage}" alt="${escapeAttr(demo.imageAlt)}" loading="lazy"
                    onerror="this.classList.add('missing')" />
             </span>
             <span class="archive-viewer-cue mono" aria-hidden="true">${escapeAttr(demo.linkLabel)}</span>
-            <figcaption class="mono">${String(i + 1).padStart(2, '0')} / ${demo.subjectClass}</figcaption>
+            <figcaption class="mono">${'authoredCaption' in demo && demo.authoredCaption ? escapeAttr(demo.authoredCaption) : `${String(i + 1).padStart(2, '0')} / ${demo.subjectClass}`}</figcaption>
           </figure>
           <div class="archive-copy">
             <div class="archive-card-head">
@@ -561,7 +566,7 @@ export function renderWorkbench(
             <a class="hero-source" id="wb-open-source" href="${initial.sourceUrl}" target="_blank" rel="noopener noreferrer" data-track-skip>View Source ↗</a>
           </div>
           <div class="hero-transform" aria-hidden="true">
-            <span>reference</span><i></i><span>factory.ts</span><i></i><span>runtime</span>
+            <span id="wb-ref-origin">reference</span><i></i><span>factory.ts</span><i></i><span>runtime</span>
           </div>
           <p class="wb-orbit-note mono" aria-hidden="true"><span></span> drag to orbit / click to inspect</p>
         </section>
@@ -801,6 +806,7 @@ export function renderWorkbench(
   const canvasMount = mount.querySelector<HTMLElement>('#wb-canvas')!;
   const refImg = mount.querySelector<HTMLImageElement>('#wb-ref-img')!;
   const refCaption = mount.querySelector<HTMLElement>('#wb-ref figcaption')!;
+  const refOrigin = mount.querySelector<HTMLElement>('#wb-ref-origin')!;
   const titleEl = mount.querySelector<HTMLElement>('#wb-title')!;
   const blurbEl = mount.querySelector<HTMLElement>('#wb-blurb')!;
   const specsEl = mount.querySelector<HTMLElement>('#wb-specs')!;
@@ -959,7 +965,10 @@ export function renderWorkbench(
     refImg.classList.remove('missing');
     refImg.src = metadata.referenceImage;
     refImg.alt = metadata.referenceAlt ?? `Reference image used to reconstruct ${metadata.title}`;
-    refCaption.textContent = metadata.referenceKind === 'authored' ? 'Rendered study / Authored geometry' : '01 / SOURCE IMAGE';
+    const authoredStudy = authoredStudyPresentation[metadata.id];
+    refCaption.textContent = authoredStudy?.label
+      ?? (metadata.referenceKind === 'authored' ? 'Rendered study / Authored geometry' : '01 / SOURCE IMAGE');
+    refOrigin.textContent = authoredStudy?.basis ?? 'reference';
     openFull.href = demoPath(metadata.id, BASE);
     copyLinkLabel.textContent = 'Copy Link';
     openSource.href = metadata.sourceUrl;
