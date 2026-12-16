@@ -260,7 +260,17 @@ export function reviewCases({ origin, showcase, ready, controls, screenshot, orb
       };
       const choose = name => page.locator(`button.part-item[data-part="${name}"]`).click();
       const isolate = () => page.getByRole('button', { name: 'Isolate', exact: true }).click();
-      const showAll = () => page.getByRole('button', { name: 'Show all', exact: true }).click();
+      const showAll = async ({ distance, target }) => {
+        await page.getByRole('button', { name: 'Show all', exact: true }).click();
+        // The host snaps out of its ease within 1e-3 of the saved pose. Sample
+        // that pose rather than assuming successive returns have no residual.
+        await page.waitForFunction(({ distance, target }) => {
+          const { camera, controls } = window.__IMG2THREEJS_VIEWER__;
+          return Math.abs(camera.position.distanceTo(controls.target) - distance) < .0011 &&
+            Math.hypot(controls.target.x - target[0], controls.target.y - target[1], controls.target.z - target[2]) < .0011;
+        }, { distance, target });
+        await settle(page, 2);
+      };
       await sample('closed');
       await ui.optics.click();
       await page.locator('#demo-tab-parts').click();
@@ -268,25 +278,20 @@ export function reviewCases({ origin, showcase, ready, controls, screenshot, orb
       await sample('cap-selected');
       await isolate();
       await sample('cap-isolated', 100);
-      await showAll();
-      await sample('optics-restored', 100);
+      await showAll(states['cap-selected']);
+      await sample('optics-restored');
       await choose(barrel);
       await isolate();
       await sample('barrel-isolated', 100);
-      await showAll();
+      await showAll(states['optics-restored']);
       await ui.slider.press('Home');
       await ui.slider.press('End');
       await choose(skirt);
+      const manualHome = await projection(page);
       await isolate();
       await sample('manual-cap-isolated', 100);
-      await showAll();
-      await sample('manual-cap-restored', 100);
-      // Part inspection owns its camera until Show all returns to the saved view.
-      await page.waitForFunction(() => {
-        const { camera, controls } = window.__IMG2THREEJS_VIEWER__;
-        return Math.abs(camera.position.distanceTo(controls.target) - 92) < .0008 &&
-          Math.hypot(controls.target.x, controls.target.y, controls.target.z - 20) < .0008;
-      });
+      await showAll(manualHome);
+      await sample('manual-cap-restored');
       await ui.reset.click();
       await sample('reset-after-isolation');
       await ui.fixed.click();
