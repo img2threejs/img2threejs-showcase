@@ -50,6 +50,7 @@ const vec = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const point = ([x,y,z]: number[]) => vec(x,y,z);
 const mix = (a:number,b:number,t:number) => a + (b-a)*t;
 const unit = (v:number) => max(0,min(1,v));
+const clampTint = (c:T.Color) => c.setRGB(unit(c.r),unit(c.g),unit(c.b));
 
 function random(seed: number) {
   return () => (seed = (Math.imul(seed,1664525)+1013904223)>>>0) / 4294967296;
@@ -179,7 +180,8 @@ class Batch {
   add(p:T.Vector3,u:number,v:number,shade=1) {
     this.positions.push(p.x,p.y,p.z);
     this.uv.push(u,v);
-    this.tints.push(shade,shade,shade);
+    const tint=unit(shade);
+    this.tints.push(tint,tint,tint);
   }
   quad(a:number,b:number,c:number,d:number) {
     this.indices.push(a,b,c,a,c,d);
@@ -277,7 +279,7 @@ function buildPot(root:T.Group,design:Shape) {
     o.updateMatrix();
     gravel.setMatrixAt(i,o.matrix);
     colour.setHex(husk?0xb99b58:i%7===0?0x957350:0x4d4033);
-    gravel.setColorAt(i,colour.multiplyScalar(.37+randomStone()*.9));
+    gravel.setColorAt(i,clampTint(colour.multiplyScalar(.37+randomStone()*.9)));
   }
   gravel.castShadow=gravel.receiveShadow=true;
   stone.add(gravel);
@@ -364,7 +366,7 @@ function buildLeader(tree:T.Group,design:Shape,bark:T.Material) {
     stem(b,p,tip,r*.41,r*.195,rand,5,12);
     const cut=new T.Mesh(new T.CircleGeometry(r*.194,12),bark);
     cut.name='Pruning scar '+h;
-    const colour=new Float32Array(13*3).fill(.36);
+    const colour=new Float32Array(cut.geometry.getAttribute('position').count*3).fill(.36);
     cut.geometry.setAttribute('color',new T.BufferAttribute(colour,3));
     cut.position.copy(tip);
     cut.quaternion.setFromUnitVectors(vec(0,0,1),tip.clone().sub(p).normalize());
@@ -457,10 +459,14 @@ function growPad(index:number,pad:Pad,junction:T.Vector3,tree:T.Group,joints:Joi
         const illumination=unit(.34+.75*h+.34*t+.21*dx);
         tint.multiplyScalar((.21+1.05*illumination)*(.53+.68*rand())*(index>10?.74:index%3===0?1.19:1));
         if(rand()<.004) tint.setHex(0xc4983b);
-        leaves.setColorAt(count++,tint);
+        leaves.setColorAt(count++,clampTint(tint));
       }
     }
     leaves.count=count;
+    // Export only populated instance colors, in the same order as the active transforms.
+    if(leaves.instanceColor && leaves.instanceColor.count!==count) {
+      leaves.instanceColor=new T.InstancedBufferAttribute(leaves.instanceColor.array.slice(0,count*3),3);
+    }
     leaves.castShadow=leaves.receiveShadow=true;
     spray.add(leaves);
     attach(spray,spray.name+'_Twigs',wood,bark);
