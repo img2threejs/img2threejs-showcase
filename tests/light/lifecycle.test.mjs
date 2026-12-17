@@ -2,11 +2,11 @@
 // preflight. Each test pairs the failing invariant with a positive control. Crash points, barriers
 // and late writes are injected only through tests/light/harness.mjs. Synthetic donors only.
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { light, lightHooked, lightIn, makeDonor, must, repo, sh } from './fixture.mjs';
+import { light, lightHooked, lightIn, makeDonor, must, repo, sh, slotOf } from './fixture.mjs';
 
 const opPath = (fx, slug) => path.join(fx.root, 'ops', `${slug}.json`);
 const readOp = (fx, slug) => JSON.parse(readFileSync(opPath(fx, slug), 'utf8'));
@@ -91,16 +91,79 @@ test('a retirement whose retained registration does not verify is never marked c
   assert.equal(light(fx, ['remove', 'zoom-lens']).status, 0);
 });
 
-test('custom path preflight is read-only: an occupied target creates no namespace', () => {
+test('one derived slot: donor and its linked worktree use <home>/.img2threejs-light-<inode>; no sibling root, no custom placement', () => {
   const fx = makeDonor();
+  // Legacy sibling of the superseded tool: reported, never used or required to be absent.
+  mkdirSync(path.join(fx.parent, 'donor.light'));
+  writeFileSync(path.join(fx.parent, 'donor.light/keep.txt'), 'old data');
   const occupied = path.join(fx.parent, 'occupied');
   mkdirSync(occupied);
-  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--path', occupied]);
+  const custom = light(fx, ['open', 'zoom-lens', '--no-install', '--path', occupied]);
+  assert.equal(custom.status, 64, custom.out);
+  assert.ok(!existsSync(fx.root), 'namespace created before the placement refusal');
+  const r = light(fx, ['open', 'zoom-lens', '--no-install']);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /donor\.light was made by an older light tool/);
+  assert.equal(fx.root, slotOf(fx.home, path.join(fx.donor, '.git')));
+  const marker = JSON.parse(readFileSync(path.join(fx.root, 'namespace.json'), 'utf8'));
+  assert.equal(marker.schemaVersion, 2);
+  assert.equal(marker.donorCommonDir, path.join(fx.donor, '.git'));
+  assert.equal(marker.root, fx.root);
+  assert.match(marker.birthtimeNs, /^[0-9]+$/);
+  assert.match(marker.namespace, /^[0-9a-f-]{36}$/);
+  assert.equal(readFileSync(path.join(fx.parent, 'donor.light/keep.txt'), 'utf8'), 'old data');
+  assert.deepEqual(must('ls', ['-A', fx.parent]).split('\n').filter(Boolean).sort(), ['donor', 'donor.light', 'home', 'occupied']);
+  // A linked worktree of the same clone resolves the same slot.
+  const linked = path.join(fx.parent, 'linked');
+  must('git', ['worktree', 'add', '-q', '--detach', linked, 'HEAD'], fx.donor);
+  const fromLinked = light({ ...fx, cwd: linked }, ['new', 'linked-box', 'Linked', 'object', '--no-install']);
+  assert.equal(fromLinked.status, 0, fromLinked.out);
+  assert.ok(existsSync(path.join(fx.root, 'trees/linked-box')));
+  assert.deepEqual(readdirSync(fx.home), [path.basename(fx.root)]);
+});
+
+test('a moved clone, a schema-1 root, an unreadable or conflicting slot and a promisor/shallow marker are refused before any write', () => {
+  const fx = makeDonor();
+  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
+  // Same-volume rename keeps the inode: the same slot is found and refused on path drift.
+  const moved = path.join(fx.parent, 'moved-donor');
+  renameSync(fx.donor, moved);
+  const before = must('ls', ['-AR', fx.root]);
+  const r = light({ ...fx, donor: moved }, ['list']);
   assert.notEqual(r.status, 0, r.out);
-  assert.match(r.out, /target-exists/);
-  assert.ok(!existsSync(fx.root), 'namespace created before the target preflight');
-  // Positive control: a free custom target works and creates the namespace.
-  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install', '--path', path.join(fx.parent, 'free')]).status, 0);
+  assert.match(r.out, /root-moved[\s\S]*move the clone back/);
+  assert.equal(must('ls', ['-AR', fx.root]), before, 'slot changed on refusal');
+  renameSync(moved, fx.donor);
+  assert.equal(light(fx, ['list']).status, 0, 'positive control after moving back');
+  // A schema-1 marker is legacy: left untouched.
+  const legacy = makeDonor();
+  mkdirSync(legacy.root);
+  writeFileSync(path.join(legacy.root, 'namespace.json'), JSON.stringify({ schemaVersion: 1 }));
+  assert.match(light(legacy, ['open', 'zoom-lens', '--no-install']).out, /legacy-root/);
+  assert.deepEqual(readdirSync(legacy.root), ['namespace.json']);
+  // Another slot in the home recording this clone's path (a different clone was there) blocks allocation.
+  const conflict = makeDonor();
+  const stale = path.join(conflict.home, '.img2threejs-light-1');
+  mkdirSync(stale);
+  writeFileSync(path.join(stale, 'namespace.json'), JSON.stringify({ schemaVersion: 2, donorCommonDir: path.join(conflict.donor, '.git'), inode: '1' }));
+  assert.match(light(conflict, ['open', 'zoom-lens', '--no-install']).out, /root-conflict/);
+  assert.ok(!existsSync(conflict.root));
+  writeFileSync(path.join(stale, 'namespace.json'), '{not json');
+  assert.match(light(conflict, ['open', 'zoom-lens', '--no-install']).out, /root-ambiguous/);
+  assert.ok(!existsSync(conflict.root));
+  // Healthy counterpart: a slot whose name does not match the exact pattern is ignored.
+  renameSync(stale, path.join(conflict.home, '.img2threejs-light-1.aside'));
+  assert.equal(light(conflict, ['open', 'zoom-lens', '--no-install']).status, 0);
+  // Marker-only promisor pack and a shallow file: refused with no slot or journal.
+  for (const [name, file] of [['promisor', 'objects/pack/pack-0000000000000000000000000000000000000000.promisor'], ['shallow', 'shallow']]) {
+    const bad = makeDonor();
+    mkdirSync(path.dirname(path.join(bad.donor, '.git', file)), { recursive: true });
+    writeFileSync(path.join(bad.donor, '.git', file), '');
+    const refused = light(bad, ['open', 'zoom-lens', '--no-install']);
+    assert.notEqual(refused.status, 0, refused.out);
+    assert.match(refused.out, name === 'promisor' ? /donor-promisor/ : /donor-shallow/);
+    assert.deepEqual(readdirSync(bad.home), [], `${name}: wrote into the home`);
+  }
 });
 
 test('an unsafe existing private directory (symlink) is refused before use', () => {
@@ -125,24 +188,26 @@ test('cold distinct creators: a creator that loses the namespace publication ado
   const fx = makeDonor();
   const log = path.join(fx.parent, 'winner.log');
   // Barrier: while A has assembled (not yet published) its root, B creates and publishes one.
-  const a = lightHooked(fx, { runAt: { point: 'root-before-publish', args: ['open', 'zoom-lens', '--no-install', '--root', fx.root], cwd: fx.donor, log } },
+  const a = lightHooked(fx, { runAt: { point: 'root-before-publish', args: ['open', 'zoom-lens', '--no-install'], cwd: fx.donor, log } },
     ['new', 'cold-a', 'Cold A', 'object', '--no-install']);
   assert.match(readFileSync(log, 'utf8'), /^status 0/, readFileSync(log, 'utf8'));
   assert.equal(a.status, 0, a.out);
   assert.equal(readOp(fx, 'cold-a').phase, 'ready');
   assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
-  assert.ok(!must('ls', ['-a', fx.parent]).includes('.pending-'), 'pending skeleton left behind');
+  assert.ok(!must('ls', ['-a', fx.home]).includes('.pending-'), 'pending skeleton left behind');
 });
 
 test('NUL-safe registrations: a root inside a linked worktree whose path has a newline is refused', () => {
   const fx = makeDonor();
   const linked = path.join(fx.parent, 'link\nwt');
   must('git', ['worktree', 'add', '-q', '--detach', linked, 'HEAD'], fx.donor);
-  const inside = path.join(linked, 'light-root');
-  const r = light({ ...fx, root: inside }, ['open', 'zoom-lens', '--no-install']);
+  // The account home inside a linked worktree (NUL-safe registration inventory) is refused.
+  const inside = path.join(linked, 'home-inside');
+  mkdirSync(inside);
+  const r = light({ ...fx, home: inside }, ['open', 'zoom-lens', '--no-install']);
   assert.notEqual(r.status, 0, r.out);
-  assert.match(r.out, /root-overlap/);
-  assert.ok(!existsSync(inside));
+  assert.match(r.out, /home-unsupported/);
+  assert.deepEqual(readdirSync(inside), []);
 });
 
 test('resume requires the full normalized request (install choice included)', () => {

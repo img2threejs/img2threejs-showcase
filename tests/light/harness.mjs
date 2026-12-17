@@ -2,6 +2,8 @@
 // test switches or paths from the environment; this file is the only place hooks are installed.
 //   node tests/light/harness.mjs '<scenario json>' <light CLI args...>
 // Scenario keys (all optional):
+//   home: "<dir>"                    disposable account home (tests never use the real one)
+//   cli: "<.../scripts/light/workspace.mjs>"  run that tool copy (e.g. a staged bootstrap) instead
 //   exitAfterPhase: "<phase>"        exit 75 right after that phase is journaled (simulated crash)
 //   exitAt: "<point>"                exit 75 at a named hook point (e.g. worktree-added, retire-after-move)
 //   holdOpen: ["<rel file>", ...]    open these files of the tree at retire-before-move ...
@@ -14,13 +16,15 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, writeSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const cli = path.join(here, '../../scripts/light/workspace.mjs');
+const self = fileURLToPath(import.meta.url);
 const [scenarioText, ...argv] = process.argv.slice(2);
 const scenario = JSON.parse(scenarioText);
-const store = await import('../../scripts/light/git-store.mjs');
+const cli = scenario.cli ?? path.join(here, '../../scripts/light/workspace.mjs');
+const store = await import(pathToFileURL(path.join(path.dirname(cli), 'git-store.mjs')).href);
+if (scenario.home && store.testHooks) store.testHooks.home = scenario.home;
 const handles = [];
 let passes = 0;
 let corruptPasses = 0;
@@ -33,7 +37,8 @@ if (store.testHooks) {
       for (const fd of handles) { writeSync(fd, scenario.lateWrite, fstatSync(fd).size); closeSync(fd); }
     }
     if (scenario.runAt?.point === point) {
-      const child = spawnSync(process.execPath, [cli, ...scenario.runAt.args], { cwd: scenario.runAt.cwd, encoding: 'utf8' });
+      // The barrier child runs under the same disposable home (and tool copy).
+      const child = spawnSync(process.execPath, [self, JSON.stringify({ home: scenario.home, cli: scenario.cli }), ...scenario.runAt.args], { cwd: scenario.runAt.cwd, encoding: 'utf8' });
       if (scenario.runAt.log) appendFileSync(scenario.runAt.log, `status ${child.status}\n${child.stdout}${child.stderr}`);
     }
     if (scenario.mkdirAt?.point === point) mkdirSync(scenario.mkdirAt.path);
@@ -46,7 +51,7 @@ if (store.testHooks) {
     if (scenario.exitAt === point) crash(`at ${point}`);
   };
 }
-const { run } = await import('../../scripts/light/workspace.mjs');
+const { run } = await import(pathToFileURL(cli).href);
 // Older code without run(): fall back to its main so red runs exercise the same CLI contract.
 if (run) await run(argv);
 else {

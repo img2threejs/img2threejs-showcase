@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { adminDigest, cli, env, files, foreignText, light, lightHooked, lightIn, makeDonor, must, sh } from './fixture.mjs';
+import { adminDigest, env, files, foreignText, light, lightArgv, lightHooked, lightIn, makeDonor, must, sh, slotOf } from './fixture.mjs';
 
 const framework = JSON.parse(readFileSync(new URL('../../scripts/light/framework.json', import.meta.url), 'utf8'));
 
@@ -101,34 +101,49 @@ test('refuses invalid, colliding and pre-existing targets without side effects',
   assert.notEqual(light(fx, ['new', 'zoom-lens', 'Dup', '--no-install']).status, 0, 'existing id must be refused');
   assert.match(light(fx, ['open', 'man-robot-studio', '--no-install']).out, /adapter-unimplemented/);
   assert.match(light(fx, ['open', 'coffee-house', '--no-install']).out, /pixi/);
+  // Custom placement is refused even when it names the derived location; nothing is created.
   const occupied = path.join(fx.parent, 'occupied');
   mkdirSync(occupied);
-  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--path', occupied]);
-  assert.notEqual(r.status, 0);
-  assert.match(r.out, /target-exists/);
+  for (const extra of [['--path', occupied], ['--path', path.join(fx.root, 'trees/zoom-lens')], ['--root', fx.root], ['--root', path.join(fx.parent, 'other-root')]]) {
+    const refused = light(fx, ['open', 'zoom-lens', '--no-install', ...extra]);
+    assert.equal(refused.status, 64, refused.out);
+    assert.match(refused.out, /not supported/);
+    assert.ok(!existsSync(fx.root), `${extra.join(' ')} created the private root`);
+  }
+  const envRoot = light(fx, ['open', 'zoom-lens', '--no-install'], { IMG2_LIGHT_ROOT: fx.root });
+  assert.equal(envRoot.status, 64, envRoot.out);
+  assert.match(envRoot.out, /IMG2_LIGHT_ROOT is not supported/);
+  assert.ok(!existsSync(fx.root));
   assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
   const again = light(fx, ['open', 'zoom-lens', '--no-install']);
   assert.notEqual(again.status, 0);
   assert.match(again.out, /slug-in-use/);
-  const inside = light(fx, ['new', 'inside-donor', '--no-install', '--path', path.join(fx.donor, 'x')]);
-  assert.notEqual(inside.status, 0);
-  assert.match(inside.out, /overlaps/);
-  const foreignRoot = path.join(fx.parent, 'foreign-root');
-  mkdirSync(foreignRoot);
-  writeFileSync(path.join(foreignRoot, 'keep.txt'), 'x');
-  const fr = sh(process.execPath, [cli, 'list', '--root', foreignRoot], fx.donor);
+  // An occupied canonical target (even an empty directory) is refused before any journal.
+  mkdirSync(path.join(fx.root, 'trees/occupied-box'));
+  const r = light(fx, ['new', 'occupied-box', 'Occupied', 'object', '--no-install']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.out, /target-exists/);
+  assert.ok(!existsSync(path.join(fx.root, 'ops/occupied-box.json')));
+  assert.deepEqual(readdirSync(path.join(fx.root, 'trees/occupied-box')), []);
+  // A slot directory without this tool's marker is never adopted.
+  const other = makeDonor();
+  mkdirSync(other.root);
+  writeFileSync(path.join(other.root, 'keep.txt'), 'x');
+  const fr = light(other, ['list']);
   assert.notEqual(fr.status, 0);
   assert.match(fr.out, /root-foreign/);
+  assert.deepEqual(readdirSync(other.root), ['keep.txt']);
 });
 
 test('borrowed (alternates) donors are refused with no copy fallback', () => {
   const fx = makeDonor();
   const borrowed = path.join(fx.parent, 'borrowed');
   must('git', ['clone', '-q', '--shared', fx.donor, borrowed]);
-  const r = sh(process.execPath, [cli, 'open', 'zoom-lens', '--no-install', '--root', path.join(fx.parent, 'root2')], borrowed);
+  const r = sh(process.execPath, lightArgv(fx, ['open', 'zoom-lens', '--no-install']), borrowed);
   assert.notEqual(r.status, 0);
   assert.match(r.out, /donor-alternates/);
-  assert.ok(!existsSync(path.join(fx.parent, 'root2/store.git')));
+  assert.ok(!existsSync(slotOf(fx.home, path.join(borrowed, '.git'))), 'a slot was created for the borrowed clone');
+  assert.deepEqual(readdirSync(fx.home), []);
 });
 
 for (const phase of ['reserved', 'registered', 'materialized', 'scaffolded']) {
@@ -166,9 +181,9 @@ test('registered-phase resume refuses unknown data and keeps it byte-for-byte', 
 test('concurrent creation of one slug has exactly one winner; distinct slugs both succeed', async () => {
   const fx = makeDonor();
   assert.equal(light(fx, ['list']).status, 0); // creates root + namespace
-  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install', '--path', path.join(fx.parent, 'warm')]).status, 0); // warm store
+  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0); // warm store
   const runOne = (args) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [cli, ...args, '--root', fx.root], { cwd: fx.donor, env });
+    const child = spawn(process.execPath, lightArgv(fx, args), { cwd: fx.donor, env });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });

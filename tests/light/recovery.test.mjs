@@ -8,7 +8,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { env, light, lightHooked, makeDonor, must, repo, sh } from './fixture.mjs';
+import { bootstrapUnderHarness, env, harness, light, lightHooked, makeDonor, must, repo, sh } from './fixture.mjs';
 import * as store from '../../scripts/light/git-store.mjs';
 
 const opPath = (fx, slug) => path.join(fx.root, 'ops', `${slug}.json`);
@@ -257,14 +257,14 @@ test('older-checkout bootstrap: refuses a partial/promisor clone before any obje
   const doc = readFileSync(path.join(repo, 'CONTRIBUTING.md'), 'utf8');
   // The documented block, indented under its list item, up to the usage example.
   const block = /<!-- light-bootstrap:start -->\n( *)```bash\n([\s\S]*?)\n *light_boot <commit/.exec(doc);
-  const fn = block[2].split('\n').map((line) => line.slice(block[1].length)).join('\n');
-  const run = (...args) => spawnSync('bash', ['-c', `${fn}\nlight_boot "$@"`, 'light_boot', ...args], { cwd: fx.donor, env, encoding: 'utf8' });
+  const fn = bootstrapUnderHarness(block[2].split('\n').map((line) => line.slice(block[1].length)).join('\n'));
+  const run = (...args) => spawnSync('bash', ['-c', `${fn}\nlight_boot "$@"`, 'light_boot', ...args], { cwd: fx.donor, env: { ...env, LIGHT_TEST_HARNESS: harness, LIGHT_TEST_HOME: fx.home }, encoding: 'utf8' });
   must('git', ['config', 'remote.origin.promisor', 'true'], fx.donor);
-  let r = run(fx.base, 'list', '--root', fx.root);
+  let r = run(fx.base, 'list');
   assert.notEqual(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stderr, /partial\/promisor clone/);
   must('git', ['config', '--unset', 'remote.origin.promisor'], fx.donor);
-  r = run(fx.base, 'list', '--root', fx.root);
+  r = run(fx.base, 'list');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /no light root/);
   assert.ok(!existsSync(fx.root));

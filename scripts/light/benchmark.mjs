@@ -7,6 +7,11 @@
 // Trace2, all-process write events and a measured quota volume are not collected here, so the
 // verdict is `foundation-only`, and `--final` refuses (exit 4) until that instrumentation exists.
 //
+// Boundary (e9273): workspaces now live in the one private root derived from each clone, so the
+// earlier per-run `--root` light side cannot run. Until the dedicated benchmark gate measures
+// independent clones with their derived roots, every run refuses (exit 4) before writing anything;
+// nothing here claims a light size, peak or first-write result.
+//
 // The full baseline needs a local clone of the donor, which production Git safety refuses
 // (protocol.allow=never). Only this benchmark's own disposable baseline setup re-enables the
 // `file` transport, per command; production gitEnv() is unchanged.
@@ -73,6 +78,7 @@ function main() {
   const resolved = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`], { cwd: donor, env: gitEnv(), encoding: 'utf8' });
   if (resolved.status !== 0 || resolved.stdout.trim() !== sha) die(2, `sha mismatch: ${sha} is not a commit in ${donor}`);
   if (process.argv.includes('--final')) die(4, 'missing instrumentation: Trace2, all-process first-write events and a quota-volume high-water mark are not collected by this foundation benchmark; the final peak gate stays unverified');
+  die(4, 'light side deferred: workspaces live in the one private root derived from each clone, so per-run light roots are unavailable until the dedicated benchmark gate; nothing was written');
   // Exclusive: never writes into a directory that appeared since the check (even an empty one).
   try { mkdirSync(out, { mode: 0o700 }); } catch (error) { die(64, `${out} could not be created exclusively (${error.code}); choose a fresh directory`); }
 

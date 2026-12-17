@@ -18,9 +18,9 @@ import { LightError, fail } from './selection.mjs';
 //
 // Production never sets this. The test harness (tests/light/harness.mjs) installs a callback to
 // simulate a crash at a named durable boundary or to act as a deterministic barrier (for example a
-// late write through an already-open handle). Nothing here reads paths or switches from the
-// process environment.
-export const testHooks = { at: null };
+// late write through an already-open handle), and may inject a disposable account home so tests
+// never touch the real one. Nothing here reads paths or switches from the process environment.
+export const testHooks = { at: null, home: null };
 export function hook(point, data) { if (testHooks.at) testHooks.at(point, data); }
 
 // ---------------------------------------------------------------- sandboxed git
@@ -85,15 +85,34 @@ export function donorIdentity(cwd) {
   const out = text(git(['rev-parse', '--path-format=absolute', '--git-common-dir', '--is-bare-repository', '--is-shallow-repository'], { cwd })).split('\n');
   const commonDir = realpathSync(out[0]);
   if (out[2] === 'true') fail('donor-shallow', 'shallow clone: light workspaces need a complete local clone (git fetch --unshallow in your own clone first)');
+  if (out[1] === 'true') fail('donor-unsupported', 'bare repository: run from a conventional clone with a checkout');
   const info = statSync(commonDir);
-  const mainTop = out[1] === 'true' || path.basename(commonDir) !== '.git' ? commonDir : path.dirname(commonDir);
-  return { commonDir, dev: info.dev, ino: info.ino, mainTop, cwd: realpathSync(cwd) };
+  // Lossless identity: bigint inode and birth time (a re-clone at the same path and inode differs).
+  const exact = statSync(commonDir, { bigint: true });
+  const mainTop = path.basename(commonDir) !== '.git' ? commonDir : path.dirname(commonDir);
+  return { commonDir, dev: info.dev, ino: info.ino, inode: exact.ino.toString(), birthtimeNs: exact.birthtimeNs.toString(), uid: info.uid, mainTop, cwd: realpathSync(cwd) };
 }
 
-/** Default persistent tool root: a dedicated sibling of the main checkout. */
-export function defaultRoot(donor) {
-  return path.join(path.dirname(donor.mainTop), `${path.basename(donor.mainTop)}.light`);
+/**
+ * The OS account's home directory from the user record (never $HOME, cwd or an override). Tests
+ * inject a disposable home through the harness only.
+ */
+export function accountHome() {
+  const raw = testHooks.home ?? os.userInfo().homedir;
+  let home;
+  try { home = realpathSync(raw); } catch { fail('home-unsupported', `account home ${raw} is not readable; nothing was changed`); }
+  const info = statSync(home);
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  if (!info.isDirectory() || (uid !== null && info.uid !== uid)) fail('home-unsupported', `account home ${home} is not a directory owned by this user; nothing was changed`);
+  return { home, dev: info.dev };
 }
+
+/** Exact name of a light slot in the account home; nothing else is ever treated as one. */
+export const slotPattern = /^\.img2threejs-light-[0-9]+$/;
+/** The one private root of this clone: keyed by the common dir's inode on the home volume. */
+export const slotRoot = (donor) => path.join(accountHome().home, `.img2threejs-light-${donor.inode}`);
+/** Where the superseded tool kept its root (a sibling of the checkout); reported, never used. */
+export const legacyRoot = (donor) => path.join(path.dirname(donor.mainTop), `${path.basename(donor.mainTop)}.light`);
 
 /** Read-only donor prerequisites; runs in the preflight, before any namespace or store write. */
 export function assertSupportedDonor(donor) {
@@ -111,8 +130,23 @@ export function assertSupportedDonor(donor) {
   for (const name of ['info/alternates', 'info/http-alternates']) {
     if (existsSync(path.join(objects, name))) fail('donor-alternates', `borrowed objects (${name}); use a complete clone`);
   }
+  // Markers alone count: a promisor pack or a shallow file means objects may be missing even when
+  // the configuration was edited.
+  if (existsSync(path.join(donor.commonDir, 'shallow'))) fail('donor-shallow', 'shallow clone (shallow file present); use a complete clone. Nothing was changed.');
+  const packs = path.join(objects, 'pack');
+  const promisor = existsSync(packs) ? readdirSync(packs).find((name) => name.endsWith('.promisor')) : null;
+  if (promisor) fail('donor-promisor', `partial/promisor clone (objects/pack/${promisor}); use a complete clone. Nothing was changed.`);
+  for (const name of ['info/grafts', 'objects/info/grafts']) {
+    if (existsSync(path.join(donor.commonDir, name))) fail('donor-unsupported', `${name} rewrites history; unsupported. Nothing was changed.`);
+  }
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  if (uid !== null && donor.uid !== uid) fail('donor-owner', `${donor.commonDir} is owned by another user; unsupported. Nothing was changed.`);
+  if (statSync(objects).dev !== donor.dev) fail('cross-device', `${objects} is on another volume than ${donor.commonDir}; unsupported. Nothing was changed.`);
   return objects;
 }
+
+/** Read-only proof, against the donor itself, that the base and all its objects are present. */
+export function verifyDonorBase(donor, base) { verifyConnected(donor.commonDir, base); }
 
 // ---------------------------------------------------------------- tool root / namespace
 
@@ -156,32 +190,62 @@ export function donorOwnedPaths(donor) {
 
 const rootDirs = ['locks', 'ops', 'trees', 'gen', 'deps', 'retired'];
 
-/** Write-free root resolution and validation. Returns { root, exists, identity }. */
-export function resolveRoot(rootArg, donor) {
-  const { canonical, exists } = canonicalPath(rootArg);
+/**
+ * Write-free resolution of this clone's one private root: `<account home>/.img2threejs-light-<inode
+ * of the common dir>`. The home must be on the clone's volume and outside every checkout. An
+ * existing slot is used only when its schema-2 marker records exactly this clone (path, device,
+ * inode, birth time, owner); a moved clone is refused (no rebind) and a schema-1 root is legacy.
+ * Returns { root, exists, store, identity }.
+ */
+export function resolveRoot(donor) {
+  const { home, dev } = accountHome();
   for (const owned of donorOwnedPaths(donor)) {
-    if (inside(canonical, owned) || inside(owned, canonical)) fail('root-overlap', `light root ${canonical} overlaps donor-owned path ${owned}`);
+    if (inside(home, owned)) fail('home-unsupported', `account home ${home} is inside the clone path ${owned}; unsupported. Nothing was changed.`);
   }
-  const identity = { schemaVersion: 1, donorCommonDir: donor.commonDir, dev: donor.dev, ino: donor.ino };
-  if (exists) {
-    if (!statSync(canonical).isDirectory()) fail('root-foreign', `${canonical} is not a directory`);
-    const marker = path.join(canonical, 'namespace.json');
-    let markerInfo = lstatSync(marker, { throwIfNoEntry: false });
-    // A concurrent cold creator claims the root and publishes its marker immediately after; wait
-    // briefly for that, never adopt a directory that stays without a marker.
-    for (let i = 0; !markerInfo && i < 30 && isEmptyOwnDir(canonical); i++) {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-      markerInfo = lstatSync(marker, { throwIfNoEntry: false });
+  if (dev !== donor.dev) fail('cross-device', `the clone (${donor.commonDir}) and the account home (${home}) are on different volumes; light workspaces need the clone on the home volume. Nothing was changed.`);
+  const root = path.join(home, `.img2threejs-light-${donor.inode}`);
+  const identity = { schemaVersion: 2, donorCommonDir: donor.commonDir, dev: donor.dev, ino: donor.ino, inode: donor.inode, birthtimeNs: donor.birthtimeNs, uid: donor.uid, root };
+  const info = lstatSync(root, { throwIfNoEntry: false });
+  if (!info) return { root, exists: false, store: path.join(root, 'store.git'), identity };
+  if (!info.isDirectory() || realpathSync(root) !== root) fail('root-unsafe', `${root} is not a real directory; nothing was changed`);
+  const marker = path.join(root, 'namespace.json');
+  let markerInfo = lstatSync(marker, { throwIfNoEntry: false });
+  // A concurrent cold creator publishes the marker with the directory; wait briefly for that,
+  // never adopt a directory that stays without a marker.
+  for (let i = 0; !markerInfo && i < 30 && isEmptyOwnDir(root); i++) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    markerInfo = lstatSync(marker, { throwIfNoEntry: false });
+  }
+  if (!markerInfo) fail('root-foreign', `${root} exists without a namespace marker; refusing to adopt it (even empty paths are never adopted). Nothing was changed.`);
+  if (!markerInfo.isFile()) fail('root-unsafe', `${marker} is not a regular file; refusing to use ${root}`);
+  let known;
+  try { known = readJsonFile(marker); } catch { fail('root-foreign', `${marker} is unreadable; nothing was changed`); }
+  if (known.schemaVersion !== 2) fail('legacy-root', `${root} was written by an older light tool (schema ${known.schemaVersion}); it is left untouched. Use that version for it.`);
+  if (known.inode !== identity.inode || known.dev !== identity.dev || known.birthtimeNs !== identity.birthtimeNs || known.uid !== identity.uid || known.root !== root) {
+    fail('root-foreign', `${root} belongs to another clone (recorded ${known.donorCommonDir}, inode ${known.inode}, born ${known.birthtimeNs}); nothing was changed`);
+  }
+  if (known.donorCommonDir !== donor.commonDir) {
+    fail('root-moved', `${root} belongs to this clone as it was recorded at ${known.donorCommonDir}; it is now at ${donor.commonDir}. Nothing was changed: move the clone back to continue (there is no automatic rebind); your workspaces and their branches stay under ${root}.`);
+  }
+  return { root, exists: true, store: path.join(root, 'store.git'), identity: known };
+}
+
+/**
+ * Before a new slot is allocated: every other exact-name slot in the home must have a readable
+ * marker, and none may record this clone's path (a different clone was there; its store is never
+ * inherited, and a new slot beside it would hide it).
+ */
+export function assertSlotFree(donor, root) {
+  const home = path.dirname(root);
+  for (const name of readdirSync(home).filter((entry) => slotPattern.test(entry) && path.join(home, entry) !== root)) {
+    let known;
+    try { known = readJsonFile(path.join(home, name, 'namespace.json')); } catch {
+      fail('root-ambiguous', `${path.join(home, name)} has no readable marker; cannot prove it does not belong to this clone. Nothing was changed.`);
     }
-    if (!markerInfo) fail('root-foreign', `${canonical} exists without a namespace marker; refusing to adopt it (even empty paths are never adopted)`);
-    if (!markerInfo.isFile()) fail('root-unsafe', `${marker} is not a regular file; refusing to use ${canonical}`);
-    const known = readJsonFile(marker);
-    // A moved donor keeps device+inode; a different clone with the same path does not.
-    if (known.dev !== donor.dev || known.ino !== donor.ino) {
-      fail('root-foreign', `${canonical} belongs to clone ${known.donorCommonDir} (dev ${known.dev}, inode ${known.ino}), not ${donor.commonDir}`);
+    if (known.donorCommonDir === donor.commonDir) {
+      fail('root-conflict', `${path.join(home, name)} records a different clone at ${donor.commonDir} (inode ${known.inode}); it is not inherited and nothing was changed. Inspect it, or move it aside if you no longer need it.`);
     }
   }
-  return { root: canonical, exists, store: path.join(canonical, 'store.git'), identity };
 }
 
 function isEmptyOwnDir(dir) {
@@ -214,11 +278,12 @@ export function assertPrivateLayout(root) {
  * claim adopts the winner's root only after the same validation (marker identity), and removes
  * exactly the files it created itself.
  */
-export function openRoot(rootArg, donor) {
-  let resolved = resolveRoot(rootArg, donor);
+export function openRoot(donor) {
+  let resolved = resolveRoot(donor);
   const real = resolved.root;
   if (!resolved.exists) {
-    if (!existsSync(path.dirname(real))) fail('invalid-path', `parent of light root ${real} does not exist`);
+    assertSlotFree(donor, real);
+    resolved = { ...resolved, identity: { ...resolved.identity, namespace: randomUUID() } };
     const pending = path.join(path.dirname(real), `.${path.basename(real)}.pending-${randomUUID()}`);
     mkdirSync(pending, { mode: 0o700 });
     for (const dir of rootDirs) mkdirSync(path.join(pending, dir), { mode: 0o700 });
@@ -240,7 +305,7 @@ export function openRoot(rootArg, donor) {
       fsyncDir(path.dirname(real));
     } else {
       discard();
-      resolved = resolveRoot(rootArg, donor);
+      resolved = resolveRoot(donor);
       if (!resolved.exists) fail('root-foreign', `${real} appeared during publication and is not a light root`);
     }
   }

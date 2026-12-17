@@ -7,8 +7,10 @@
 // Inside a light workspace:
 //   npm run light:sync | light:dev | light:build | light:preview | light:export [-- --out <dir>]
 //
-// Options: --root <dir> --base <ref> --path <dir> --branch <name> --no-install --resume <operationId>
-//          --deps <dir> (use an existing node_modules parent instead of the private install) --port <n>
+// Options: --base <ref> --branch <name> --no-install --resume <operationId> --port <n>
+//          --deps <dir> (use an existing node_modules parent instead of the private install)
+// Workspaces always live under one private root derived from the clone:
+// <account home>/.img2threejs-light-<inode of the clone's .git>; there is no custom root or path.
 // Built-in modules only until dependencies are installed. Never writes to the donor clone.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -20,20 +22,23 @@ import {
 } from './selection.mjs';
 import {
   acquire, assertPrivateLayout, assertRetirable, assertSupportedDonor, branchTip, canonicalPath, createWorktree,
-  defaultRoot, dirtyEntries, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
-  openRoot, readJsonFile, readOp, registrations, resolveBase, resolveRoot, retainedTreePath, treeIO, validateBranch, validateSlug,
+  dirtyEntries, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
+  legacyRoot, openRoot, readJsonFile, readOp, registrations, resolveBase, resolveRoot, verifyDonorBase, retainedTreePath, treeIO, validateBranch, validateSlug,
   validateTarget, verifyOwnedWorktree, verifyRetained, writeJsonAtomic, gitEnv,
 } from './git-store.mjs';
 
-const valueFlags = new Set(['--root', '--base', '--path', '--branch', '--resume', '--deps', '--port', '--out']);
+const valueFlags = new Set(['--base', '--branch', '--resume', '--deps', '--port', '--out']);
+const placement = 'workspaces always live under the private root derived from this clone (npm run light -- list prints it); nothing was changed';
 export function parseArgs(argv) {
   const args = { _: [], install: true };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--root' || arg === '--path' || arg.startsWith('--root=') || arg.startsWith('--path=')) fail('usage', `${arg.split('=')[0]} is not supported: ${placement}`);
     if (arg === '--no-install') args.install = false;
     else if (arg === '--json') args.json = true;
     else if (valueFlags.has(arg)) {
       if (i + 1 >= argv.length) fail('usage', `${arg} needs a value`);
+      if (args[arg.slice(2)] !== undefined) fail('usage', `${arg} given twice`);
       args[arg.slice(2)] = argv[++i];
     } else if (arg.startsWith('--')) fail('usage', `unknown option ${arg}`);
     else args._.push(arg);
@@ -101,7 +106,11 @@ export function installDeps(ctx, op) {
 
 // ---------------------------------------------------------------- context discovery
 
-const rootArg = (args, donor) => args.root ?? process.env.IMG2_LIGHT_ROOT ?? defaultRoot(donor);
+/** The superseded sibling root is reported, never used, migrated or required to be absent. */
+function warnLegacy(donor) {
+  const old = legacyRoot(donor);
+  if (lstatSync(old, { throwIfNoEntry: false })) console.error(`light: note: ${old} was made by an older light tool; this version never reads or changes it. Use that version for it.`);
+}
 
 /** Inside a light worktree: find its private store, root and operation record. */
 function workspaceContext(args, { phases = ['ready'] } = {}) {
@@ -113,6 +122,8 @@ function workspaceContext(args, { phases = ['ready'] } = {}) {
   }
   assertPrivateLayout(root);
   const identity = readJsonFile(path.join(root, 'namespace.json'));
+  // In-tree commands validate the marker of the root they are in; they never re-derive the home.
+  if (identity.schemaVersion !== 2 || identity.root !== root) fail('legacy-root', `${root} was not made by this light tool version (schema ${identity.schemaVersion}); it is left untouched. Use the version that made it.`);
   const ctx = { root, store: common, identity };
   const ops = readdirSync(path.join(root, 'ops'), { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
     .map((entry) => readJsonFile(path.join(root, 'ops', entry.name)));
@@ -275,8 +286,7 @@ const resumeCommand = (ctx, op) => {
   const q = JSON.stringify;
   const o = op.options ?? { kind: op.kind, title: op.title, subjectClass: op.kind === 'new' ? op.subjectClass : null, install: true };
   return ['npm run light --', op.kind, op.slug, ...(o.title ? [q(o.title)] : []), ...(o.subjectClass ? [o.subjectClass] : []),
-    '--root', q(ctx.root), '--base', op.base, ...(op.branch !== `light/${op.slug}` ? ['--branch', q(op.branch)] : []),
-    ...(o.path ? ['--path', q(o.path)] : op.target !== path.join(ctx.root, 'trees', op.slug) ? ['--path', q(op.target)] : []),
+    '--base', op.base, ...(op.branch !== `light/${op.slug}` ? ['--branch', q(op.branch)] : []),
     ...(o.install === false ? ['--no-install'] : []), ...(o.deps ? ['--deps', q(o.deps)] : []), '--resume', op.operation].join(' ');
 };
 
@@ -288,20 +298,18 @@ async function create(kind, args) {
   // 1. Complete read-only preflight: donor support, root, private layout, root device, base, branch,
   //    target, explicit dependency root, selection and any existing operation. Nothing is created
   //    unless every check that can be known before writing passes.
-  const objects = assertSupportedDonor(donor);
-  const resolved = resolveRoot(rootArg(args, donor), donor);
+  assertSupportedDonor(donor);
+  const resolved = resolveRoot(donor);
   if (resolved.exists) assertPrivateLayout(resolved.root);
-  if (statSync(objects).dev !== statSync(canonicalPath(resolved.root).existing).dev) {
-    fail('cross-device', `donor objects (${objects}) and light root (${resolved.root}) are on different filesystems; use --root on the same volume. Nothing was changed.`);
-  }
+  warnLegacy(donor);
   const pre = { root: resolved.root, store: resolved.store, identity: resolved.identity };
   const base = resolveBase(donor, args.base ?? 'HEAD');
   const branch = validateBranch(null, args.branch ?? `light/${slug}`);
-  const requested = canonicalPath(args.path ?? path.join(resolved.root, 'trees', slug)).canonical;
+  const requested = canonicalPath(path.join(resolved.root, 'trees', slug)).canonical;
   // Full normalized options: a resume must repeat exactly the same request, install choice included.
   const options = {
     kind, slug, title: title ?? null, subjectClass: kind === 'new' ? (subjectClass ?? 'object') : null, base, branch,
-    path: args.path ? requested : null, install: args.install, deps: args.deps ? canonicalPath(args.deps).canonical : null,
+    install: args.install, deps: args.deps ? canonicalPath(args.deps).canonical : null,
   };
   const fingerprint = sha256(JSON.stringify(options));
   // An explicit dependency root is validated against the pinned lockfile read from the donor's
@@ -328,11 +336,13 @@ async function create(kind, args) {
     if (prior && !terminal.has(prior.phase)) fail('slug-in-use', `${slug} already has operation ${prior.operation} in phase ${prior.phase} at ${prior.target}. Use --resume ${prior.operation}, npm run light -- remove ${slug}, or npm run light -- list.`);
     validateTarget(pre, donor, requested);
     assertBranchFree(pre, branch);
+    // Every object the base needs, proven present in the donor itself before any write.
+    verifyDonorBase(donor, base);
   }
   const operation = args.resume ?? randomUUID();
   // 2. Only now publish the namespace and take the operation-bound reservations. The slug lease
   //    carries the request (intent), so an interruption before the first journal record is listed.
-  const ctx = openRoot(rootArg(args, donor), donor);
+  const ctx = openRoot(donor);
   const takeover = args.resume ? { operation } : null;
   const release = acquire(ctx.root, `slug-${slug}`, operation, { takeover, intent: { slug, fingerprint, options } });
   const held = [];
@@ -430,7 +440,9 @@ async function create(kind, args) {
 
 function list(args) {
   const donor = donorIdentity(process.cwd());
-  const resolved = resolveRoot(rootArg(args, donor), donor); // write-free
+  assertSupportedDonor(donor);
+  const resolved = resolveRoot(donor); // write-free
+  warnLegacy(donor);
   if (!resolved.exists) { log(`light: no light root at ${resolved.root} (nothing created)`); return 0; }
   const ctx = { root: resolved.root, store: resolved.store, identity: resolved.identity };
   const records = [];
@@ -453,10 +465,10 @@ function list(args) {
     else if (op.phase === 'ready') hint = `cd ${q(op.target)}`;
     else if (op.phase === 'retiring') {
       const where = lstatSync(r.tree, { throwIfNoEntry: false }) ? `tree already retained at ${r.tree}` : `tree still at ${r.from}, destination ${r.tree} recorded`;
-      hint = `retirement paused (${where}; nothing deleted). Continue: npm run light -- remove ${op.slug} --root ${q(ctx.root)}`;
+      hint = `retirement paused (${where}; nothing deleted). Continue: npm run light -- remove ${op.slug}`;
     } else if (op.phase === 'retired') {
-      hint = `workspace retained at ${q(r.tree)} (registered on ${op.branch}); generated data ${r.generated && existsSync(r.generated) ? `retained at ${q(r.generated)}` : 'absent'}. Restore: npm run light -- restore ${op.slug} --root ${q(ctx.root)}`;
-    } else if (op.phase === 'restoring') hint = `restore paused; continue: npm run light -- restore ${op.slug} --root ${q(ctx.root)}`;
+      hint = `workspace retained at ${q(r.tree)} (registered on ${op.branch}); generated data ${r.generated && existsSync(r.generated) ? `retained at ${q(r.generated)}` : 'absent'}. Restore: npm run light -- restore ${op.slug}`;
+    } else if (op.phase === 'restoring') hint = `restore paused; continue: npm run light -- restore ${op.slug}`;
     else if (op.phase === 'removed') hint = `branch kept: git --git-dir ${q(ctx.store)} log ${op.branch}${op.retired ? `; generated data retained at ${op.retired}` : ''}`;
     else hint = `interrupted: ${resumeCommand(ctx, op)}`;
     log(`${op.slug}\t${op.phase}\t${op.target}\tgitdir ${op.gitdir ?? '-'}\t${op.branch}@${tip?.slice(0, 12) ?? '-'}\tbase ${op.base}\toperation ${op.operation}\t${hint}`);
@@ -468,7 +480,7 @@ function list(args) {
     const journaled = records.some((op) => !op.archived && op.operation === o?.operation);
     let hint = lease.state === 'gone' ? 'owner proven gone; recovered by the next command of the same operation'
       : lease.state === 'live' ? 'owner running' : 'owner state cannot be proven; it is never taken over automatically. If no light process is running on this host, inspect the owner record';
-    if (o?.intent?.options && !journaled && lease.state !== 'live') hint = `interrupted before its journal: ${resumeCommand(ctx, { ...o.intent.options, kind: o.intent.options.kind, options: o.intent.options, operation: o.operation, target: o.intent.options.path ?? path.join(ctx.root, 'trees', o.intent.slug) })}`;
+    if (o?.intent?.options && !journaled && lease.state !== 'live') hint = `interrupted before its journal: ${resumeCommand(ctx, { ...o.intent.options, kind: o.intent.options.kind, options: o.intent.options, operation: o.operation, target: path.join(ctx.root, 'trees', o.intent.slug) })}`;
     log(`lease\t${lease.name}\t${lease.state}${lease.recovering ? ' (recovery in progress)' : ''}\toperation ${o?.operation ?? '-'}\tpid ${o?.pid ?? '-'} on ${o?.host ?? '-'} since ${o?.startedAt ?? '-'}\t${hint}`);
   }
   return records.length;
@@ -476,7 +488,8 @@ function list(args) {
 
 /** Existing root for a lifecycle command on one slug (never creates anything). */
 function existingRoot(args, donor) {
-  const resolved = resolveRoot(rootArg(args, donor), donor);
+  assertSupportedDonor(donor);
+  const resolved = resolveRoot(donor);
   if (!resolved.exists) fail('unknown-workspace', `no light root at ${resolved.root}`);
   assertPrivateLayout(resolved.root);
   return { root: resolved.root, store: resolved.store, identity: resolved.identity };
@@ -512,7 +525,7 @@ async function remove(args) {
       const plan = {
         from: op.target, tree: retainedTreePath(ctx, op), generated: path.join(ctx.root, 'retired', `${slug}-gen-${op.operation}-${randomUUID().slice(0, 8)}`),
         gitdir: op.gitdir, branch: op.branch, tip: branchTip(ctx, op.branch), startedAt: new Date().toISOString(),
-        recovery: `npm run light -- restore ${slug} --root ${JSON.stringify(ctx.root)}`,
+        recovery: `npm run light -- restore ${slug}`,
       };
       if (lstatSync(plan.tree, { throwIfNoEntry: false }) || lstatSync(plan.generated, { throwIfNoEntry: false })) fail('retire-ambiguous', `retained destination for ${slug} already exists; nothing was changed`);
       journal(ctx, op, 'retiring', { retirement: plan });
@@ -767,6 +780,7 @@ async function serve(role, ctx, seen, deps, tools, port) {
 }
 
 export async function main(argv) {
+  if (process.env.IMG2_LIGHT_ROOT !== undefined) fail('usage', `IMG2_LIGHT_ROOT is not supported: ${placement}`);
   const args = parseArgs(argv);
   const command = args._[0];
   switch (command) {
