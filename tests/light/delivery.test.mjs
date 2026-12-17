@@ -51,6 +51,27 @@ test('export CLI writes the same bytes and never overwrites', () => {
   assert.notEqual(lightIn(tree, ['export', '--out', outDir, ...deps]).status, 0);
 });
 
+test('export refuses output inside the donor, the workspace or the private root before writing', () => {
+  for (const out of [path.join(fx.donor, 'exported'), path.join(tree, 'exported'), path.join(fx.root, 'exported')]) {
+    const r = lightIn(tree, ['export', '--out', out, ...deps]);
+    assert.notEqual(r.status, 0, `${out}: ${r.out}`);
+    assert.match(r.out, /output-overlap/);
+    assert.ok(!existsSync(out), `${out} was created`);
+  }
+});
+
+test('sync never reuses a generation whose bytes no longer match its manifest', () => {
+  const genRoot = path.join(fx.root, 'gen/zoom-lens');
+  const { generation } = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8'));
+  const victim = path.join(genRoot, 'generations', generation, 'serve/src/demos/zoom-lens/parts.ts');
+  const good = readFileSync(victim);
+  writeFileSync(victim, Buffer.concat([good, Buffer.from('\n// tampered\n')]));
+  const r = lightIn(tree, ['sync', ...deps]);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /quarantined/);
+  assert.deepEqual(readFileSync(victim), good, 'tampered generation was reused');
+});
+
 function serve(command) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, command, '--port', '0', ...deps], { cwd: tree, env });
@@ -124,6 +145,26 @@ test('sync: dirty bytes win, a deleted selected file fails closed and keeps the 
   assert.ok(readdirSync(path.join(genRoot, 'generations')).includes(first), 'previous good generation retained');
 });
 
+test('dev: an edit publishes a new validated generation; the served one is never mutated in place', async () => {
+  const server = await serve('dev');
+  const genRoot = path.join(fx.root, 'gen/zoom-lens');
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  try {
+    const first = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
+    const served = path.join(genRoot, 'generations', first, 'serve/src/demos/zoom-lens/parts.ts');
+    const before = readFileSync(served);
+    appendFileSync(file, '\n// hmr edit 379\n');
+    let body = '';
+    for (let i = 0; i < 100 && !body.includes('hmr edit 379'); i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      try { body = await (await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).text(); } catch { body = ''; }
+    }
+    assert.ok(body.includes('hmr edit 379'), `edit not adopted: ${server.log()}`);
+    assert.deepEqual(readFileSync(served), before, 'previous generation bytes changed in place');
+    assert.notEqual(JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation, first);
+  } finally { await stop(server); }
+});
+
 test('remove refuses while edits exist and removes owned generated data once clean', () => {
   let r = light(fx, ['remove', 'zoom-lens']);
   assert.notEqual(r.status, 0);
@@ -135,6 +176,6 @@ test('remove refuses while edits exist and removes owned generated data once cle
     assert.equal(r.status, 0, r.out);
     assert.ok(!existsSync(tree));
     assert.ok(!existsSync(path.join(fx.root, 'gen/zoom-lens')));
-    assert.match(r.out, /generated data removed/);
+    assert.match(r.out, /generated data retained at /);
   });
 });

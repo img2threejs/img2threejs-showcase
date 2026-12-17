@@ -46,7 +46,7 @@
     "light:build": "node scripts/light/workspace.mjs build",
     "light:preview": "node scripts/light/workspace.mjs preview",
     "light:export": "node scripts/light/workspace.mjs export",
-    "test:light": "node --test --test-concurrency=1 tests/light/selection.test.mjs tests/light/git.test.mjs tests/light/delivery.test.mjs"
+    "test:light": "node --test --test-concurrency=1 tests/light/selection.test.mjs tests/light/git.test.mjs tests/light/delivery.test.mjs tests/light/repair.test.mjs"
   },
   "dependencies": {
     "meshoptimizer": "~0.18.1",

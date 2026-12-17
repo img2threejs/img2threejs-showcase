@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
@@ -90,4 +91,16 @@ test('graph walk refuses non-finite edges', () => {
 test('sparse patterns are literal and anchored', () => {
   assert.equal(sparsePatterns(['a/b.ts']), '/a/b.ts\n');
   for (const bad of ['a/*.ts', 'a/[x].ts', '!a', '#a', 'a b']) assert.throws(() => sparsePatterns([bad]));
+});
+
+test('pinned pre-install selection equals the AST-derived descriptor for every eligible id', () => {
+  for (const [id, pinned] of Object.entries(eligibility.entries).filter(([, d]) => d.status === 'eligible')) {
+    assert.ok(pinned.preinstall, `${id} has no pinned pre-install selection`);
+    const d = describe(ts, io, id, framework);
+    assert.deepEqual(pinned.preinstall.runtimeFiles, d.runtimeFiles.filter((name) => !framework.host['three:ordinary'].includes(name)), id);
+    assert.deepEqual(pinned.preinstall.runtimeAssets, d.runtimeAssets, id);
+    for (const name of [...pinned.preinstall.runtimeFiles, ...pinned.preinstall.runtimeAssets]) {
+      assert.equal(pinned.preinstall.sha256[name], createHash('sha256').update(readFileSync(`${repo}/${name}`)).digest('hex'), name);
+    }
+  }
 });

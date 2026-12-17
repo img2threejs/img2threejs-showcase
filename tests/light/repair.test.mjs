@@ -1,0 +1,143 @@
+// Repair round 1 behavioural tests (review a5cc8032). Each test pairs a positive control with the
+// failing invariant. Synthetic, remote-less donors only; no network, owner data or credentials.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { env, light, makeDonor, must, repo, sh } from './fixture.mjs';
+
+const opPath = (fx, slug) => path.join(fx.root, 'ops', `${slug}.json`);
+
+test('list is write-free: no light root is created by discovery', () => {
+  const fx = makeDonor();
+  const r = light(fx, ['list']);
+  assert.equal(r.status, 0, r.out);
+  assert.ok(!existsSync(fx.root), 'list created the light root');
+  // Positive control: a real lifecycle command does create it.
+  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
+  assert.ok(existsSync(path.join(fx.root, 'namespace.json')));
+  const listed = light(fx, ['list']);
+  assert.equal(listed.status, 0, listed.out);
+  assert.match(listed.out, /zoom-lens\tready/);
+  assert.match(listed.out, /gitdir /, 'list must print the per-tree gitdir');
+});
+
+test('a root inside a registered linked worktree is refused before any write', () => {
+  const fx = makeDonor();
+  const linked = path.join(fx.parent, 'linked');
+  must('git', ['worktree', 'add', '-q', '--detach', linked, 'HEAD'], fx.donor);
+  const inside = path.join(linked, 'light-root');
+  const r = light({ ...fx, root: inside }, ['open', 'zoom-lens', '--no-install']);
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /root-overlap/);
+  assert.ok(!existsSync(inside), 'root was created inside a registered worktree');
+  // Positive control: a sibling root on the same volume works.
+  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
+});
+
+test('new refuses a slug whose directory already exists at the pinned base (not catalogued) before reserving', () => {
+  const fx = makeDonor({ extra: { 'src/demos/ghost/stray.ts': 'export const stray = 1;\n' } });
+  const r = light(fx, ['new', 'ghost', 'Ghost', 'object', '--no-install']);
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /slug-taken/);
+  assert.ok(!existsSync(opPath(fx, 'ghost')), 'operation journaled for a taken slug');
+  assert.ok(!existsSync(path.join(fx.root, 'trees/ghost')), 'materialized a taken slug');
+  // Positive control: a genuinely new slug scaffolds, and only the exact new factory is selected.
+  const ok = light(fx, ['new', 'fresh-one', 'Fresh', 'object', '--no-install']);
+  assert.equal(ok.status, 0, ok.out);
+  const sparse = readFileSync(path.join(JSON.parse(readFileSync(opPath(fx, 'fresh-one'), 'utf8')).gitdir, 'info/sparse-checkout'), 'utf8');
+  assert.ok(!sparse.split('\n').some((line) => line.endsWith('/')), `directory pattern in sparse set:\n${sparse}`);
+});
+
+test('a branch-collision loser leaves no reservation, operation or worktree', () => {
+  const fx = makeDonor();
+  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
+  const r = light(fx, ['new', 'clash', 'Clash', 'object', '--no-install', '--branch', 'light/zoom-lens']);
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /branch-exists/);
+  assert.ok(!existsSync(opPath(fx, 'clash')), 'loser journaled an operation');
+  assert.ok(!existsSync(path.join(fx.root, 'trees/clash')));
+});
+
+test('concurrent contenders for one custom target: exactly one wins, the loser leaves nothing', async () => {
+  const fx = makeDonor();
+  assert.equal(light(fx, ['list']).status, 0);
+  // Warm the private store first so both contenders race on the target, not the store lock.
+  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
+  const target = path.join(fx.parent, 'shared-target');
+  const run = (slug) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(repo, 'scripts/light/workspace.mjs'), 'new', slug, slug, 'object', '--no-install', '--path', target, '--root', fx.root], { cwd: fx.donor, env });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+    child.on('exit', (status) => resolve({ slug, status, out }));
+  });
+  const results = await Promise.all([run('racer-a'), run('racer-b')]);
+  const winners = results.filter((item) => item.status === 0);
+  assert.equal(winners.length, 1, results.map((item) => item.out).join('\n---\n'));
+  const loser = results.find((item) => item.status !== 0);
+  assert.ok(!existsSync(opPath(fx, loser.slug)), `loser ${loser.slug} left an operation record: ${loser.out}`);
+});
+
+test('remove never recursively deletes generated data: unknown nested files are retained and reported', () => {
+  const fx = makeDonor();
+  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
+  const op = JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8'));
+  const gen = path.join(fx.root, 'gen/zoom-lens');
+  mkdirSync(path.join(gen, 'dist/abc/nested'), { recursive: true });
+  writeFileSync(path.join(gen, 'owner.json'), JSON.stringify({ operation: op.operation, slug: 'zoom-lens', target: op.target }));
+  writeFileSync(path.join(gen, 'dist/abc/nested/user-notes.txt'), 'private user bytes');
+  const r = light(fx, ['remove', 'zoom-lens']);
+  assert.equal(r.status, 0, r.out);
+  const m = /generated data retained at (\S+)/.exec(r.out);
+  assert.ok(m, `no retained-path report: ${r.out}`);
+  assert.equal(readFileSync(path.join(m[1], 'dist/abc/nested/user-notes.txt'), 'utf8'), 'private user bytes');
+  assert.equal(must('git', ['--git-dir', path.join(fx.root, 'store.git'), 'rev-parse', 'light/zoom-lens']).trim(), fx.base, 'branch kept');
+});
+
+test('open --no-install works in a clean clone without node_modules (built-in-only bootstrap)', () => {
+  const fx = makeDonor();
+  // Positive control: the clean donor has no dependency tree anywhere above it.
+  assert.ok(!existsSync(path.join(fx.donor, 'node_modules')));
+  const r = sh(process.execPath, [path.join(fx.donor, 'scripts/light/workspace.mjs'), 'open', 'zoom-lens', '--no-install', '--root', fx.root], fx.donor);
+  assert.equal(r.status, 0, r.out);
+  const op = JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8'));
+  assert.ok(op.paths.includes('src/demos/zoom-lens/createZoomLensModel.ts'));
+  assert.equal(op.descriptorSource, 'pinned-preinstall');
+});
+
+test('resume revalidates the exact per-tree registration', () => {
+  const fx = makeDonor();
+  const r = light(fx, ['open', 'zoom-lens', '--no-install'], { IMG2_LIGHT_STOP_AFTER: 'registered' });
+  assert.equal(r.status, 75, r.out);
+  const op = JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8'));
+  const tampered = { ...op, gitdir: path.join(fx.root, 'store.git/worktrees/elsewhere') };
+  writeFileSync(opPath(fx, 'zoom-lens'), JSON.stringify(tampered));
+  const bad = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.notEqual(bad.status, 0, bad.out);
+  assert.match(bad.out, /foreign-workspace|resume-unsafe/);
+  // Positive control: restoring the true record resumes.
+  writeFileSync(opPath(fx, 'zoom-lens'), JSON.stringify(op));
+  const good = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(good.status, 0, good.out);
+});
+
+test('benchmark: local baseline transport works in its own setup, mismatches and bound failures exit non-zero', () => {
+  const fx = makeDonor();
+  const bench = path.join(repo, 'scripts/light/benchmark.mjs');
+  const out = path.join(fx.parent, 'bench');
+  const ok = sh(process.execPath, [bench, '--donor', fx.donor, '--sha', fx.base, '--runs', '1', '--out', out], fx.donor);
+  assert.equal(ok.status, 0, ok.out);
+  const summary = JSON.parse(readFileSync(path.join(out, 'benchmark.json'), 'utf8'));
+  assert.deepEqual(summary.results.map((item) => item.mode).sort(), ['full', 'light']);
+  assert.equal(summary.verdict, 'foundation-only', 'must not claim the final peak gate');
+  const mismatch = sh(process.execPath, [bench, '--donor', fx.donor, '--sha', '0'.repeat(40), '--runs', '1', '--out', `${out}-x`], fx.donor);
+  assert.notEqual(mismatch.status, 0, mismatch.out);
+  const bound = sh(process.execPath, [bench, '--donor', fx.donor, '--sha', fx.base, '--runs', '1', '--max-bytes', '1', '--out', `${out}-b`], fx.donor);
+  assert.notEqual(bound.status, 0, bound.out);
+  assert.match(bound.out, /bound/);
+  // Production Git env is unchanged: file transport stays refused outside the benchmark.
+  const prod = sh('node', ['--input-type=module', '-e', `import { git } from ${JSON.stringify(path.join(repo, 'scripts/light/git-store.mjs'))}; const r = git(['clone','-q','--no-checkout','--shared',${JSON.stringify(fx.donor)},${JSON.stringify(path.join(fx.parent, 'prod-clone'))}], { allowFail: true }); process.exit(r.status);`], fx.parent);
+  assert.notEqual(prod.status, 0, 'production git env must refuse file transport');
+  assert.ok(!readdirSync(fx.parent).includes('prod-clone') || readdirSync(path.join(fx.parent, 'prod-clone')).length === 0);
+});
