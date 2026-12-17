@@ -9,21 +9,30 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
-const workspace = path.resolve(arg('--workspace'));
-const out = path.resolve(arg('--out'));
+const workspace = realpathSync(path.resolve(arg('--workspace')));
 const mode = arg('--mode', 'dev');
-// Evidence goes only to an owned external path: never inside the workspace or the tool checkout.
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-for (const owned of [workspace, repoRoot]) {
-  if (out === owned || out.startsWith(owned + path.sep) || owned.startsWith(out + path.sep)) throw new Error(`--out ${out} overlaps ${owned}; choose an external directory`);
+const { canonicalPath, donorOwnedPaths, git, inside, registrations } = await import('../../scripts/light/git-store.mjs');
+// Evidence goes only to a fresh directory this run creates exclusively, outside the workspace, the
+// tool checkout, the light root (private store, trees, generations), the donor clone and every
+// registered worktree of either. Canonical paths (no symlinked component) are compared.
+const out = canonicalPath(arg('--out')).canonical;
+const repoRoot = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'));
+const common = realpathSync(git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: workspace }).toString().trim());
+const lightRoot = path.dirname(common);
+const owned = [workspace, repoRoot, lightRoot, ...registrations(null, common)];
+try {
+  const donorCommonDir = JSON.parse(readFileSync(path.join(lightRoot, 'namespace.json'), 'utf8')).donorCommonDir;
+  owned.push(...donorOwnedPaths({ commonDir: donorCommonDir, mainTop: path.basename(donorCommonDir) === '.git' ? path.dirname(donorCommonDir) : donorCommonDir }));
+} catch (error) { throw new Error(`cannot inventory the donor clone of ${workspace} (${error.message}); refusing to write evidence`); }
+for (const item of owned) {
+  if (inside(out, item) || inside(item, out)) throw new Error(`--out ${out} overlaps ${item}; choose an external directory`);
 }
-if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} is not empty`);
-mkdirSync(out, { recursive: true });
+mkdirSync(out, { mode: 0o700 }); // exclusive: fails if anything (even an empty directory) is already there
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/light/workspace.mjs');
 const { launch } = await import(arg('--cloak', 'cloakbrowser'));
 

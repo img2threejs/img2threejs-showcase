@@ -62,7 +62,8 @@ function main() {
   if (!/^[0-9a-f]{40}$/.test(sha)) die(2, `--sha must be a full commit id, got ${sha}`);
   if (!(runs >= 1) || !(maxBytes > 0)) die(64, '--runs and --max-bytes must be positive');
   const out = canonicalPath(outArg).canonical;
-  if (existsSync(out)) die(64, `${out} exists; choose a fresh directory`);
+  if (lstatSync(out, { throwIfNoEntry: false })) die(64, `${out} exists; choose a fresh directory`);
+  if (!lstatSync(path.dirname(out), { throwIfNoEntry: false })?.isDirectory()) die(64, `parent of ${out} does not exist`);
   // Evidence goes only to an owned external path: never inside the donor, its registered
   // worktrees/admin dirs, or the tool checkout.
   for (const owned of [...donorOwnedPaths(donorIdentity(donor)), toolRoot]) {
@@ -72,7 +73,8 @@ function main() {
   const resolved = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`], { cwd: donor, env: gitEnv(), encoding: 'utf8' });
   if (resolved.status !== 0 || resolved.stdout.trim() !== sha) die(2, `sha mismatch: ${sha} is not a commit in ${donor}`);
   if (process.argv.includes('--final')) die(4, 'missing instrumentation: Trace2, all-process first-write events and a quota-volume high-water mark are not collected by this foundation benchmark; the final peak gate stays unverified');
-  mkdirSync(out, { recursive: true });
+  // Exclusive: never writes into a directory that appeared since the check (even an empty one).
+  try { mkdirSync(out, { mode: 0o700 }); } catch (error) { die(64, `${out} could not be created exclusively (${error.code}); choose a fresh directory`); }
 
   const results = [];
   for (let i = 0; i < runs; i++) {
