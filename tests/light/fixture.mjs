@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, lstatSync, statSync, writeFileSync, realpathSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, lstatSync, statSync, unlinkSync, writeFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -128,4 +128,21 @@ export function bootstrapUnderHarness(fn) {
   const line = 'node "$boot/scripts/light/workspace.mjs" "$@" --base "$sha"';
   assert.equal(fn.split(line).length, 2, 'bootstrap block no longer ends with the expected Node line');
   return fn.replace(line, 'node "$LIGHT_TEST_HARNESS" "{\\"home\\":\\"$LIGHT_TEST_HOME\\",\\"cli\\":\\"$boot/scripts/light/workspace.mjs\\"}" "$@" --base "$sha"');
+}
+
+/**
+ * Test tampering with a claim log: move the existing log aside intact (never edited) and start a
+ * fresh one whose genesis slot is <claim>, sealed in the tool's record format (sequence, key, root
+ * namespace, predecessor digest, body checksum) computed independently here.
+ */
+export function plantClaim(fx, name, claim) {
+  const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const dir = path.join(fx.root, 'locks', `${name}.log`);
+  if (lstatSync(dir, { throwIfNoEntry: false })) cpSync(dir, path.join(fx.parent, `aside-${name}-${readdirSync(fx.parent).length}`), { recursive: true });
+  for (const entry of lstatSync(dir, { throwIfNoEntry: false }) ? readdirSync(dir) : []) unlinkSync(path.join(dir, entry));
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const namespace = JSON.parse(readFileSync(path.join(fx.root, 'namespace.json'), 'utf8')).namespace;
+  const body = { v: 2, seq: 0, key: name, namespace, prev: 'genesis', kind: 'claim', uid: process.getuid(), startedAt: 'then', ...claim };
+  writeFileSync(path.join(dir, '00000000.json'), JSON.stringify({ ...body, sum: sha(Buffer.from(JSON.stringify(body))) }) + '\n', { flag: 'wx' });
+  return dir;
 }

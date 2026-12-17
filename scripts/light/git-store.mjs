@@ -5,7 +5,7 @@
 // store beside it; every ref, config, index, sparse pattern and worktree registration lives in the
 // store. No alternates, no copy fallback, no fetch, no hooks, no ambient GIT_* configuration.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
   readdirSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync,
@@ -50,8 +50,11 @@ export function gitEnv(extra = {}) {
 const safety = ['-c', `core.hooksPath=${os.devNull}`, '-c', 'core.fsmonitor=false', '-c', 'maintenance.auto=false',
   '-c', 'gc.auto=0', '-c', 'protocol.allow=never', '-c', 'core.untrackedCache=false', '-c', 'feature.manyFiles=false'];
 
-export function git(args, { cwd, input, allowFail = false, env } = {}) {
-  const result = spawnSync('git', [...safety, ...args], { cwd, input, env: gitEnv(env), maxBuffer: 1 << 28 });
+export function git(args, { cwd, input, allowFail = false, env, claim = null, region = null } = {}) {
+  // A mutating Git child of an operation is bound to its claim (launch/exit evidence in the log).
+  const result = claim
+    ? runChild(claim, `git ${args.filter((arg) => !arg.startsWith('-') && !arg.startsWith('/')).slice(0, 2).join(' ')}`, region ?? cwd, 'git', [...safety, ...args], { cwd, input, env: gitEnv(env) })
+    : spawnSync('git', [...safety, ...args], { cwd, input, env: gitEnv(env), maxBuffer: 1 << 28 });
   if (result.error) throw result.error;
   if (result.status !== 0 && !allowFail) {
     throw new LightError('git-failed', `git ${args.join(' ')} failed (${result.status}): ${result.stderr.toString().trim()}`);
@@ -317,15 +320,46 @@ export function openRoot(donor) {
   return { root: real, store: path.join(real, 'store.git'), identity: resolved.identity };
 }
 
-// ---------------------------------------------------------------- leases (locks)
+// ---------------------------------------------------------------- claims (append-only slot logs)
 //
-// A lease is the directory locks/<name>.lock holding owner.json (random token, operation, PID,
-// boot id). It is published fully assembled with one rename, which fails when the name exists, so
-// a lease is never observable without its owner record. A holder releases by renaming its own
-// lease away. There is no automatic takeover: a lease left by an interrupted process stays until
-// `npm run light -- recover <name> --token <token>` proves its owner gone (a different valid boot,
-// or the same boot and ESRCH for its PID) and retains the record under locks/recovered/ with one
-// exclusive rename (exactly one recoverer wins; a replay cannot match a successor's token).
+// Every exclusive resource <name> (admin store, slug, target/branch reservation, gen, serve, deps)
+// is a log directory locks/<name>.log of numbered slots 00000000.json, 00000001.json, ... Each slot
+// is written complete and fsynced to a private temp file, then published with an exclusive
+// link(2) to the next number (two publishers of the same successor cannot both win), then the
+// directory is fsynced. A published slot is never overwritten, renamed or unlinked. Each record
+// carries its sequence, key, root namespace, the SHA-256 of its predecessor's bytes and a checksum
+// of its own body; a gap, a bad checksum, a broken chain, a foreign entry or an impossible
+// transition makes the whole log invalid, which blocks (fail closed) and is never repaired.
+//
+//   claim        follows genesis or a finish: { token, operation, pid, boot, uid, startedAt, intent? }
+//   child-start  only by the holder, before a mutating child (Git/npm/scaffold) is launched:
+//                { child: { id, label, region, command, args, pidFile } }; the child itself writes
+//                its PID to pidFile before exec, so a launch is provable after the parent dies.
+//   child-end    only by the holder, after the child exited: { child: { id, pid, status } }
+//   finish       closes exactly the latest claim (its seq, token and slot digest):
+//                by "release" (the holder; outcome done|refused) or by "recover" (checked).
+//
+// There is no automatic takeover. A claim left by an interrupted process stays held until
+// `npm run light -- recover <name> --token <token>` appends a finish for it, which requires: the
+// token is the latest claim's, its owner is proven gone (a different valid boot, or this boot and
+// ESRCH for its PID; the hostname is never consulted), every child it launched without a child-end
+// is proven gone the same way, and the log is unchanged when the finish is linked. Two recoverers
+// race for the same slot: exactly one wins, and a replay or a stale decision cannot finish a
+// successor's claim (it names another token and slot).
+
+const slotName = /^[0-9]{8}\.json$/;
+const childPidName = /^child-[0-9a-f-]{36}\.pid$/;
+const tempName = /^\.tmp-[0-9a-f-]{36}$/;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const uidNow = () => (typeof process.getuid === 'function' ? process.getuid() : null);
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+export const claimLogDir = (root, name) => path.join(root, 'locks', `${name}.log`);
+const slotPath = (root, name, seq) => path.join(claimLogDir(root, name), `${String(seq).padStart(8, '0')}.json`);
+function rootNamespace(root) {
+  try { return readJsonFile(path.join(root, 'namespace.json')).namespace ?? null; } catch { return null; }
+}
+const sealRecord = (body) => Buffer.from(JSON.stringify({ ...body, sum: sha(Buffer.from(JSON.stringify(body))) }) + '\n');
 
 /** This boot's identity: macOS kern.bootsessionuuid, Linux /proc/sys/kernel/random/boot_id. */
 let selfBoot;
@@ -340,7 +374,7 @@ export function bootId() {
     }
   } catch { raw = null; }
   const id = raw?.trim().toLowerCase();
-  selfBoot = id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) ? id : null;
+  selfBoot = id && uuid.test(id) ? id : null;
   return selfBoot;
 }
 
@@ -352,8 +386,7 @@ export function bootId() {
  */
 export function ownerState(owner) {
   const boot = bootId();
-  const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-  if (!owner || !Number.isInteger(owner.pid) || owner.pid <= 0 || typeof owner.boot !== 'string' || !valid.test(owner.boot) || !boot) return 'unknown';
+  if (!owner || !Number.isInteger(owner.pid) || owner.pid <= 0 || typeof owner.boot !== 'string' || !uuid.test(owner.boot) || !boot) return 'unknown';
   if (owner.boot !== boot) return 'gone';
   try { process.kill(owner.pid, 0); } catch (error) {
     if (error.code === 'ESRCH') return 'gone';
@@ -362,104 +395,229 @@ export function ownerState(owner) {
   return 'live';
 }
 
-const lockDir = (root, name) => path.join(root, 'locks', `${name}.lock`);
-const readOwner = (dir) => { try { return readJsonFile(path.join(dir, 'owner.json')); } catch { return null; } };
-export const isLocked = (root, name) => Boolean(lstatSync(lockDir(root, name), { throwIfNoEntry: false }));
-export const leaseOwner = (root, name) => readOwner(lockDir(root, name));
-
-/** Publish a directory holding one JSON record at `dest` with a single rename; false if taken. */
-function publishRecordDir(root, dest, file, record) {
-  const temp = path.join(root, 'locks', `.${path.basename(dest)}.${record.token}.${randomUUID().slice(0, 8)}.tmp`);
-  mkdirSync(temp, { mode: 0o700 });
-  writeJsonAtomic(path.join(temp, file), record);
+/**
+ * Read and validate one claim log (read-only). Returns { name, dir, records, nextSeq, digest (of the
+ * last slot, or 'genesis'), held (latest claim when not finished, with its slot and slotDigest),
+ * children (child-start records of the held claim without a child-end), invalid (reason) }.
+ */
+export function readClaims(root, name) {
+  const dir = claimLogDir(root, name);
+  const out = { name, dir, records: [], nextSeq: 0, digest: 'genesis', held: null, children: [], invalid: null };
+  let entries;
   try {
-    if (lstatSync(dest, { throwIfNoEntry: false })) { const busy = new Error('busy'); busy.code = 'EEXIST'; throw busy; }
-    renameSync(temp, dest);
-    return true;
+    const info = lstatSync(dir);
+    if (!info.isDirectory()) { out.invalid = `${dir} is not a directory`; return out; }
+    entries = readdirSync(dir);
   } catch (error) {
-    unlinkSync(path.join(temp, file)); rmdirSync(temp);
-    if (['EEXIST', 'ENOTEMPTY', 'ENOENT'].includes(error.code)) return false;
-    throw error;
+    if (error.code !== 'ENOENT') out.invalid = `unreadable (${error.code})`;
+    return out;
   }
-}
-
-/** Retract a directory record this process published, only while it still carries our token. */
-function retractRecordDir(root, dir, file, token) {
-  let record = null;
-  try { record = readJsonFile(path.join(dir, file)); } catch { return; }
-  if (record?.token !== token) return;
-  const gone = path.join(root, 'locks', `.${path.basename(dir)}.done-${token}`);
-  renameSync(dir, gone);
-  unlinkSync(path.join(gone, file));
-  try { rmdirSync(gone); } catch { /* holds a concurrent recoverer's mutex: left outside the canonical path */ }
+  const foreign = entries.filter((entry) => !slotName.test(entry) && !childPidName.test(entry) && !tempName.test(entry));
+  if (foreign.length) { out.invalid = `unexpected entries ${foreign.slice(0, 5).join(', ')}`; return out; }
+  const slots = entries.filter((entry) => slotName.test(entry)).sort();
+  const namespace = rootNamespace(root);
+  let open = new Map();
+  for (let seq = 0; seq < slots.length; seq++) {
+    const bad = (why) => { out.invalid = `slot ${slots[seq]}: ${why}`; return out; };
+    if (slots[seq] !== path.basename(slotPath(root, name, seq))) return bad(`gap: slot ${path.basename(slotPath(root, name, seq))} is missing`);
+    let bytes;
+    let record;
+    try {
+      if (!lstatSync(path.join(dir, slots[seq])).isFile()) return bad('not a regular file');
+      bytes = readFileSync(path.join(dir, slots[seq]));
+      record = JSON.parse(bytes.toString('utf8'));
+    } catch { return bad('unreadable or not JSON'); }
+    const { sum, ...body } = record ?? {};
+    if (typeof sum !== 'string' || sum !== sha(Buffer.from(JSON.stringify(body)))) return bad('checksum mismatch');
+    if (record.v !== 2 || record.seq !== seq || record.key !== name || record.namespace !== namespace || record.prev !== out.digest) return bad('sequence, key, namespace or predecessor digest mismatch');
+    if (typeof record.token !== 'string' || !uuid.test(record.token)) return bad('invalid token');
+    if (record.kind === 'claim') {
+      if (out.held) return bad('claim over an unfinished claim');
+      out.held = { ...record, slot: path.join(dir, slots[seq]), slotDigest: sha(bytes) };
+      open = new Map();
+    } else if (record.kind === 'child-start' || record.kind === 'child-end') {
+      if (!out.held || record.token !== out.held.token || typeof record.child?.id !== 'string') return bad('child record outside its claim');
+      if (record.kind === 'child-start') {
+        if (open.has(record.child.id) || record.child.pidFile !== path.join(dir, `child-${record.child.id}.pid`)) return bad('duplicate or misplaced child');
+        open.set(record.child.id, record);
+      } else if (!open.delete(record.child.id)) return bad('child-end without child-start');
+    } else if (record.kind === 'finish') {
+      const c = record.claim;
+      if (!out.held || c?.seq !== out.held.seq || c?.token !== out.held.token || c?.digest !== out.held.slotDigest) return bad('finish does not close the latest claim');
+      if (!['release', 'recover'].includes(record.by) || (record.by === 'release' && record.token !== out.held.token)) return bad('invalid finish');
+      out.held = null;
+      open = new Map();
+    } else return bad(`unknown kind ${JSON.stringify(record.kind)}`);
+    out.records.push(record);
+    out.digest = sha(bytes);
+    out.nextSeq = seq + 1;
+  }
+  out.children = [...open.values()];
+  return out;
 }
 
 /**
- * Exclusive lease, tried until `waitMs` while another holder releases it. Never taken over: a
- * lease whose holder was interrupted is refused with its owner and the exact checked recovery
- * command. `intent` is kept in the owner record, so an operation interrupted before its first
- * journal record is still listed with its exact resume command.
+ * Append one record as slot `log.nextSeq`. Returns { won: true, slot, digest } or { won: false }
+ * when another publisher linked that slot first. A failure before the link (nothing visible) is
+ * rethrown as is. Once the slot may be visible, a failure is reported as `claim-uncertain` and
+ * NEVER as "not taken": the caller must treat the record as published.
+ */
+function appendSlot(root, name, log, body) {
+  const dir = claimLogDir(root, name);
+  if (!lstatSync(dir, { throwIfNoEntry: false })) {
+    try { mkdirSync(dir, { mode: 0o700 }); fsyncDir(path.dirname(dir)); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+  const bytes = sealRecord({ v: 2, seq: log.nextSeq, key: name, namespace: rootNamespace(root), prev: log.digest, ...body });
+  const slot = slotPath(root, name, log.nextSeq);
+  const temp = path.join(dir, `.tmp-${randomUUID()}`);
+  const fd = openSync(temp, 'wx', 0o600);
+  try { writeFileSync(fd, bytes); fsyncSync(fd); } finally { closeSync(fd); }
+  const dropTemp = () => { try { unlinkSync(temp); } catch { /* a leftover temp is never a slot */ } };
+  const uncertain = (error) => new LightError('claim-uncertain',
+    `${name}: ${body.kind} slot ${slot} may be visible but could not be confirmed durable (${error.message}). It is treated as published: nothing is retried or released automatically. ${
+      body.kind === 'claim' ? `After this process exits, check nothing of operation ${body.operation} still runs, then: npm run light -- recover ${name} --token ${body.token}` : 'npm run light -- list shows its state'}`);
+  try {
+    hook('slot-linking', { name, slot, kind: body.kind });
+    linkSync(temp, slot);
+  } catch (error) {
+    if (error.code === 'EEXIST') { dropTemp(); return { won: false }; }
+    // Unknown link outcome: visible only if the slot holds exactly these bytes.
+    let seen = null;
+    try { seen = readFileSync(slot); } catch { seen = null; }
+    if (seen === null) { dropTemp(); throw error; }
+    if (!seen.equals(bytes)) { dropTemp(); return { won: false }; }
+    throw uncertain(error);
+  }
+  try {
+    hook('slot-linked', { name, slot, kind: body.kind });
+    fsyncDir(dir);
+  } catch (error) { throw uncertain(error); }
+  dropTemp();
+  return { won: true, slot, digest: sha(bytes) };
+}
+
+const invalidLog = (log, code = 'claim-log-invalid') => fail(code, `${log.name}: claim log ${log.dir} is invalid (${log.invalid}); nothing was changed. It is never repaired, replaced or taken over automatically: inspect it.`);
+
+/** The holder appends one record to its own claim; anything else holding the log is lock-lost. */
+function appendOwn(root, name, token, body) {
+  const log = readClaims(root, name);
+  if (log.invalid) invalidLog(log, 'lock-lost');
+  if (log.held?.token !== token) fail('lock-lost', `${name}: the claim is no longer ours (latest ${JSON.stringify(log.held?.token ?? 'finished')}); leaving it untouched`);
+  const result = appendSlot(root, name, log, { token, ...body });
+  if (!result.won) fail('lock-lost', `${name}: slot ${log.nextSeq} was published by another process while we held the claim; leaving it untouched`);
+  return result;
+}
+
+/**
+ * Run a mutating child (Git, npm, scaffold) bound to a held claim: child-start is durable before
+ * launch, the child writes its own PID before exec, child-end records its exit. Returns spawnSync's
+ * result. A parent that dies in between leaves the child unresolved: recovery then requires proof
+ * that this exact child is gone, never only the parent.
+ */
+export function runChild(claim, label, region, command, args, { cwd, env, input, stdio, encoding } = {}) {
+  const id = randomUUID();
+  const pidFile = path.join(claimLogDir(claim.claimRoot, claim.claimName), `child-${id}.pid`);
+  appendOwn(claim.claimRoot, claim.claimName, claim.token, { kind: 'child-start', operation: claim.operation, child: { id, label, region, command, args, cwd: cwd ?? null, pidFile } });
+  const launch = { label, region, pidFile, argv: ['/bin/sh', '-c', 'printf %s "$$" > "$0" && exec "$@"', pidFile, command, ...args] };
+  hook('child-launching', launch);
+  const result = spawnSync(launch.argv[0], launch.argv.slice(1), { cwd, env, input, stdio, encoding, maxBuffer: 1 << 28 });
+  let pid = null;
+  try { pid = Number(readFileSync(pidFile, 'utf8')) || null; } catch { pid = null; }
+  hook('child-exited', { label, region, pid });
+  appendOwn(claim.claimRoot, claim.claimName, claim.token, { kind: 'child-end', operation: claim.operation, child: { id, pid, status: result.status, signal: result.signal ?? null, error: result.error?.code ?? null } });
+  return result;
+}
+
+/**
+ * Exclusive claim, tried until `waitMs` while a running holder finishes. Never taken over: a claim
+ * whose holder was interrupted is refused with its owner and the exact checked recovery command.
+ * `intent` is kept in the claim, so an operation interrupted before its first journal record is
+ * still listed with its exact resume command. Returns release(outcome = 'done' | 'refused'), with
+ * .token and .child(label, region, command, args, options) for bound mutating children.
  */
 export function acquire(root, name, operation, { waitMs = 0, releaseOnExit = false, intent = null } = {}) {
-  const dir = lockDir(root, name);
   const deadline = Date.now() + waitMs;
   const token = randomUUID();
-  const owner = { token, pid: process.pid, boot: bootId(), operation, startedAt: new Date().toISOString(), ...(intent ? { intent } : {}) };
+  const claim = { kind: 'claim', token, operation, pid: process.pid, boot: bootId(), uid: uidNow(), startedAt: new Date().toISOString(), ...(intent ? { intent } : {}) };
+  let mine = null;
   for (;;) {
-    if (publishRecordDir(root, dir, 'owner.json', owner)) break;
-    const held = readOwner(dir);
-    if (!held && !lstatSync(dir, { throwIfNoEntry: false })) continue; // released meanwhile
-    const state = held ? ownerState(held) : 'unknown';
-    // Only a running holder can release: an interrupted one waits for explicit recovery instead.
-    if (state === 'live' && Date.now() < deadline) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); continue; }
-    const who = held ? `operation ${JSON.stringify(held.operation)} (pid ${held.pid}, since ${held.startedAt})` : 'an unreadable owner record';
+    const log = readClaims(root, name);
+    if (log.invalid) invalidLog(log);
+    if (!log.held) {
+      const result = appendSlot(root, name, log, claim);
+      if (result.won) { mine = { seq: log.nextSeq, digest: result.digest }; break; }
+      continue; // another publisher won this slot: re-read, never apply a stale decision
+    }
+    const held = log.held;
+    const state = ownerState(held);
+    // Only a running holder can finish: an interrupted one waits for explicit recovery instead.
+    if (state === 'live' && Date.now() < deadline) { pause(100); continue; }
+    const who = `operation ${JSON.stringify(held.operation)} (pid ${held.pid}, since ${held.startedAt})`;
     const why = state === 'gone'
-      ? `its owner is proven gone; after checking nothing of that operation still runs, release it with: npm run light -- recover ${name} --token ${held.token}`
+      ? `its owner is proven gone; after checking nothing of that operation still runs, finish it with: npm run light -- recover ${name} --token ${held.token}`
       : state === 'live' ? 'its owner is running (it cannot be proven to have exited)' : 'its owner cannot be proven to have exited';
-    fail('locked', `${name} is held by ${who}; ${why}. Nothing was changed. npm run light -- list shows every lease; leases are never taken over automatically. Never delete a lease while a light process may be running.`);
+    fail('locked', `${name} is held by ${who}; ${why}. Nothing was changed. npm run light -- list shows every claim; claims are never taken over automatically. Never delete or edit a claim log.`);
   }
-  let mine = true;
-  // Long-running servers: a library's own signal handler (Vite installs one) may call
-  // process.exit() first; the lease is still released, synchronously, by its owner on exit.
+  let active = true;
+  // Long-running servers: a library's own signal handler may call process.exit() first; the claim
+  // is still finished, synchronously, by its owner on exit.
   const onExit = () => { try { release(); } catch { /* reported by list; recoverable when proven gone */ } };
   if (releaseOnExit) process.once('exit', onExit);
-  const release = () => {
-    if (!mine) return;
-    mine = false;
+  const release = (outcome = 'done') => {
+    if (!active) return;
+    active = false;
     process.removeListener('exit', onExit);
-    const current = readOwner(dir);
-    if (current?.token !== token) fail('lock-lost', `${name}: lease ${dir} is no longer ours (owner ${JSON.stringify(current)}); leaving it untouched`);
-    retractRecordDir(root, dir, 'owner.json', token);
+    appendOwn(root, name, token, { kind: 'finish', by: 'release', outcome: outcome === 'refused' ? 'refused' : 'done', operation, pid: process.pid, boot: bootId(), at: new Date().toISOString(), claim: { seq: mine.seq, token, digest: mine.digest } });
   };
-  release.token = token;
+  Object.assign(release, { token, claimRoot: root, claimName: name, operation });
+  release.child = (label, region, command, args, options) => runChild(release, label, region, command, args, options);
   return release;
 }
 
 /**
- * Checked recovery of one lease: the recorded token must still be the holder and its owner proven
- * gone. The lease directory is moved (never deleted) to locks/recovered/<name>.<token> with one
- * exclusive rename; a concurrent recoverer or a replay finds it gone or held by another token.
+ * Checked recovery of one claim: an explicit finish, not an acquisition. The token must be the
+ * latest claim's, its owner proven gone and every child it launched without a recorded end proven
+ * gone (a child whose PID file is absent cannot be excluded; it is accepted only by naming its id
+ * in `childAbsent` after checking). `evidence` (e.g. the operation's journal phase and digest) is
+ * recorded in the finish. The log is re-read immediately before the exclusive link; a concurrent
+ * recoverer or a replay loses that slot and changes nothing.
  */
-export function recoverLease(root, name, token) {
-  const dir = lockDir(root, name);
-  const held = readOwner(dir);
-  if (!held) fail('recover-refused', `${name} is not held (or its record is unreadable); nothing was changed`);
+export function recoverLease(root, name, token, { childAbsent = [], evidence = null } = {}) {
+  const log = readClaims(root, name);
+  if (log.invalid) invalidLog(log, 'recover-refused');
+  const held = log.held;
+  if (!held) fail('recover-refused', `${name} is not held; nothing was changed`);
   if (held.token !== token) fail('recover-refused', `${name} is now held by token ${held.token}, not ${token}; nothing was changed`);
   const state = ownerState(held);
   if (state !== 'gone') fail('recover-refused', `${name}: owner pid ${held.pid} (boot ${held.boot ?? 'unrecorded'}) is ${state === 'live' ? 'running' : 'not provably gone'}; nothing was changed`);
-  const kept = path.join(root, 'locks', 'recovered');
-  if (!lstatSync(kept, { throwIfNoEntry: false })) mkdirSync(kept, { mode: 0o700 });
-  const dest = path.join(kept, `${name}.${token}`);
-  hook('lease-recovering', { name, held });
-  if (lstatSync(dest, { throwIfNoEntry: false })) fail('recover-refused', `${dest} exists; ${name} was already recovered`);
-  // Re-read immediately before the move: a successor would carry another token.
-  if (readOwner(dir)?.token !== token) fail('recover-refused', `${name} changed while recovering; nothing was changed`);
-  try { renameSync(dir, dest); } catch (error) {
-    if (['ENOENT', 'EEXIST', 'ENOTEMPTY'].includes(error.code)) fail('recover-refused', `${name} was recovered or changed by another process; nothing was changed`);
-    throw error;
+  const children = [];
+  for (const start of log.children) {
+    const c = start.child;
+    let raw = null;
+    try { raw = readFileSync(c.pidFile, 'utf8'); } catch { raw = null; }
+    if (raw === null) {
+      if (!childAbsent.includes(c.id)) {
+        fail('recover-refused', `${name}: child ${c.label} (${c.id}) writing ${c.region} was being launched by the gone owner and its launch can neither be confirmed nor excluded; nothing was changed. Check that no ${c.command} process works on ${c.region}, then: npm run light -- recover ${name} --token ${token} --child-absent ${c.id}`);
+      }
+      children.push({ id: c.id, label: c.label, pid: null, proof: 'checked-absent' });
+      continue;
+    }
+    const pid = /^[0-9]+$/.test(raw) ? Number(raw) : null;
+    const childState = pid ? ownerState({ pid, boot: held.boot }) : 'unknown';
+    if (childState !== 'gone') {
+      fail('recover-refused', `${name}: child ${c.label} (pid ${pid ?? 'unreadable'}) writing ${c.region} is ${childState === 'live' ? 'still running' : 'not provably gone'}; nothing was changed. Let it finish (or stop it), then re-run: npm run light -- recover ${name} --token ${token}`);
+    }
+    children.push({ id: c.id, label: c.label, pid, proof: held.boot === bootId() ? 'esrch' : 'other-boot' });
   }
-  fsyncDir(path.dirname(dir));
-  return { ...held, retained: dest };
+  hook('lease-recovering', { name, held });
+  const now = readClaims(root, name);
+  if (now.invalid || now.nextSeq !== log.nextSeq || now.digest !== log.digest) fail('recover-refused', `${name} changed while recovering; nothing was changed`);
+  const result = appendSlot(root, name, log, {
+    kind: 'finish', by: 'recover', token: randomUUID(), operation: held.operation, pid: process.pid, boot: bootId(), uid: uidNow(), at: new Date().toISOString(),
+    claim: { seq: held.seq, token, digest: held.slotDigest }, proof: { owner: held.boot === bootId() ? 'esrch' : 'other-boot', children }, evidence,
+  });
+  if (!result.won) fail('recover-refused', `${name} was recovered or changed by another process; nothing was changed`);
+  return { ...held, retained: held.slot, finish: result.slot, children };
 }
 
 /** acquire() that waits without blocking the event loop (a server keeps answering while it waits). */
@@ -467,20 +625,59 @@ export async function acquireAsync(root, name, operation, { waitMs = 0, ...optio
   const deadline = Date.now() + waitMs;
   for (;;) {
     try { return acquire(root, name, operation, { ...options, waitMs: 0 }); } catch (error) {
-      if (error.code !== 'locked' || Date.now() >= deadline || ownerState(readOwner(lockDir(root, name))) !== 'live') throw error;
+      if (error.code !== 'locked' || Date.now() >= deadline || ownerState(readClaims(root, name).held) !== 'live') throw error;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
 }
 
-/** Every lease with its owner record and the owner's state (read-only; used by list). */
-export function leases(root) {
+/** The latest unfinished claim of <name>, or null. */
+export const leaseOwner = (root, name) => readClaims(root, name).held;
+export const isLocked = (root, name) => Boolean(leaseOwner(root, name));
+
+/** Every claim log name under locks/. */
+function claimNames(root) {
   const dir = path.join(root, 'locks');
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((entry) => entry.endsWith('.lock')).sort().map((entry) => {
-    const owner = readOwner(path.join(dir, entry));
-    return { name: entry.slice(0, -'.lock'.length), owner, state: owner ? ownerState(owner) : 'unknown' };
-  });
+  return readdirSync(dir).filter((entry) => entry.endsWith('.log')).sort().map((entry) => entry.slice(0, -'.log'.length));
+}
+
+/** Every held or invalid claim with its owner state (read-only; used by list). */
+export function leases(root) {
+  return claimNames(root).map((name) => readClaims(root, name)).filter((log) => log.held || log.invalid).map((log) => ({
+    name: log.name, owner: log.held, state: log.invalid ? 'invalid' : ownerState(log.held), invalid: log.invalid, children: log.children,
+  }));
+}
+
+/**
+ * Intents whose claim was finished by recovery and whose operation has not been completed since:
+ * they keep their slug, target and branch reserved until the operation is resumed to the end or
+ * its journal reconciles it (decided by the caller). Read-only.
+ */
+export function recoveredIntents(root) {
+  const out = [];
+  for (const name of claimNames(root).filter((entry) => entry.startsWith('slug-'))) {
+    const log = readClaims(root, name);
+    if (log.invalid) { out.push({ name, invalid: log.invalid }); continue; }
+    const claims = new Map();
+    const pending = new Map();
+    for (const record of log.records) {
+      if (record.kind === 'claim') claims.set(record.seq, record);
+      if (record.kind !== 'finish') continue;
+      const claim = claims.get(record.claim.seq);
+      if (record.by === 'recover' && claim?.intent) pending.set(claim.operation, { name, operation: claim.operation, intent: claim.intent, claimSeq: claim.seq, finish: record.seq });
+      if (record.by === 'release' && record.outcome === 'done' && claim) pending.delete(claim.operation);
+    }
+    out.push(...pending.values());
+  }
+  return out;
+}
+
+/** The latest claim of slug-<slug> for <operation> that carries an intent (held or finished). */
+export function claimIntent(root, slug, operation) {
+  const log = readClaims(root, `slug-${slug}`);
+  if (log.invalid) invalidLog(log);
+  return log.records.filter((record) => record.kind === 'claim' && record.operation === operation && record.intent?.slug === slug).at(-1) ?? null;
 }
 
 // ---------------------------------------------------------------- object snapshot
@@ -710,6 +907,7 @@ export function sparsePatterns(paths, extraFiles = []) {
  * materialize. Phases are journaled; tests simulate a crash after each boundary via the hooks.
  */
 export function createWorktree(ctx, op) {
+  if (typeof ctx.claim?.child !== 'function') fail('unbound-child', 'internal: mutating Git children must be bound to the operation claim');
   const { target, branch, base, paths } = op;
   if (op.phase === 'reserved') {
     const branchExists = git(['--git-dir', ctx.store, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status === 0;
@@ -724,7 +922,7 @@ export function createWorktree(ctx, op) {
       journal(ctx, op, 'registered', { gitdir: realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target }))), adoptedRegistration: true });
     } else {
       if (branchExists) fail('branch-exists', `branch ${branch} already exists in the private store without a workspace; nothing was changed. Inspect it (git --git-dir ${ctx.store} log ${branch}) and choose --branch, or resume after removing it yourself`);
-      git(['--git-dir', ctx.store, 'worktree', 'add', '--no-checkout', '-b', branch, target, base]);
+      git(['--git-dir', ctx.store, 'worktree', 'add', '--no-checkout', '-b', branch, target, base], { claim: ctx.claim, region: target });
       hook('worktree-added', { op });
       const first = inventory(target);
       if (!sameInventory(first, new Map([['.git', 'file']]))) fail('eager-checkout', `worktree add wrote ${[...first.keys()].join(', ')}`);
@@ -736,15 +934,15 @@ export function createWorktree(ctx, op) {
     const now = inventory(target);
     if (!sameInventory(now, new Map([['.git', 'file']]))) fail('resume-unsafe', `registered worktree has unknown data: ${[...now.keys()].join(', ')}`);
     if (text(git(['rev-parse', 'HEAD'], { cwd: target })) !== base) fail('resume-unsafe', 'registered branch advanced; refusing to rewrite it');
-    git(['config', '--worktree', 'core.sparseCheckout', 'true'], { cwd: target });
-    git(['config', '--worktree', 'core.sparseCheckoutCone', 'false'], { cwd: target });
+    git(['config', '--worktree', 'core.sparseCheckout', 'true'], { cwd: target, claim: ctx.claim });
+    git(['config', '--worktree', 'core.sparseCheckoutCone', 'false'], { cwd: target, claim: ctx.claim });
     const info = path.join(op.gitdir, 'info');
     mkdirSync(info, { recursive: true });
     op.initialPatterns = sparsePatterns(paths, op.extraFiles ?? []);
     writeFileSync(path.join(info, 'sparse-checkout'), op.initialPatterns, { flag: 'w' });
     const beforeRead = inventory(target);
     if (!sameInventory(beforeRead, new Map([['.git', 'file']]))) fail('eager-checkout', 'sparse setup materialized files');
-    git(['read-tree', '-mu', 'HEAD'], { cwd: target });
+    git(['read-tree', '-mu', 'HEAD'], { cwd: target, claim: ctx.claim });
     const ready = inventory(target);
     if (!sameInventory(ready, expectedInventory(paths))) {
       const extra = [...ready.keys()].filter((k) => !expectedInventory(paths).has(k));
@@ -814,9 +1012,10 @@ export function retainedTreePath(ctx, op) {
  * gitdir, back-pointer to the destination, same branch, original path absent.
  */
 export function moveRetained(ctx, op, from, to) {
+  if (typeof ctx.claim?.child !== 'function') fail('unbound-child', 'internal: mutating Git children must be bound to the operation claim');
   if (!inside(to, path.join(ctx.root, 'retired')) || path.dirname(to) !== path.join(ctx.root, 'retired')) fail('invalid-path', `retained destination ${to} is not a private retired path`);
   if (lstatSync(to, { throwIfNoEntry: false })) fail('retire-ambiguous', `retained destination ${to} already exists; nothing was moved`);
-  git(['--git-dir', ctx.store, 'worktree', 'move', from, to]);
+  git(['--git-dir', ctx.store, 'worktree', 'move', from, to], { claim: ctx.claim, region: `${from} -> ${to}` });
   fsyncDir(path.dirname(to));
 }
 

@@ -51,24 +51,40 @@ resuming a `ready` record verifies its identity (registration, selected index OI
 later author edits. An operation interrupted before its first record is listed from its slug
 lease intent and resumed with the same `--resume` command.
 
-**Leases (checked recovery, e9273 S3).** A lease directory is assembled with its owner record
-(random token, operation UUID, PID, boot id, start time, and for the slug lease the request
-intent) and published by an atomic rename that fails on an existing non-empty name; release checks
-the token and renames the whole lease away. There is no automatic takeover, for shared or
-workspace leases alike: an acquire that meets a held lease waits only while its owner is running,
-and otherwise refuses at once with the owner and, when proven gone, the exact
-`npm run light -- recover <name> --token <token>` command. Proven gone means the recorded boot id
-(macOS `kern.bootsessionuuid`, Linux `/proc/sys/kernel/random/boot_id`, validated as a UUID) is a
-different boot, or the same boot and `kill(pid, 0)` reports `ESRCH`; an existing PID (reused or
-not), `EPERM`, a missing/invalid boot id, an unreadable current boot or a malformed record is never
-gone, and the hostname is not consulted. `recover` re-checks token and state, re-reads the token
-immediately before one exclusive rename of the lease directory to `locks/recovered/<name>.<token>`
-(the record is retained, never deleted), so of concurrent recoverers exactly one wins and a replay
-finds the lease gone or held by another token. A slug lease recovered before the operation's first
-journal record keeps its intent there, and `--resume` accepts it; `recover` prints that resume
-command. `list` prints every lease, last acquired first, with its state and hint. Pending
-directories of interrupted store/deps/gen holders stay in place, never adopted. Not yet done
-(later gate): numbered append-only claim slots and child-writer journaling.
+**Leases (append-only claim logs and checked recovery, e9273 S3).** Each resource `<name>` is a
+log directory `locks/<name>.log` of slots `00000000.json`, `00000001.json`, … A record is written
+complete and fsynced to a private temp file, published with an exclusive `link(2)` to the next
+number (of two publishers computing the same successor of the same predecessor exactly one wins;
+the other re-reads and never applies its stale decision), then the directory is fsynced. A
+published slot is never overwritten, renamed or unlinked. Each record carries `v`, `seq`, `key`,
+the root's namespace UUID, `prev` (SHA-256 of the predecessor's bytes or `genesis`) and `sum`
+(SHA-256 of its own body). Kinds: `claim` (fresh token, operation UUID, PID, boot id, uid, start,
+and for slug claims the request intent) only after genesis or a finish; `child-start`/`child-end`
+only by the holder's token around every mutating child (`git worktree add`, `git config
+--worktree`, `git read-tree`, `git worktree move`, `npm ci`, the pinned scaffold) with label,
+write region and a PID file the child writes itself (`/bin/sh` `printf $$` before `exec`); and
+`finish` naming the latest claim's seq, token and slot digest, `by: release` (holder; outcome
+`done` or `refused`) or `by: recover`. A gap, checksum/chain/key/namespace mismatch, foreign entry
+or impossible transition makes the log invalid: claim and recovery are refused unchanged and `list`
+reports it. A failure before the link leaves no slot (the temp file is removed); once the slot may
+be visible, any failure (link outcome unknown with our bytes present, directory fsync error) is
+`claim-uncertain` and the record is treated as published, never as untaken. There is no automatic
+takeover: an acquire that meets a held claim waits only while its owner is running, otherwise
+refuses with the owner and, when proven gone, the exact `npm run light -- recover <name> --token
+<token>`. Proven gone means the recorded boot id (macOS `kern.bootsessionuuid`, Linux
+`/proc/sys/kernel/random/boot_id`, validated as a UUID) is a different boot, or the same boot and
+`kill(pid, 0)` reports `ESRCH`; an existing PID (reused or not), `EPERM`, a missing/invalid boot id,
+an unreadable current boot or a malformed record is never gone, and the hostname is not consulted
+(same-host semantics: the slot lives on the clone's local volume). Recovery is a checked finish,
+not an acquisition: the token must be the latest claim, its owner gone, every child without a
+`child-end` gone by its own PID file (an absent PID file is refused unless its id is passed with
+`--child-absent` after an operator check), the log unchanged at a re-read immediately before the
+exclusive link; the finish records the proofs and the operation journal's phase and digest. A
+recovered slug intent keeps its slug and branch reserved (`intent-unresolved` for any other
+operation, `list` prints it) until a claim of the same operation finishes `done` or the journal
+shows that operation ready or later; `--resume` finds the intent in the log. Pending directories of
+interrupted store/deps/gen holders stay in place, never adopted. Logs grow by two slots per
+acquisition (no compaction in this slice).
 In-workspace commands hold `gen-<slug>` for their whole run and
 re-read the operation (same UUID, target, `ready`, exact registration) under it; `install` does
 the same under the slug lease, so a delayed install cannot resurrect a retired operation. Leases

@@ -22,12 +22,12 @@ import {
 } from './selection.mjs';
 import {
   acquire, assertPrivateLayout, assertRetirable, assertSupportedDonor, branchTip, canonicalPath, createWorktree,
-  dirtyEntries, recoverLease, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
+  claimIntent, dirtyEntries, recoveredIntents, recoverLease, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
   legacyRoot, openRoot, readJsonFile, readOp, registrations, resolveBase, resolveRoot, verifyDonorBase, retainedTreePath, treeIO, validateBranch, validateSlug,
   validateTarget, verifyOwnedWorktree, verifyRetained, writeJsonAtomic, gitEnv,
 } from './git-store.mjs';
 
-const valueFlags = new Set(['--base', '--branch', '--resume', '--deps', '--port', '--out', '--token']);
+const valueFlags = new Set(['--base', '--branch', '--resume', '--deps', '--port', '--out', '--token', '--child-absent']);
 const placement = 'workspaces always live under the private root derived from this clone (npm run light -- list prints it); nothing was changed';
 export function parseArgs(argv) {
   const args = { _: [], install: true };
@@ -96,7 +96,7 @@ export function installDeps(ctx, op) {
       return file;
     };
     Object.assign(env, { npm_config_cache: path.join(ctx.root, 'deps', '.npm-cache'), npm_config_userconfig: rc('.npmrc-user-empty'), npm_config_globalconfig: rc('.npmrc-global-empty') });
-    const result = spawnSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--workspaces=false'], { cwd: temp, stdio: 'inherit', env });
+    const result = release.child('npm ci', `${temp} (cache ${env.npm_config_cache})`, 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--workspaces=false'], { cwd: temp, stdio: 'inherit', env });
     if (result.status !== 0) fail('install-failed', `npm ci failed in ${temp}; it is retained for inspection`);
     writeFileSync(path.join(temp, 'ready.json'), JSON.stringify({ key, at: new Date().toISOString() }) + '\n');
     renameSync(temp, depsDir);
@@ -324,7 +324,7 @@ async function create(kind, args) {
       if (prior.fingerprint !== fingerprint) fail('resume-mismatch', 'resume inputs differ from the interrupted operation (npm run light -- list prints the exact command)');
       resumeFrom = 'journal';
     } else {
-      const intent = resolved.exists ? leaseOwner(resolved.root, `slug-${slug}`) ?? recoveredIntent(resolved.root, slug, args.resume) : null;
+      const intent = resolved.exists ? claimIntent(resolved.root, slug, args.resume) : null;
       if (intent?.operation !== args.resume) fail('resume-mismatch', `no operation ${args.resume} for ${slug}`);
       if (intent.intent?.fingerprint !== fingerprint) fail('resume-mismatch', 'resume inputs differ from the interrupted operation (npm run light -- list prints the exact command)');
       if (prior && !terminal.has(prior.phase)) fail('resume-mismatch', `${slug} is journaled for operation ${prior.operation}, not ${args.resume}`);
@@ -334,6 +334,7 @@ async function create(kind, args) {
   const plan = resumeFrom === 'journal' ? null : planSelection(kind, slug, donor, base, args);
   if (resumeFrom !== 'journal') {
     if (prior && !terminal.has(prior.phase)) fail('slug-in-use', `${slug} already has operation ${prior.operation} in phase ${prior.phase} at ${prior.target}. Use --resume ${prior.operation}, npm run light -- remove ${slug}, or npm run light -- list.`);
+    if (resolved.exists) assertNoRecoveredIntent(pre, slug, branch, args.resume);
     validateTarget(pre, donor, requested);
     assertBranchFree(pre, branch);
     // Every object the base needs, proven present in the donor itself before any write.
@@ -345,6 +346,8 @@ async function create(kind, args) {
   const ctx = openRoot(donor);
   const release = acquire(ctx.root, `slug-${slug}`, operation, { intent: { slug, fingerprint, options } });
   const held = [];
+  let outcome = 'refused';
+  ctx.claim = release;
   try {
     hook('slug-leased', { slug, operation });
     let op = readOp(ctx, slug);
@@ -359,6 +362,7 @@ async function create(kind, args) {
         verifyOwnedWorktree(ctx, op);
         verifyExpected(ctx, op);
         log(`light: ${slug} is already ready at ${op.target}`);
+        outcome = 'done';
         return op;
       }
       if (!['reserved', 'registered', 'materialized', 'scaffolded'].includes(op.phase)) fail('resume-mismatch', `${slug} is in phase ${op.phase}; npm run light -- list prints its recovery`);
@@ -376,6 +380,7 @@ async function create(kind, args) {
     } else {
       // Re-check everything under the reservations (another creator may have won meanwhile).
       if (op && !terminal.has(op.phase)) fail('slug-in-use', `${slug} already has operation ${op.operation} in phase ${op.phase} at ${op.target}. Use --resume ${op.operation} or npm run light -- remove ${slug}.`);
+      assertNoRecoveredIntent(ctx, slug, branch, args.resume);
       validateTarget(ctx, donor, target);
       assertBranchFree(ctx, branch);
       if (op) archiveOp(ctx, op);
@@ -394,7 +399,7 @@ async function create(kind, args) {
       verifyExpected(ctx, op);
       const scaffoldDigests = {};
       if (kind === 'new') {
-        const result = spawnSync(process.execPath, ['scripts/new-showcase.mjs', slug, ...(title ? [title] : []), op.subjectClass], { cwd: op.target, env: gitEnv(), encoding: 'utf8' });
+        const result = release.child('scaffold', op.target, process.execPath, ['scripts/new-showcase.mjs', slug, ...(title ? [title] : []), op.subjectClass], { cwd: op.target, env: gitEnv(), encoding: 'utf8' });
         if (result.status !== 0) fail('scaffold-failed', `pinned scaffold failed: ${result.stderr || result.stdout}`);
         // The exact scaffold output is pinned now: a resume verifies these bytes, not status spelling.
         for (const name of [`src/demos/${slug}/create${pascalCase(slug)}Model.ts`, 'src/demos/registry.ts']) {
@@ -433,8 +438,9 @@ async function create(kind, args) {
     log(`  base       ${op.base}`);
     log(`  files      ${op.paths.length} selected tracked files${kind === 'new' ? ` + new ${op.extraFiles.join(', ')}` : ''}`);
     log(`  next       cd ${JSON.stringify(op.target)} && ${op.depsDir ? '' : 'npm run light -- install && '}npm run light:dev`);
+    outcome = 'done';
     return op;
-  } finally { for (const free of held.reverse()) free(); release(); }
+  } finally { for (const free of held.reverse()) free(outcome); release(outcome); }
 }
 
 function list(args) {
@@ -478,43 +484,77 @@ function list(args) {
   for (const lease of held) {
     const o = lease.owner;
     const journaled = records.some((op) => !op.archived && op.operation === o?.operation);
-    let hint = lease.state === 'gone' ? `owner proven gone; recover: npm run light -- recover ${lease.name} --token ${o.token}`
-      : lease.state === 'live' ? 'owner running' : `owner cannot be proven gone; never taken over. Inspect ${path.join(ctx.root, 'locks', `${lease.name}.lock`, 'owner.json')}`;
+    const logPath = path.join(ctx.root, 'locks', `${lease.name}.log`);
+    if (lease.state === 'invalid') { log(`lease\t${lease.name}\tinvalid\t${lease.invalid}\tconflicted claim log; never repaired or taken over. Inspect ${logPath}`); continue; }
+    const kids = lease.children.length ? ` (${lease.children.length} unfinished child: ${lease.children.map((c) => `${c.child.label} ${c.child.id} on ${c.child.region}`).join('; ')})` : '';
+    let hint = lease.state === 'gone' ? `owner proven gone${kids}; recover: npm run light -- recover ${lease.name} --token ${o.token}`
+      : lease.state === 'live' ? `owner running${kids}` : `owner cannot be proven gone; never taken over. Inspect ${logPath}`;
     if (o?.intent?.options && !journaled && lease.state !== 'live') hint += `; then interrupted before its journal: ${resumeCommand(ctx, { ...o.intent.options, kind: o.intent.options.kind, options: o.intent.options, operation: o.operation, target: path.join(ctx.root, 'trees', o.intent.slug) })}`;
     log(`lease\t${lease.name}\t${lease.state}\toperation ${o?.operation ?? '-'}\tpid ${o?.pid ?? '-'} boot ${o?.boot ?? '-'} since ${o?.startedAt ?? '-'}\t${hint}`);
+  }
+  // Recovered but never completed: the slug, target and branch stay reserved for that operation.
+  for (const pending of recoveredIntents(ctx.root)) {
+    if (pending.invalid || journalReconciled(ctx, pending)) continue;
+    const o = pending.intent.options ?? {};
+    log(`intent\t${pending.intent.slug}\tunresolved\toperation ${pending.operation}\tclaim recovered; reserved until completed: ${resumeCommand(ctx, { ...o, kind: o.kind, options: o, operation: pending.operation, target: path.join(ctx.root, 'trees', pending.intent.slug) })}`);
   }
   return records.length;
 }
 
 /**
- * Explicit, checked recovery of one interrupted lease (run from the clone): the token printed by
- * `list` must still hold it and its owner must be proven gone. The record is retained, then the
- * interrupted operation is re-entered with its printed command.
+ * Explicit, checked recovery of one interrupted claim (run from the clone): the token printed by
+ * `list` must still be the latest claim, its owner and every unfinished child it launched proven
+ * gone. The finish is appended (nothing is deleted) and bound to the operation's journal as it is
+ * now; then the interrupted operation is re-entered with its printed command.
  */
 function recover(args) {
   const name = args._[1];
-  if (!name || !/^[a-z0-9-]+$/.test(name) || !args.token) fail('usage', 'usage: npm run light -- recover <lease> --token <token>   (npm run light -- list prints both)');
+  if (!name || !/^[a-z0-9-]+$/.test(name) || !args.token) fail('usage', 'usage: npm run light -- recover <claim> --token <token> [--child-absent <id>]   (npm run light -- list prints the exact command)');
   const donor = donorIdentity(process.cwd());
   const ctx = existingRoot(args, donor);
-  const held = recoverLease(ctx.root, name, args.token);
-  const next = held.intent?.options
-    ? resumeCommand(ctx, { ...held.intent.options, kind: held.intent.options.kind, options: held.intent.options, operation: held.operation, target: path.join(ctx.root, 'trees', held.intent.slug) })
+  const owner = leaseOwner(ctx.root, name);
+  const slug = owner?.intent?.slug ?? (name.startsWith('slug-') ? name.slice(5) : null);
+  const op = slug ? readOp(ctx, slug) : null;
+  const journalFile = slug ? path.join(ctx.root, 'ops', `${slug}.json`) : null;
+  const evidence = op && owner && op.operation === owner.operation
+    ? { journal: journalFile, phase: op.phase, sha256: sha256(readFileSync(journalFile)) }
+    : { journal: null };
+  const done = recoverLease(ctx.root, name, args.token, { childAbsent: args['child-absent'] ? [args['child-absent']] : [], evidence });
+  const next = done.intent?.options
+    ? resumeCommand(ctx, { ...done.intent.options, kind: done.intent.options.kind, options: done.intent.options, operation: done.operation, target: path.join(ctx.root, 'trees', done.intent.slug) })
     : 'the command npm run light -- list prints';
-  log(`light: recovered ${name} from operation ${held.operation} (pid ${held.pid}); record kept at ${held.retained}. Re-enter the operation with: ${next}`);
+  const kids = done.children.length ? `; ${done.children.length} interrupted child process(es) proven gone` : '';
+  log(`light: recovered ${name} from operation ${done.operation} (pid ${done.pid}); claim ${done.retained} finished by ${done.finish} (kept; nothing deleted)${kids}. Re-enter the operation with: ${next}`);
+  if (done.intent) log(`light: ${done.intent.slug} stays reserved for operation ${done.operation} until that command completes`);
 }
 
-/** The intent of an operation interrupted before its journal whose slug lease was recovered. */
-function recoveredIntent(root, slug, operation) {
-  const kept = path.join(root, 'locks', 'recovered');
-  let names = [];
-  try { names = readdirSync(kept); } catch { return null; }
-  for (const entry of names.filter((n) => n.startsWith(`slug-${slug}.`))) {
-    try {
-      const owner = readJsonFile(path.join(kept, entry, 'owner.json'));
-      if (owner?.operation === operation && owner.intent?.slug === slug) return owner;
-    } catch { /* unreadable record: not an intent */ }
+/**
+ * An operation interrupted before it finished whose slug claim was recovered keeps its slug, target
+ * and branch until it is resumed to the end (a later claim of the same operation finished "done")
+ * or its journal reconciles it (the current or archived record of that operation is ready or later).
+ * Any other operation on them is refused with the exact resume command. An invalid slug log blocks.
+ */
+function assertNoRecoveredIntent(ctx, slug, branch, resuming = null) {
+  const fold = (value) => String(value ?? '').normalize('NFC').toLowerCase();
+  for (const pending of recoveredIntents(ctx.root)) {
+    if (pending.invalid) fail('claim-log-invalid', `${pending.name}: claim log is invalid (${pending.invalid}); nothing was changed. Inspect ${path.join(ctx.root, 'locks', `${pending.name}.log`)}`);
+    if (pending.operation === resuming || journalReconciled(ctx, pending)) continue;
+    const o = pending.intent.options ?? {};
+    if (pending.intent.slug !== slug && fold(o.branch) !== fold(branch)) continue;
+    const cmd = resumeCommand(ctx, { ...o, kind: o.kind, options: o, operation: pending.operation, target: path.join(ctx.root, 'trees', pending.intent.slug) });
+    fail('intent-unresolved', `${pending.intent.slug} (branch ${o.branch}) is reserved by interrupted operation ${pending.operation}, whose claim was recovered but which was never completed; nothing was changed. Continue it with: ${cmd}`);
   }
-  return null;
+}
+
+/** A recovered intent is reconciled when the journal (current or archived) shows its operation ready or later. */
+function journalReconciled(ctx, pending) {
+  const done = new Set(['ready', 'retiring', 'retired', 'restoring', 'removed']);
+  const files = [path.join(ctx.root, 'ops', `${pending.intent.slug}.json`)];
+  const history = path.join(ctx.root, 'ops', 'history');
+  if (existsSync(history)) files.push(...readdirSync(history).filter((entry) => entry.endsWith('.json')).map((entry) => path.join(history, entry)));
+  return files.some((file) => {
+    try { const op = readJsonFile(file); return op.operation === pending.operation && done.has(op.phase); } catch { return false; }
+  });
 }
 
 /** Existing root for a lifecycle command on one slug (never creates anything). */
@@ -540,6 +580,7 @@ async function remove(args) {
   if (!first) fail('unknown-workspace', `no light workspace named ${slug}`);
   // A lease left by a process proven gone may be recovered for the same operation only.
   const release = acquire(ctx.root, `slug-${slug}`, first.operation);
+  ctx.claim = release;
   const held = [];
   try {
     const op = readOp(ctx, slug);
@@ -606,6 +647,7 @@ async function restore(args) {
   const first = readOp(ctx, slug);
   if (!first) fail('unknown-workspace', `no light workspace named ${slug}`);
   const release = acquire(ctx.root, `slug-${slug}`, first.operation);
+  ctx.claim = release;
   const held = [];
   try {
     const op = readOp(ctx, slug);
@@ -621,7 +663,7 @@ async function restore(args) {
       validateTarget(ctx, donor, from);
       if (op.phase === 'retired') journal(ctx, op, 'restoring');
       hook('restore-before-move', { op });
-      git(['--git-dir', ctx.store, 'worktree', 'move', tree, from]);
+      git(['--git-dir', ctx.store, 'worktree', 'move', tree, from], { claim: ctx.claim, region: `${tree} -> ${from}` });
       hook('restore-moved', { op });
     } else if (fromThere && !treeThere && op.phase === 'restoring') {
       // Moved by an interrupted pass: verify the moved state below, never move it again.

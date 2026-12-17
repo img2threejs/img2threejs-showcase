@@ -10,6 +10,8 @@
 //   lateWrite: "<text>"              ... and append <text> through those old handles at retire-after-move
 //   runAt: { point, args, cwd, log } run the CLI to completion in a child at that point (a barrier)
 //   failAt: { point, skip }          throw an injected failure at that point after <skip> passes
+//   holdChild: { label, ready }      the bound child with that label (e.g. "git worktree") writes its
+//                                    PID, touches <ready> and waits until killed (kill mid-child)
 //   mkdirAt: { point, path }         create an (empty, foreign) directory at that point
 //   corruptAt: { point, file, skip } append bytes to <file> below the hook's data.dir (a tool-owned
 //                                    generation) after <skip> passes
@@ -40,6 +42,11 @@ if (store.testHooks) {
       // The barrier child runs under the same disposable home (and tool copy).
       const child = spawnSync(process.execPath, [self, JSON.stringify({ home: scenario.home, cli: scenario.cli }), ...scenario.runAt.args], { cwd: scenario.runAt.cwd, encoding: 'utf8' });
       if (scenario.runAt.log) appendFileSync(scenario.runAt.log, `status ${child.status}\n${child.stdout}${child.stderr}`);
+    }
+    if (scenario.holdChild && point === 'child-launching' && data.label === scenario.holdChild.label) {
+      // The bound child writes its own PID (as the real launcher does), signals readiness, then
+      // stays "mid-mutation" until the test kills it.
+      data.argv = ['/bin/sh', '-c', 'printf %s "$$" > "$0" && : > "$1" && while :; do sleep 1; done', data.pidFile, scenario.holdChild.ready];
     }
     if (scenario.mkdirAt?.point === point) mkdirSync(scenario.mkdirAt.path);
     if (scenario.corruptAt?.point === point && data?.dir && ++corruptPasses > (scenario.corruptAt.skip ?? 0)) {

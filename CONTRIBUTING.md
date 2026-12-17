@@ -274,18 +274,24 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   `--resume <operationId>` command (with `--base/--branch`); resume only continues an
   identical request after re-checking the exact per-tree registration, branch tip, base and (for
   `new`) the scaffold's recorded output bytes, and never adopts a path containing unknown files.
-- **Leases.** `list` also prints every lease (`locks/<name>.lock`, last acquired first) with its
-  operation, PID, boot id and state. Leases are **never taken over automatically**, not even by
-  the same operation's resume: a lease left by an interrupted command is refused with its owner
-  until you release it explicitly with the command `list` prints,
-  `npm run light -- recover <name> --token <token>`. Recovery succeeds only when that token still
-  holds the lease and its owner is proven gone: its recorded boot id differs from this boot's
-  (macOS `kern.bootsessionuuid`, Linux `boot_id`), or it is this boot and the kernel reports no such
-  PID (`ESRCH`). A running PID (even a reused one), a missing or invalid boot id or an unreadable
-  record is never gone; the hostname plays no part. The record is kept under
-  `locks/recovered/<name>.<token>`; exactly one concurrent recoverer wins and a replayed command
-  cannot clear a later holder. Then re-enter the interrupted operation with its printed
-  `--resume` command. Never delete a lease while a light process may be running.
+- **Leases (claims).** Each lease is an append-only claim log `locks/<name>.log/` of numbered,
+  checksummed slots; nothing in it is ever overwritten or deleted, and a damaged, gapped or foreign
+  log blocks (it is never repaired automatically; `list` reports it as `invalid`). `list` prints
+  every held claim, last acquired first, with its operation, PID, boot id, state and any
+  Git/npm/scaffold child that was started but never recorded as finished. Claims are **never
+  taken over automatically**, not even by the same operation's resume: a claim left by an
+  interrupted command is refused with its owner until you finish it explicitly with the command
+  `list` prints, `npm run light -- recover <name> --token <token>`. Recovery succeeds only when
+  that token is still the latest claim and its owner is proven gone: its recorded boot id differs
+  from this boot's (macOS `kern.bootsessionuuid`, Linux `boot_id`), or it is this boot and the
+  kernel reports no such PID (`ESRCH`). Every unfinished child must be proven gone the same way
+  (each child records its own PID before it starts); a child whose start cannot be confirmed is
+  refused with the exact `--child-absent <id>` to add after you have checked that no such process
+  runs. A running PID (even a reused one), a missing or invalid boot id or an unreadable record is
+  never gone; the hostname plays no part. Exactly one concurrent recoverer wins and a replayed
+  command cannot finish a later claim. Then re-enter the interrupted operation with its printed
+  `--resume` command: until that completes, its slug and branch stay reserved for it (`list` shows
+  `intent … unresolved`). Never delete or edit a claim log.
 - **Removal.** `remove` (run from your clone) refuses staged, unstaged, untracked or ignored files
   and unknown paths, and never forces. Nothing is deleted: the workspace is moved (still a
   registered worktree on its branch) to `<root>/retired/<slug>-tree-<operation>`, and the owned

@@ -7,6 +7,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { createSourceArchive, filesBelow, sourceCatalog } from '../../scripts/source-archives.mjs';
 import { cli, env, foreignText, harness, light, lightIn, makeDonor, repo } from './fixture.mjs';
+import * as store from '../../scripts/light/git-store.mjs';
+
+/** Claims still held (unfinished) under a light root; claim logs themselves are append-only and kept. */
+const heldClaims = (root) => store.leases(root).map((lease) => lease.name);
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const fx = makeDonor();
@@ -356,7 +360,7 @@ for (const command of ['dev', 'preview']) {
 test('INT, TERM and HUP close the listener and release the serve claim; a second server for the slug is refused while one runs', async () => {
   for (const [command, signal] of [['dev', 'SIGINT'], ['preview', 'SIGTERM'], ['dev', 'SIGHUP']]) {
     const server = await start(command);
-    assert.ok(existsSync(path.join(fx.root, 'locks/serve-zoom-lens.lock')), `${command}: serve claim not held while serving`);
+    assert.ok(store.isLocked(fx.root, 'serve-zoom-lens'), `${command}: serve claim not held while serving`);
     if (signal === 'SIGINT') {
       const second = await start('dev').then((s) => halt(s).then(() => null), (error) => error);
       assert.ok(second, 'a second server started for the same slug');
@@ -366,7 +370,7 @@ test('INT, TERM and HUP close the listener and release the serve claim; a second
     const { code } = await halt(server, signal);
     assert.equal(code, 0, `${command} did not exit cleanly on ${signal}`);
     assert.ok(await portClosed(server.port), `${command}: listener survived ${signal}`);
-    const left = readdirSync(path.join(fx.root, 'locks'));
+    const left = heldClaims(fx.root);
     assert.deepEqual(left, [], `${command}: claims left after ${signal}: ${left.join(', ')}`);
   }
 });
@@ -396,7 +400,7 @@ test('dev start is all-or-nothing: type-bad, deleted or invalid input, an occupi
   const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
   const saved = readFileSync(file);
   const failed = (p) => p.then((s) => halt(s).then(() => assert.fail(`announced: ${s.log()}`)), (error) => error);
-  const clean = () => assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), [], 'claim left behind');
+  const clean = () => assert.deepEqual(heldClaims(fx.root), [], 'claim left behind');
   try {
     appendFileSync(file, "\nexport const typeProbe379: number = 'not a number';\n");
     let e = await failed(start('dev'));
@@ -461,7 +465,7 @@ test('corrupted selected CSS, WebP, NOTICE or ZIP output is refused by preview a
     const refused = await start('preview').then((s) => halt(s).then(() => null), (error) => error);
     assert.ok(refused, `preview announced a build with corrupted ${kind}`);
     assert.match(refused.out, /preview-unbuilt/); assert.doesNotMatch(refused.out, /light: preview http/);
-    assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), [], `claim left after ${kind} refusal`);
+    assert.deepEqual(heldClaims(fx.root), [], `claim left after ${kind} refusal`);
     const rebuilt = run(['build']);
     assert.equal(rebuilt.status, 0, rebuilt.out); assert.match(rebuilt.out, /quarantined at/);
     assert.deepEqual(readFileSync(path.join(out, name)), good, `${kind} not restored by the rebuild`);
@@ -489,11 +493,11 @@ test('a metadata write failure before or after build promotion, or after sealing
     try { e = await start('dev').then((s) => halt(s).then(() => null), (error) => error); } finally { chmodSync(dist, 0o700); }
     assert.ok(e, 'dev announced although its build could not be written');
     assert.match(e.out, /EACCES|permission denied/i); assert.doesNotMatch(e.out, /light: dev http/);
-    assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), []);
+    assert.deepEqual(heldClaims(fx.root), []);
     // After: the build directory was renamed into place but its evidence was never written.
     let r = await failedStart({ failAt: { point: 'build-promoted' } });
     assert.notEqual(r.code, 0); assert.match(r.out, /injected failure at build-promoted/); assert.doesNotMatch(r.out, /light: dev http/);
-    assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), []);
+    assert.deepEqual(heldClaims(fx.root), []);
     const g = builtG(lightIn(tree, ['sync', ...deps]).out);
     assert.ok(existsSync(path.join(dist, g)) && !existsSync(`${path.join(dist, g)}.evidence.json`), 'promotion without evidence not reproduced');
     // After sealing, before the listener exists. This start also proves that output without
@@ -501,7 +505,7 @@ test('a metadata write failure before or after build promotion, or after sealing
     r = await failedStart({ failAt: { point: 'serve-sealed' } });
     assert.notEqual(r.code, 0); assert.match(r.out, /injected failure at serve-sealed/); assert.doesNotMatch(r.out, /light: dev http/);
     assert.match(r.out, /quarantined at/);
-    assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), []);
+    assert.deepEqual(heldClaims(fx.root), []);
     // Good control: the rebuilt, evidenced output is verified and served.
     const ok = await start('dev');
     try {
