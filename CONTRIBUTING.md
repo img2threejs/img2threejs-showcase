@@ -193,7 +193,8 @@ npm run light:dev                                       # selected demo only, ht
 npm run light:build && npm run light:preview            # production build of the same demo
 npm run light:export -- --out ~/Desktop                 # the same portable source ZIP as the gallery's
 npm run light:sync                                      # re-project after edits outside dev
-npm run light -- remove rubber-duck                     # from your clone; refuses if anything is unsaved
+cd -                                                    # back to your clone (remove/list run there)
+npm run light -- remove rubber-duck                     # refuses if anything is unsaved
 ```
 
 - **Where things live.** `<clone>.light/` (override with `--root <dir>` on the same volume):
@@ -207,22 +208,63 @@ npm run light -- remove rubber-duck                     # from your clone; refus
   is inherited from your clone.
 - **Prerequisites (clean refusals, no fallbacks).** A complete local clone (not shallow, partial
   or `--shared`/alternates), SHA-1 objects, and the light root on the same filesystem as the clone.
-  `--no-install` skips dependencies; run `npm run light -- install` in the workspace later. The base
-  defaults to `HEAD` of the checkout you run from; `--base <ref>` pins another commit that contains
-  `scripts/light`. The running tool must equal that base's `scripts/light` files; from an older
-  checkout bootstrap the pinned tool without touching your clone:
-  `git show <sha>:scripts/light/workspace.mjs` (the command reports a `bootstrap-mismatch` otherwise).
+  `--no-install` skips dependencies and works in a clean clone with no `node_modules`: `open`
+  then uses the finite pre-install selection pinned in `eligibility.json` and verifies every
+  selected byte against its recorded SHA-256 (no TypeScript needed). Run `npm run light -- install`
+  in the workspace later; it uses a private npm cache and no inherited npm configuration, and
+  reuses a dependency store only when its lockfile key matches exactly. The base defaults to
+  `HEAD` of the checkout you run from; `--base <ref>` pins another commit that contains
+  `scripts/light`. The running tool must equal that base's `scripts/light` files
+  (`bootstrap-mismatch` otherwise).
+- **Light workspace from an older checkout.** Stage the pinned tool from one verified commit into a
+  fresh temporary directory and run it from your clone; every staged blob is hash-checked and any
+  failure stops before Node runs. Nothing in your clone is written and nothing is fetched.
+
+  <!-- light-bootstrap:start -->
+  ```bash
+  light_boot() (  # usage: light_boot <commit> open <id> [options]   (run from your clone)
+    set -euo pipefail
+    export GIT_OPTIONAL_LOCKS=0
+    sha=$(git rev-parse --verify --quiet --end-of-options "$1^{commit}") || { echo "light: unknown commit $1" >&2; exit 1; }
+    shift
+    git cat-file -e "$sha:scripts/light/workspace.mjs" 2>/dev/null || { echo "light: $sha has no scripts/light" >&2; exit 1; }
+    boot=$(mktemp -d "${TMPDIR:-/tmp}/light-boot.XXXXXX")
+    git ls-tree -r -z --name-only "$sha" -- scripts/light | while IFS= read -r -d '' f; do
+      mkdir -p "$boot/$(dirname "$f")"
+      git cat-file blob "$sha:$f" > "$boot/$f"
+      [ "$(git hash-object --no-filters "$boot/$f")" = "$(git rev-parse "$sha:$f")" ] || { echo "light: staged $f differs from $sha" >&2; exit 1; }
+    done
+    node "$boot/scripts/light/workspace.mjs" "$@" --base "$sha"
+  )
+  light_boot <commit-with-scripts/light> open zoom-lens --no-install
+  ```
+  <!-- light-bootstrap:end -->
 - **Which demos can open.** `scripts/light/eligibility.json` is the typed inventory. Today
   `three:ordinary` exhibits with fixture evidence (`zoom-lens`) and every newly scaffolded demo are
   eligible. Other families — shared-helper, generated/public-data, robot, PixiJS, lens studio,
   standalone HTML and npm-workspace interiors — are refused with a reason code until their adapter
   is proven; use the full checkout for those.
+- **Reservations.** The root is validated before anything is created (it may not overlap your
+  clone, its `.git`, any registered worktree or their admin directories), and `list` never writes.
+  Each operation reserves its canonical workspace path and its branch (default or `--branch`) under
+  locks shared by every contender; a loser leaves no record, branch or directory.
 - **Interruptions.** Every step is journaled. After a crash `npm run light -- list` prints the exact
-  `--resume <operationId>` command; resume only continues an identical request and never adopts a
-  path containing unknown files.
-- **Removal.** `remove` refuses staged, unstaged, untracked or ignored files and unknown paths, and
-  never forces. It keeps the branch and prints its tip. Generated data is deleted only when its
-  owner record matches.
+  `--resume <operationId>` command (with `--root/--base/--branch/--path`); resume only continues an
+  identical request after re-checking the exact per-tree registration, branch tip and base, and
+  never adopts a path containing unknown files.
+- **Removal.** `remove` (run from your clone) refuses staged, unstaged, untracked or ignored files
+  and unknown paths, and never forces. It keeps the branch and prints its tip. Generated data is
+  never deleted: the owned `gen/<slug>` tree is moved aside to `<root>/retired/...` and the path is
+  printed so you can inspect and delete it yourself. A running `light:dev`/`light:preview` or
+  `light:sync` for that workspace blocks removal.
+- **Generations.** `light:sync` publishes an immutable, content-addressed generation; dev, build,
+  preview and export each keep the exact generation token they validated. An existing generation
+  is reused only if every byte still matches its manifest (otherwise it is quarantined and
+  rebuilt). In `light:dev` an edit runs the same validated sync and the server switches to the new
+  generation (reload the page); if validation fails the last good generation keeps being served
+  and the error is printed.
+- **Export.** `light:export -- --out <dir>` refuses destinations inside your clone, its
+  worktrees, the workspace or the light root, and never overwrites an existing ZIP.
 - **Scope.** The dev/preview servers bind to loopback and serve exactly the selected files; every
   other path is a 404. This controls what trusted project code is served — it is not a sandbox for
   untrusted packages.

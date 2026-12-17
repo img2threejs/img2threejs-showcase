@@ -111,6 +111,26 @@ test('open --no-install works in a clean clone without node_modules (built-in-on
   assert.equal(op.descriptorSource, 'pinned-preinstall');
 });
 
+test('the documented bootstrap block runs verbatim from an older checkout and fails closed', () => {
+  const fx = makeDonor();
+  // "Older checkout": HEAD no longer has scripts/light; the base commit does.
+  must('git', ['rm', '-q', '-r', 'scripts/light'], fx.donor);
+  must('git', ['commit', '-q', '-m', 'older layout'], fx.donor);
+  const doc = readFileSync(path.join(repo, 'CONTRIBUTING.md'), 'utf8');
+  const block = /<!-- light-bootstrap:start -->\n\s*```bash\n([\s\S]*?)```\n\s*<!-- light-bootstrap:end -->/.exec(doc);
+  assert.ok(block, 'bootstrap block missing from CONTRIBUTING.md');
+  const fn = block[1].split('\n').map((line) => line.replace(/^ {2}/, '')).filter((line) => !line.startsWith('light_boot <')).join('\n');
+  // Negative: a commit without the tool stops before Node runs and creates nothing.
+  const bad = sh('bash', ['-c', `${fn}\nlight_boot HEAD open zoom-lens --no-install --root "$1"`, 'boot', fx.root], fx.donor);
+  assert.notEqual(bad.status, 0, bad.out);
+  assert.match(bad.out, /has no scripts\/light/);
+  assert.ok(!existsSync(fx.root));
+  // Positive: the pinned commit's own tool opens the workspace at exactly that base.
+  const ok = sh('bash', ['-c', `${fn}\nlight_boot "$2" open zoom-lens --no-install --root "$1"`, 'boot', fx.root, fx.base], fx.donor);
+  assert.equal(ok.status, 0, ok.out);
+  assert.equal(JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8')).base, fx.base);
+});
+
 test('resume revalidates the exact per-tree registration', () => {
   const fx = makeDonor();
   const r = light(fx, ['open', 'zoom-lens', '--no-install'], { IMG2_LIGHT_STOP_AFTER: 'registered' });

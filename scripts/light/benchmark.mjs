@@ -11,7 +11,7 @@
 // (protocol.allow=never). Only this benchmark's own disposable baseline setup re-enables the
 // `file` transport, per command; production gitEnv() is unchanged.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gitEnv } from './git-store.mjs';
@@ -114,4 +114,5 @@ function main() {
   if (worstFinal >= maxBytes) die(3, `bound exceeded: ${worstFinal} >= ${maxBytes}`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// Compare real paths: a symlinked invocation path (e.g. macOS /var -> /private/var) must still run.
+if (process.argv[1] && realpathSync(path.resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) main();
