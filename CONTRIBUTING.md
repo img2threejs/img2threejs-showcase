@@ -267,7 +267,10 @@ npm run light -- remove rubber-duck                     # refuses if anything is
 - **Reservations.** The root is validated before anything is created (the home may not be inside
   your clone, its `.git`, any registered worktree or their admin directories), and `list` never writes.
   Each operation reserves its canonical workspace path and its branch (default or `--branch`) under
-  locks shared by every contender; a loser leaves no record, branch or directory.
+  locks shared by every contender; a loser leaves no record, branch or directory. An interrupted
+  request keeps its branch (and any branch nested above or below it) reserved until it is resumed
+  to the end. Run lifecycle commands from your clone or an ordinary worktree of it, never from a
+  light workspace (`donor-private` names the clone to use).
 - **Interruptions.** Every step is journaled; the first journal record is written before the
   store snapshot, and the slug lease itself records the request, so even an interruption before
   the first record is listed. After a crash `npm run light -- list` prints the exact
@@ -299,8 +302,9 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   journaled before the move and printed. `npm run light -- restore <slug>` moves the workspace
   back; every pass (also after an interruption) holds the original path's reservation, checks the
   retained registration and the free destination before moving, and only verifies a tree that an
-  interrupted pass already moved. An interrupted removal shows as `retiring` in `list`; run
-  `remove` again to finish it. When a slug is reused, the earlier operation's record is archived;
+  interrupted pass already moved. An interrupted removal shows as `retiring` in `list`; finish it
+  with the exact command `list` prints (`remove <slug> --resume <operation>`); an interrupted
+  restore likewise needs `restore <slug> --resume <operation>`. When a slug is reused, the earlier operation's record is archived;
   `list` shows where its workspace is retained, but `restore <slug>` addresses only the current
   record.
   Delete retained trees yourself when you no longer need them. A running

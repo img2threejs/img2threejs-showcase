@@ -79,10 +79,24 @@ an unreadable current boot or a malformed record is never gone, and the hostname
 not an acquisition: the token must be the latest claim, its owner gone, every child without a
 `child-end` gone by its own PID file (an absent PID file is refused unless its id is passed with
 `--child-absent` after an operator check), the log unchanged at a re-read immediately before the
-exclusive link; the finish records the proofs and the operation journal's phase and digest. A
-recovered slug intent keeps its slug and branch reserved (`intent-unresolved` for any other
-operation, `list` prints it) until a claim of the same operation finishes `done` or the journal
-shows that operation ready or later; `--resume` finds the intent in the log. Pending directories of
+exclusive link; the finish records the proofs and the operation journal's phase and digest, and
+is refused if the journal bytes changed meanwhile. An existing but unreadable child PID file or
+slot is ambiguous, never absence. A create request's slug intent keeps its slug and branch
+reserved from publication — while its claim is held (running or interrupted), after recovery, and
+while its journal is pre-ready — until a claim of the same operation finishes `done` or the
+journal shows that operation ready or later; `--resume` finds the intent in the log. Any other
+operation on the same slug, or on a branch equal after case folding or a ref-hierarchy
+ancestor/descendant of it, is refused with `intent-unresolved` before it publishes anything:
+checking pending requests and publishing an intent happen under one short per-root `admit` claim.
+A checkout of a tool-owned private store (a light tree, retired tree or legacy root) is never a
+donor (`donor-private`, naming the owning clone); ordinary linked worktrees of the clone share its
+slot. The preflight enumerates the donor's object directory exactly as the snapshot later links it
+(known directories, regular loose/pack files with complete pack/index pairs, same owner and device)
+and reads its effective configuration, so a known-unsupported donor leaves no root or journal. A
+`registered` operation whose `read-tree` completed before its journal record is advanced to
+`materialized` by journal only after the tree verifies as exactly the completed selection (sparse
+config and patterns, index = base OIDs/modes with the right skip bits, exact inventory, content
+hashes, clean status); any dirty, partial or foreign state is refused unchanged. Pending directories of
 interrupted store/deps/gen holders stay in place, never adopted. Logs grow by two slots per
 acquisition (no compaction in this slice).
 In-workspace commands hold `gen-<slug>` for their whole run and
@@ -98,8 +112,9 @@ status and the exact filesystem tree), then journals `retiring` with the unique 
 the per-tree admin dir and the branch. `retired` is journaled only after the retained
 registration verifies at the destination (same gitdir, back-pointer, branch, original path
 absent); absence of the original path alone is never completion. An interrupted retirement is
-listed as paused and resumed by running `remove` again; `restore <slug>` moves the retained tree
-back. Every restore pass holds the slug lease and the original path's canonical target
+listed as paused and continued only by `remove <slug> --resume <operation>` (the exact id `list`
+prints; a missing or other id is refused before any write); `restore <slug>` moves the retained
+tree back, and an interrupted restore likewise continues only with `--resume <operation>`. Every restore pass holds the slug lease and the original path's canonical target
 reservation, and before any mutation verifies the retained registration (gitdir, back-pointer,
 branch, registered) and the destination (absent, real parent, no overlap); a pass that finds the
 tree already moved verifies it in place and never moves it again; any other combination changes
