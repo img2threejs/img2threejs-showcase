@@ -277,11 +277,17 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   `--resume <operationId>` command (with `--base/--branch`); resume only continues an
   identical request after re-checking the exact per-tree registration, branch tip, base and (for
   `new`) the scaffold's recorded output bytes, and never adopts a path containing unknown files.
-  An interrupted first checkout continues only from a pointer-only tree with **no Git index** (do
-  not `git add` in it before it is ready; a staged entry is refused, never discarded), or from the
-  exact completed checkout. Supported checkout conversions are none and an explicit
-  `text eol=crlf`; `text=auto`, `ident`, filters and `working-tree-encoding` on selected files make
-  such a resume refuse rather than guess.
+  The first checkout holds Git's own `index.lock` of the new tree for its whole duration, so a
+  `git add`/`git apply --cached` in that tree before it is ready either finished first (and the
+  checkout refuses, keeping your staged entry) or is refused by Git with `index.lock': File exists`;
+  the tool never removes or adopts a lock it did not create. An interrupted first checkout
+  continues only from a pointer-only tree with **no Git index**, from the exact completed checkout,
+  or from this operation's own lock and private index (`light-index-<operation>`) after checked
+  recovery; an operator `git worktree lock`, unknown per-tree admin files or settings, intent-to-add
+  or assume-unchanged entries are refused unchanged. Supported checkout conversions are none and an
+  explicit `text eol=crlf` committed in the tree; your user attributes file
+  (`~/.config/git/attributes`) is ignored, and `text=auto`, `ident`, filters and
+  `working-tree-encoding` on selected files make such a resume refuse rather than guess.
 - **Leases (claims).** Each lease is an append-only claim log `locks/<name>.log/` of numbered,
   checksummed slots; nothing in it is ever overwritten or deleted, and a damaged, gapped or foreign
   log blocks (it is never repaired automatically; `list` reports it as `invalid`). `list` prints

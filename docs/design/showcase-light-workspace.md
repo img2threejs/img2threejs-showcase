@@ -93,22 +93,37 @@ donor (`donor-private`, naming the owning clone); ordinary linked worktrees of t
 slot. The preflight enumerates the donor's object directory exactly as the snapshot later links it
 (known directories, regular loose/pack files with complete pack/index pairs, same owner and device)
 and reads its effective configuration, so a known-unsupported donor leaves no root or journal. A
-`registered` operation is one endpoint of index *and* working tree. A pointer-only tree is
-materialized only when its per-tree admin proves the initial registration: no index file (a
-`--no-checkout` registration has none, so a staged entry or a completed index whose files were moved
-away is refused), no in-progress marker, and only this operation's own ordered sparse settings; the
-proof is repeated directly before the single `read-tree`. A `registered` operation whose `read-tree`
-completed before its journal record is advanced to `materialized` by journal only after the tree
-verifies as exactly the completed selection (no in-progress marker, sparse config and patterns,
-whole index = base OIDs/modes/stage 0 with exactly `H` on selected and `S` on every other entry,
-exact inventory, executable bits, and each file's bytes equal to its supported *checkout
-representation*). Supported representations: no conversion, and an explicit `text eol=crlf` /
-`eol=crlf` rule (each LF not preceded by CR becomes CRLF), with attributes read from the verified
-index and the private store only. `text=auto`, the legacy `crlf` attribute, `ident`, any `filter`,
-`working-tree-encoding` and autocrlf/`core.eol=crlf` defaults fail closed; no filter or `git status`
-runs, and the index is never rewritten. Any dirty, partial or foreign state is refused unchanged
-(git cannot condition `read-tree` on the index, so an author staging in the instant between the
-final proof and its lock is not excluded). Pending directories of
+`registered` operation is one endpoint of index *and* working tree. Its per-tree admin must have
+exactly the shape this operation's steps produce (HEAD on its branch, `commondir`, back-pointing
+`gitdir`, `logs/HEAD`, `config.worktree` absent/empty or byte-exactly step 1/2 of the ordered sparse
+settings, `info/sparse-checkout` with the literal patterns, the index, an `index.lock` and this
+operation's private index); Git's `locked` marker, any other entry, non-regular leaf or a private
+store `info/attributes` is refused unchanged. The `reserved` registration-gap adoption applies the
+same proof (fresh step 0, no index) **before** its journal record. The first checkout is one
+exclusive Git writer transaction: after the read-only proof the tool link(2)s a sealed record naming
+the operation and claim token into `<admin>/index.lock` (create-if-absent, exactly Git's writer
+lock; an existing lock is never adopted), re-proves the pointer-only initial endpoint while holding
+it, writes the sparse settings, runs `read-tree -mu HEAD` into the private
+`light-index-<operation>` (the child never opens the held lock), verifies it, publishes it by
+link(2) to the absent canonical index (EEXIST never replaces an index), and only then removes its own
+lock. An author's ordinary staging either completed before the lock (refused, kept) or is refused by
+Git. After a crash, checked recovery of the claim (owner and bound children proven gone) lets the
+resume remove its own stale lock when nothing was checked out, publish a verified private index, or
+finish an interrupted publication; any other lock/index combination is refused unchanged. A
+completed checkout advances to `materialized` by journal only after the tree verifies as exactly
+the completed selection (admin shape at step 3, whole index = base OIDs/modes/stage 0 with exactly
+`H` on selected and `S` on every other entry, on-disk entry flags parsed from the index file:
+skip-worktree only on unselected, no intent-to-add/assume-valid/unknown extended flag, only
+TREE/EOIE/IEOT extensions; stat data ignored), exact inventory, executable bits, and each file's
+bytes equal to its supported *checkout representation*). Supported representations: no
+conversion, and an explicit `text eol=crlf` / `eol=crlf` rule (each LF not preceded by CR becomes
+CRLF), with attributes read from the verified index only: every Git child runs with
+`core.attributesFile=/dev/null` (no XDG user attributes, for checkout and verification alike) and
+the private store has no `info/attributes`. `text=auto`, the legacy `crlf` attribute, `ident`,
+any `filter`, `working-tree-encoding` and autocrlf/`core.eol=crlf` defaults fail closed; no filter
+or `git status` runs, and the index is never rewritten. Any dirty, partial or foreign state is
+refused unchanged. Scope: cooperating Git writers that honour `index.lock`; a non-Git program
+writing the index file directly is not excluded. Pending directories of
 interrupted store/deps/gen holders stay in place, never adopted. Logs grow by two slots per
 acquisition (no compaction in this slice).
 In-workspace commands hold `gen-<slug>` for their whole run and
