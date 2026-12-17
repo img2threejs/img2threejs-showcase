@@ -176,6 +176,57 @@ remain capped at 800 KiB; full original artwork/atlases live in the study's revi
 and safety-scanner changes require the existing owner's review.
 
 
+## Light workspace: work on one demo without the whole gallery
+
+The full checkout carries every exhibit (hundreds of MB). A light workspace materializes only the
+demo you are editing plus the small viewer framework, from the first byte, in a private sparse
+worktree next to your clone. Your clone, its branches, config, index and other worktrees are never
+written.
+
+```bash
+# from your existing, complete clone (any checkout of it)
+npm run light -- new rubber-duck "Rubber Duck" object   # scaffold a new demo (runs the normal scaffold)
+npm run light -- open zoom-lens                         # or edit one existing demo
+npm run light -- list                                   # workspaces, branches, recovery hints
+cd ../img2threejs-showcase.light/trees/rubber-duck      # path printed by the command
+npm run light:dev                                       # selected demo only, http://127.0.0.1:<port>/demo/<id>/
+npm run light:build && npm run light:preview            # production build of the same demo
+npm run light:export -- --out ~/Desktop                 # the same portable source ZIP as the gallery's
+npm run light:sync                                      # re-project after edits outside dev
+npm run light -- remove rubber-duck                     # from your clone; refuses if anything is unsaved
+```
+
+- **Where things live.** `<clone>.light/` (override with `--root <dir>` on the same volume):
+  `store.git` (private Git admin whose object files are hardlinks of your clone's — no copy, no
+  alternates, no fetch), `trees/<slug>` (your worktree, branch `light/<slug>`), `deps/` (one
+  `npm ci` per lockfile), `gen/` (served generations, build output, caches). Nothing is written in
+  your clone, `public/`, `dist/` or `.release/`.
+- **Committing.** Commit in the workspace as usual. New files outside the selected paths need
+  `git add --sparse <path>`. Branches stay in the private store after `remove`; to publish one,
+  add a remote to the store explicitly (`git --git-dir <root>/store.git remote add ...`) — nothing
+  is inherited from your clone.
+- **Prerequisites (clean refusals, no fallbacks).** A complete local clone (not shallow, partial
+  or `--shared`/alternates), SHA-1 objects, and the light root on the same filesystem as the clone.
+  `--no-install` skips dependencies; run `npm run light -- install` in the workspace later. The base
+  defaults to `HEAD` of the checkout you run from; `--base <ref>` pins another commit that contains
+  `scripts/light`. The running tool must equal that base's `scripts/light` files; from an older
+  checkout bootstrap the pinned tool without touching your clone:
+  `git show <sha>:scripts/light/workspace.mjs` (the command reports a `bootstrap-mismatch` otherwise).
+- **Which demos can open.** `scripts/light/eligibility.json` is the typed inventory. Today
+  `three:ordinary` exhibits with fixture evidence (`zoom-lens`) and every newly scaffolded demo are
+  eligible. Other families — shared-helper, generated/public-data, robot, PixiJS, lens studio,
+  standalone HTML and npm-workspace interiors — are refused with a reason code until their adapter
+  is proven; use the full checkout for those.
+- **Interruptions.** Every step is journaled. After a crash `npm run light -- list` prints the exact
+  `--resume <operationId>` command; resume only continues an identical request and never adopts a
+  path containing unknown files.
+- **Removal.** `remove` refuses staged, unstaged, untracked or ignored files and unknown paths, and
+  never forces. It keeps the branch and prints its tip. Generated data is deleted only when its
+  owner record matches.
+- **Scope.** The dev/preview servers bind to loopback and serve exactly the selected files; every
+  other path is a 404. This controls what trusted project code is served — it is not a sandbox for
+  untrusted packages.
+
 ## What gets a submission approved
 
 Each rule below is a pass/fail test — most are checked automatically, some

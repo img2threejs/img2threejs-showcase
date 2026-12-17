@@ -1,0 +1,246 @@
+{
+  "schemaVersion": 1,
+  "base": "e28a8aaba834c1fce1878e570846d1a322c790bf",
+  "comment": "Pinned typed descriptor inventory. eligible = fixture evidence exists. A newly scaffolded id that is absent here is evaluated as three:ordinary by scripts/light/selection.mjs describe().",
+  "entries": {
+    "zoom-lens": {
+      "kind": "three:ordinary",
+      "status": "eligible",
+      "evidence": "tests/light/delivery.test.mjs builds, serves and exports it from a sparse light workspace; spike 4185cc96 CloakBrowser render + historical full ZIP equality"
+    },
+    "tropical-island": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "snowy-village": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "graph-not-finite",
+      "diagnostic": "src/demos/snowy-village/native/prewarm.ts: computed dynamic import"
+    },
+    "prs-ocean": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "monster-tree": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "package-unverified",
+      "diagnostic": "package imports not in framework allow-set: three/examples/jsm/objects/Reflector.js, three/addons/utils/BufferGeometryUtils.js, three/addons/utils/SkeletonUtils.js"
+    },
+    "raz": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "package-unverified",
+      "diagnostic": "package imports not in framework allow-set: meshoptimizer"
+    },
+    "mars-cat": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "monster": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "leesin": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "boxing-man": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "regret-warrior-reconstruction": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "warrior": {
+      "kind": "three:shared",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "imports outside src/demos/warrior/: src/demos/girl-character/surfaceCodec.ts, src/character/index.ts, src/character/ir/character-ir.ts, src/character/runtime/animation.ts, src/character/rig/skeleton/index.ts, src/character/rig/weights/index.ts, src/character/archetypes/stylized/index.ts, src/character/archetypes/factory.ts, src/character/archetypes/index.ts, src/character/archetypes/humanoid/index"
+    },
+    "starship-super-heavy": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "girl-character": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "public-data-unverified",
+      "diagnostic": "BASE_URL public data in src/demos/girl-character/createGirlCharacterModel.ts"
+    },
+    "low-poly-humanoid": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "awp-medusa-v2": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "public-data-unverified",
+      "diagnostic": "BASE_URL public data in src/demos/awp-medusa-v2/awpMedusaV2Core.ts"
+    },
+    "electric-mouse-mascot": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "glock-ghost-protocol": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "classic-fade": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "bmx-endurance": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "package-unverified",
+      "diagnostic": "package imports not in framework allow-set: three/examples/jsm/lights/RectAreaLightUniformsLib.js"
+    },
+    "m9-doppler": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "public-data-unverified",
+      "diagnostic": "BASE_URL public data in src/demos/m9-doppler/m9-bayonet.js"
+    },
+    "sony-wf1000xm3": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "issaca-shotgun": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "package-unverified",
+      "diagnostic": "package imports not in framework allow-set: three/examples/jsm/geometries/RoundedBoxGeometry.js"
+    },
+    "gerber-knife": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "doraemon-house": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "warhauler": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "package-unverified",
+      "diagnostic": "package imports not in framework allow-set: three/examples/jsm/geometries/RoundedBoxGeometry.js"
+    },
+    "crown-chest": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "package-unverified",
+      "diagnostic": "package imports not in framework allow-set: three/examples/jsm/geometries/RoundedBoxGeometry.js"
+    },
+    "talon-doppler-ruby": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "public-data-unverified",
+      "diagnostic": "BASE_URL public data in src/demos/talon-doppler-ruby/createTalonDopplerRubyModel.ts"
+    },
+    "girl-character-3": {
+      "kind": "three:generated",
+      "status": "ineligible",
+      "reasonCode": "package-unverified",
+      "diagnostic": "package imports not in framework allow-set: meshoptimizer/meshopt_simplifier.module.js"
+    },
+    "sora": {
+      "kind": "three:ordinary",
+      "status": "ineligible",
+      "reasonCode": "adapter-unverified",
+      "diagnostic": "graph is finite and confined to its folder plus host; no fixture render/ZIP evidence yet"
+    },
+    "man-robot-studio": {
+      "kind": "three:robot",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "specialized WebGPU stage, robot templates and encoded assets need their own adapter"
+    },
+    "coffee-house": {
+      "kind": "pixi",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "PixiJS 2D renderer (src/pixi) needs a 2D host adapter and action-specific ZIP"
+    },
+    "eos-m6-lens-studio": {
+      "kind": "lens-studio",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "direct lens host (src/eos-m6-lens-studio) with generated optics resources"
+    },
+    "iphone-duo": {
+      "kind": "standalone",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "separate HTML entry iphone-duo.html with its own assets/tests"
+    },
+    "greenvale": {
+      "kind": "standalone",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "separate HTML entry greenvale.html with its own assets/tests"
+    },
+    "skybound-adventure": {
+      "kind": "standalone",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "separate HTML entry skybound-adventure.html with its own assets/tests"
+    },
+    "living-room": {
+      "kind": "workspace",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "npm workspace showcases/living-room with its own Vite build"
+    },
+    "modern-bedroom": {
+      "kind": "workspace",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "npm workspace showcases/modern-bedroom with its own Vite build"
+    },
+    "warm-modern-house": {
+      "kind": "workspace",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "npm workspace showcases/warm-modern-house with its own Vite build"
+    },
+    "phoenix": {
+      "kind": "workspace",
+      "status": "ineligible",
+      "reasonCode": "adapter-unimplemented",
+      "diagnostic": "npm workspace showcases/phoenix with its own Vite build"
+    }
+  }
+}

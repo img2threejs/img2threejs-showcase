@@ -1,0 +1,44 @@
+name: Light workspace
+
+# Independent PR-only check for the selected-demo light workspace. Read-only token, no secrets,
+# no cache writes, no build of the full gallery, no publishing or deploy.
+on:
+  pull_request:
+    paths:
+      - 'scripts/light/**'
+      - 'src/light/**'
+      - 'tests/light/**'
+      - 'scripts/source-archives.mjs'
+      - 'scripts/new-showcase.mjs'
+      - 'src/pages/demo.ts'
+      - 'src/demos/registry.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/light-pr.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: light-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test-light:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ['20']
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: git --version && node --version
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:light

@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "comment": "Exact pinned paths a light workspace materializes. Literal regular files only; no directory grants. Verified by tests/light/selection.test.mjs against the AST closure of src/light/entry.ts.",
+  "tooling": [
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "scripts/new-showcase.mjs",
+    "scripts/source-archives.mjs",
+    "scripts/source-release.mjs",
+    "scripts/source-package/example.template",
+    "scripts/source-package/index.template",
+    "scripts/light/eligibility.json",
+    "scripts/light/export.mjs",
+    "scripts/light/framework.json",
+    "scripts/light/git-store.mjs",
+    "scripts/light/projection.mjs",
+    "scripts/light/selection.mjs",
+    "scripts/light/typecheck.mjs",
+    "scripts/light/vite.mjs",
+    "scripts/light/workspace.mjs",
+    "scripts/light/benchmark.mjs",
+    "src/light/contracts.ts",
+    "src/light/entry.ts",
+    "src/light/local-source-download.ts"
+  ],
+  "host": {
+    "three:ordinary": [
+      "src/analytics.ts",
+      "src/capture-run.ts",
+      "src/demos/registry.ts",
+      "src/exporters.ts",
+      "src/framing.ts",
+      "src/loader.ts",
+      "src/opendesign.css",
+      "src/pages/demo.ts",
+      "src/router.ts",
+      "src/scene.ts",
+      "src/share.ts",
+      "src/site-data.ts",
+      "src/source-download.ts",
+      "src/styles.css",
+      "src/version-tag.ts",
+      "src/vite-env.d.ts"
+    ]
+  },
+  "projected": {
+    "src/demos/registry.ts": "single-entry catalog generated from the literal authored array",
+    "src/pages/demo.ts": "robot-studio branch removed by exact AST match; empty reference state",
+    "src/source-download.ts": "replaced by src/light/local-source-download.ts"
+  },
+  "packageImports": [
+    "three",
+    "three/examples/jsm/controls/OrbitControls.js",
+    "three/examples/jsm/environments/RoomEnvironment.js",
+    "three/examples/jsm/exporters/GLTFExporter.js",
+    "three/examples/jsm/exporters/OBJExporter.js",
+    "three/examples/jsm/exporters/PLYExporter.js",
+    "three/examples/jsm/exporters/STLExporter.js",
+    "three/examples/jsm/exporters/USDZExporter.js",
+    "three/examples/jsm/libs/fflate.module.js",
+    "three/examples/jsm/loaders/GLTFLoader.js",
+    "three/examples/jsm/utils/SkeletonUtils.js",
+    "three/examples/jsm/utils/BufferGeometryUtils.js",
+    "three/examples/jsm/utils/TextureUtils.js"
+  ]
+}
