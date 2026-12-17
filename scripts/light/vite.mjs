@@ -3,6 +3,7 @@
 // pinned project files are served; it is not a security sandbox for untrusted code.
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, readdirSync, realpathSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readJson, sha256 } from './selection.mjs';
@@ -164,7 +165,18 @@ export async function buildSelected(ctx) {
   return manifest;
 }
 
-export async function startDev(ctx, { port = 0, requestLog } = {}) {
+/** Vite treats port 0 as "default"; resolve a free loopback port explicitly (strictPort stays on). */
+export function freePort(port) {
+  if (port) return Promise.resolve(port);
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => { const { port: free } = probe.address(); probe.close(() => resolve(free)); });
+  });
+}
+
+export async function startDev(ctx, { port: requested = 0, requestLog } = {}) {
+  const port = await freePort(requested);
   const zipBytes = await createArchive(ctx);
   const config = options(ctx, port, { zipBytes, requestLog });
   // Prewarm the exact optimizer graph before listening: no cache wildcard is ever needed.
@@ -175,7 +187,8 @@ export async function startDev(ctx, { port = 0, requestLog } = {}) {
   return { origin: `http://127.0.0.1:${server.httpServer.address().port}`, server, close: () => server.close() };
 }
 
-export async function startPreview(ctx, { port = 0, requestLog } = {}) {
+export async function startPreview(ctx, { port: requested = 0, requestLog } = {}) {
+  const port = await freePort(requested);
   const manifest = JSON.parse(readFileSync(path.join(ctx.out, 'light-manifest.json'), 'utf8'));
   assert.equal(manifest.generation, ctx.generation, 'build output is from another generation; rebuild');
   for (const [name, record] of Object.entries(manifest.files)) {
