@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { createSourceArchive, filesBelow, sourceCatalog } from '../../scripts/source-archives.mjs';
@@ -70,6 +70,20 @@ test('export CLI writes the same bytes and never overwrites', () => {
   assert.equal(r.status, 0, r.out);
   assert.equal(sha(readFileSync(path.join(outDir, 'zoom-lens-source.zip'))), sha(fullZip));
   assert.notEqual(lightIn(tree, ['export', '--out', outDir, ...deps]).status, 0);
+});
+
+test('a dependency store that does not match the pinned lockfile is refused before any generation write', () => {
+  const fake = path.join(fx.parent, 'fake-deps');
+  mkdirSync(path.join(fake, 'node_modules/three'), { recursive: true });
+  writeFileSync(path.join(fake, 'node_modules/three/package.json'), JSON.stringify({ name: 'three', version: '0.0.0-foreign' }));
+  const genRoot = path.join(fx.root, 'gen/zoom-lens/generations');
+  const before = readdirSync(genRoot).sort();
+  const r = lightIn(tree, ['sync', '--deps', fake]);
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /deps-mismatch/);
+  assert.deepEqual(readdirSync(genRoot).sort(), before);
+  // Positive control: the matching install is accepted.
+  assert.equal(lightIn(tree, ['sync', ...deps]).status, 0);
 });
 
 test('export refuses output inside the donor, the workspace or the private root before writing', () => {

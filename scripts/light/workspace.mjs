@@ -110,8 +110,27 @@ function workspaceContext(args, { phases = ['ready'] } = {}) {
   return { ctx, op, depsDir };
 }
 
-function requireDeps(depsDir) {
+/** Packages the selected build actually loads: tooling plus the framework's bare imports. */
+const selectedClosure = () => ['vite', 'typescript', '@types/three', 'esbuild', 'rollup',
+  ...new Set(readJson('framework.json').packageImports.map((spec) => (spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0])))];
+
+/**
+ * A dependency store is used only if its node_modules is a real directory (no alias) and every
+ * package of the selected closure has exactly the version the pinned base's lockfile records.
+ */
+function requireDeps(depsDir, ctx, op) {
   if (!depsDir || !existsSync(path.join(depsDir, 'node_modules'))) fail('prerequisite-deps', 'dependencies are not installed: run `npm run light -- install` in this workspace');
+  const nm = path.join(depsDir, 'node_modules');
+  const real = realpathSync(nm);
+  if (real !== path.join(realpathSync(depsDir), 'node_modules')) fail('deps-foreign', `${nm} is an alias of ${real}; refusing to use it`);
+  const lock = JSON.parse(git(['--git-dir', ctx.store, 'show', `${op.base}:package-lock.json`]).toString());
+  for (const name of selectedClosure()) {
+    const want = lock.packages?.[`node_modules/${name}`]?.version;
+    if (!want) fail('deps-mismatch', `${name} is not in the pinned lockfile at ${op.base.slice(0, 12)}`);
+    let have = null;
+    try { have = JSON.parse(readFileSync(path.join(nm, name, 'package.json'), 'utf8')).version; } catch { /* missing */ }
+    if (have !== want) fail('deps-mismatch', `${path.join(nm, name)} is ${have ?? 'missing'}, the pinned lockfile requires ${want}; run npm run light -- install (or point --deps at a matching install)`);
+  }
   return depsDir;
 }
 
@@ -379,7 +398,7 @@ async function inWorkspace(command, args) {
     return;
   }
   const { ctx, op, depsDir: rawDeps } = workspaceContext(args);
-  const depsDir = requireDeps(rawDeps);
+  const depsDir = requireDeps(rawDeps, ctx, op);
   // Plan the export destination before any write (including the generation).
   const outDir = command === 'export' && args.out ? validateOutput(ctx, op, args.out) : null;
   const { loadTools, context } = await import('./vite.mjs');
