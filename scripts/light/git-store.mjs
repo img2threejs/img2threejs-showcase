@@ -47,8 +47,13 @@ export function gitEnv(extra = {}) {
   };
 }
 
+// core.attributesFile=<null device>: no ambient user attributes (the XDG default
+// $XDG_CONFIG_HOME/git/attributes is read even when the global config is disabled). Checkout and
+// its verification see the same sources: the pinned tree's .gitattributes plus the private store's
+// own info/attributes, which the tool never creates and checks is absent.
 const safety = ['-c', `core.hooksPath=${os.devNull}`, '-c', 'core.fsmonitor=false', '-c', 'maintenance.auto=false',
-  '-c', 'gc.auto=0', '-c', 'protocol.allow=never', '-c', 'core.untrackedCache=false', '-c', 'feature.manyFiles=false'];
+  '-c', 'gc.auto=0', '-c', 'protocol.allow=never', '-c', 'core.untrackedCache=false', '-c', 'feature.manyFiles=false',
+  '-c', `core.attributesFile=${os.devNull}`];
 
 export function git(args, { cwd, input, allowFail = false, env, claim = null, region = null } = {}) {
   // A mutating Git child of an operation is bound to its claim (launch/exit evidence in the log).
@@ -987,6 +992,15 @@ export function sparsePatterns(paths, extraFiles = []) {
 /**
  * Create the worktree with no checkout, install per-worktree literal sparse patterns, then
  * materialize. Phases are journaled; tests simulate a crash after each boundary via the hooks.
+ *
+ * The initial checkout is one exclusive Git writer transaction. Git serializes every index writer
+ * on `<per-tree admin>/index.lock` (O_CREAT|O_EXCL). After a read-only eligibility proof this tool
+ * claims that exact lock itself (never adopting one that exists), re-proves the initial endpoint
+ * while holding it, writes the sparse settings, and runs `read-tree -mu` into an operation-private
+ * alternate index (`light-index-<operation>`, so the child never opens the held lock). The verified
+ * result is published by link(2) to the absent canonical index (EEXIST: nothing is replaced), then
+ * the own lock is released. An ordinary `git add`/`git apply --cached` either finished before the
+ * claim (its index is seen and refused unchanged) or is refused by Git's own lock check.
  */
 export function createWorktree(ctx, op) {
   if (typeof ctx.claim?.child !== 'function') fail('unbound-child', 'internal: mutating Git children must be bound to the operation claim');
@@ -996,12 +1010,20 @@ export function createWorktree(ctx, op) {
     if (lstatSync(target, { throwIfNoEntry: false })) {
       // Registration gap: `worktree add` finished but its journal record did not. Adopt only the
       // exact pair this operation creates (pointer-only tree, our branch at the base, back-pointing
-      // per-tree admin in the private store); anything else is left untouched and reported.
+      // per-tree admin in the private store with exactly the entries `worktree add --no-checkout`
+      // writes); anything else is left untouched and reported, the journal included.
       const unsafe = (why) => fail('resume-unsafe', `${target} exists but is not exactly the registration this operation creates (${why}); nothing was changed. Inspect it: if it is not yours move it away, then resume with --resume ${op.operation}.`);
       if (!branchExists || branchTip(ctx, branch) !== base) unsafe(`branch ${branch} is not at ${base}`);
       if (!sameInventory(inventory(target), new Map([['.git', 'file']]))) unsafe('it contains files');
-      try { verifyOwnedWorktree(ctx, { ...op, gitdir: undefined }); } catch (error) { unsafe(error.message); }
-      journal(ctx, op, 'registered', { gitdir: realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target }))), adoptedRegistration: true });
+      let gitdir;
+      try {
+        verifyOwnedWorktree(ctx, { ...op, gitdir: undefined });
+        gitdir = realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target })));
+      } catch (error) { unsafe(error.message); }
+      const a = adminState(ctx, { ...op, gitdir }, null);
+      if (a.why) unsafe(a.why);
+      if (a.step !== 0 || a.index || a.lock || a.privateIndex || a.privateLock) unsafe('its per-tree admin is not a fresh --no-checkout registration');
+      journal(ctx, op, 'registered', { gitdir, adoptedRegistration: true });
     } else {
       if (branchExists) fail('branch-exists', `branch ${branch} already exists in the private store without a workspace; nothing was changed. Inspect it (git --git-dir ${ctx.store} log ${branch}) and choose --branch, or resume after removing it yourself`);
       git(['--git-dir', ctx.store, 'worktree', 'add', '--no-checkout', '-b', branch, target, base], { claim: ctx.claim, region: target });
@@ -1011,50 +1033,150 @@ export function createWorktree(ctx, op) {
       journal(ctx, op, 'registered', { gitdir: realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target }))) });
     }
   }
-  if (op.phase === 'registered') {
-    verifyOwnedWorktree(ctx, op);
-    if (text(git(['rev-parse', 'HEAD'], { cwd: target })) !== base) fail('resume-unsafe', 'registered branch advanced; refusing to rewrite it');
-    const patterns = sparsePatterns(paths, op.extraFiles ?? []);
-    const unsafe = (why) => fail('resume-unsafe', `registered worktree ${target} is neither the initial registration nor exactly the completed selection (${why}); nothing was changed. Inspect it; resume with --resume ${op.operation} once it is either.`);
-    const now = inventory(target);
-    if (!sameInventory(now, new Map([['.git', 'file']]))) {
-      // The read-tree may have completed before its journal record (the process was interrupted in
-      // between). Accept only the exact complete result and advance by journal alone; any dirty,
-      // partial, mixed or foreign state is refused unchanged.
-      const why = completedReadTree(ctx, op, now);
+  if (op.phase !== 'registered') return;
+  verifyOwnedWorktree(ctx, op);
+  if (text(git(['rev-parse', 'HEAD'], { cwd: target })) !== base) fail('resume-unsafe', 'registered branch advanced; refusing to rewrite it');
+  const patterns = sparsePatterns(paths, op.extraFiles ?? []);
+  const unsafe = (why) => fail('resume-unsafe', `registered worktree ${target} is neither the initial registration nor exactly the completed selection (${why}); nothing was changed. Inspect it; resume with --resume ${op.operation} once it is either.`);
+  const files = indexFiles(op);
+  const pointerOnly = (now) => sameInventory(now, new Map([['.git', 'file']]));
+  let a = adminState(ctx, op, patterns);
+  if (a.why) unsafe(a.why);
+  const now = inventory(target);
+  if (!pointerOnly(now)) {
+    // The checkout ran before its journal record (the process was interrupted in between). Accept
+    // only the exact complete result, in one of the states this transaction passes through, and
+    // advance by journal alone; any dirty, partial, mixed or foreign state is refused unchanged.
+    let why = null;
+    if (a.index && !a.lock && !a.privateIndex && !a.privateLock) {
+      why = completedReadTree(ctx, op, now, files.index); // published, lock released
       if (why) unsafe(why);
-      op.initialPatterns = patterns;
-      journal(ctx, op, 'materialized', { readTreeReconciled: true });
-      return;
-    }
-    // Pointer-only is not proof of an initial registration: index and working tree are one
-    // endpoint. A staged entry, or a completed index whose files were moved away, lives only in the
-    // per-tree index, and read-tree would replace it. Prove the exact initial state (no index, only
-    // this operation's own sparse settings, applied in order) before touching config, patterns or
-    // index, then continue from the step the settings prove.
-    const initial = initialRegistration(op, patterns);
-    if (initial.why) unsafe(initial.why);
-    if (initial.step < 1) git(['config', '--worktree', 'core.sparseCheckout', 'true'], { cwd: target, claim: ctx.claim });
-    if (initial.step < 2) git(['config', '--worktree', 'core.sparseCheckoutCone', 'false'], { cwd: target, claim: ctx.claim });
-    if (initial.step < 3) writeTextAtomic(path.join(op.gitdir, 'info', 'sparse-checkout'), patterns);
+    } else if (a.lock?.own && a.step === 3 && !a.privateLock && (a.index || a.privateIndex)) {
+      if (a.index && a.privateIndex && !sameFile(files.index, files.private)) unsafe('both a canonical and a private index exist and differ');
+      why = completedReadTree(ctx, op, now, a.index ? files.index : files.private);
+      if (why) unsafe(why);
+      publishIndex(ctx, op, files, a.lock);
+    } else unsafe(a.lock && !a.lock.own ? 'a Git index.lock that this operation did not create is present (another Git command is writing this tree, or was interrupted)'
+      : 'its Git index state is not one this operation produces');
     op.initialPatterns = patterns;
-    // Revalidate directly before the only index write: still pointer-only, still no index, settings
-    // exactly ours. (An author staging in the instant between this check and read-tree taking its
-    // own index lock is not excluded: Git has no conditional read-tree.)
-    if (!sameInventory(inventory(target), new Map([['.git', 'file']]))) fail('eager-checkout', 'sparse setup materialized files');
-    const settled = initialRegistration(op, patterns);
-    if (settled.why || settled.step !== 3) unsafe(settled.why ?? 'sparse settings did not settle');
-    git(['read-tree', '-mu', 'HEAD'], { cwd: target, claim: ctx.claim });
-    const ready = inventory(target);
-    if (!sameInventory(ready, expectedInventory(paths))) {
-      const extra = [...ready.keys()].filter((k) => !expectedInventory(paths).has(k));
-      fail('selection-mismatch', `materialized set differs from selection; unexpected: ${extra.slice(0, 10).join(', ')}`);
-    }
-    const nonSkip = git(['ls-files', '-v', '-z'], { cwd: target }).toString().split('\0').filter(Boolean)
-      .filter((line) => !line.startsWith('S ')).map((line) => line.slice(2)).sort();
-    if (nonSkip.join('\n') !== [...paths].sort().join('\n')) fail('selection-mismatch', 'sparse index differs from selection');
-    journal(ctx, op, 'materialized');
+    journal(ctx, op, 'materialized', { readTreeReconciled: true });
+    return;
   }
+  // Pointer-only. Index and working tree are one endpoint: any canonical or private index (an
+  // author's staged entry, or a completed checkout whose files were moved away) is refused.
+  if (a.index) unsafe('it has a Git index (staged entries, or a completed read-tree whose files are gone)');
+  if (a.privateIndex || a.privateLock) unsafe('this operation\'s private index exists although nothing is checked out');
+  if (a.lock && !a.lock.own) fail('index-locked', `${files.lock} exists and was not created by this operation: another Git command is writing ${target}'s index, or one was interrupted. Nothing was changed; it is never removed or adopted here. Once no Git process works in ${target}, inspect it, then resume with --resume ${op.operation}.`);
+  if (a.lock) {
+    // This operation's own lock from an interrupted earlier attempt whose claim was finished by
+    // checked recovery (owner and every bound child proven gone): nothing was checked out and no
+    // index was published, so the lock guards nothing; remove exactly it and start over.
+    releaseIndexLock(files.lock, a.lock.bytes);
+    a = adminState(ctx, op, patterns);
+    if (a.why || a.lock) unsafe(a.why ?? 'index.lock reappeared');
+  }
+  // Exclusive Git writer lock, then the same proof again while holding it.
+  hook('index-locking', { op, label: 'index-locking', region: target });
+  const lockBytes = takeIndexLock(ctx, op, files.lock);
+  // Nothing of this operation's checkout exists (an author's canonical index is not ours: this
+  // transaction only ever writes the private one before publication).
+  const stillNothing = () => pointerOnly(inventory(target))
+    && !lstatSync(files.private, { throwIfNoEntry: false }) && !lstatSync(`${files.private}.lock`, { throwIfNoEntry: false });
+  const abandon = (error) => {
+    // Release exactly our lock (after the child, if any, exited); the author's state stays as is.
+    if (stillNothing()) { try { releaseIndexLock(files.lock, lockBytes); } catch { /* reported by the resume */ } }
+    throw error;
+  };
+  try {
+    hook('index-locked', { op, label: 'index-locked', region: target });
+    verifyOwnedWorktree(ctx, op);
+    if (text(git(['rev-parse', 'HEAD'], { cwd: target })) !== base) unsafe('registered branch advanced');
+    if (!pointerOnly(inventory(target))) unsafe('files appeared');
+    const held = adminState(ctx, op, patterns);
+    if (held.why) unsafe(held.why);
+    if (held.index) unsafe('a Git index appeared before the exclusive lock was taken (an author staged an entry); it is kept as is');
+    if (!held.lock?.own || !held.lock.bytes.equals(lockBytes) || held.privateIndex || held.privateLock) unsafe('the exclusive lock is not this operation\'s');
+    if (held.step < 1) git(['config', '--worktree', 'core.sparseCheckout', 'true'], { cwd: target, claim: ctx.claim });
+    if (held.step < 2) git(['config', '--worktree', 'core.sparseCheckoutCone', 'false'], { cwd: target, claim: ctx.claim });
+    if (held.step < 3) writeTextAtomic(path.join(op.gitdir, 'info', 'sparse-checkout'), patterns);
+    const settled = adminState(ctx, op, patterns);
+    if (settled.why || settled.step !== 3 || settled.index || !settled.lock?.own) unsafe(settled.why ?? 'sparse settings did not settle');
+    if (!pointerOnly(inventory(target))) fail('eager-checkout', 'sparse setup materialized files');
+  } catch (error) { abandon(error); }
+  op.initialPatterns = patterns;
+  const result = git(['read-tree', '-mu', 'HEAD'], { cwd: target, claim: ctx.claim, env: { GIT_INDEX_FILE: files.private }, allowFail: true });
+  if (result.status !== 0) {
+    const error = new LightError('git-failed', `git read-tree failed (${result.status}): ${result.stderr.toString().trim()}`);
+    if (stillNothing()) abandon(error);
+    fail('materialize-failed', `${error.message}. Its partial result and this operation's ${files.lock} are kept for inspection; nothing else was changed.`);
+  }
+  const ready = inventory(target);
+  if (!sameInventory(ready, expectedInventory(paths))) {
+    const extra = [...ready.keys()].filter((k) => !expectedInventory(paths).has(k));
+    fail('selection-mismatch', `materialized set differs from selection; unexpected: ${extra.slice(0, 10).join(', ')}`);
+  }
+  const why = completedReadTree(ctx, op, ready, files.private);
+  if (why) fail('selection-mismatch', `checkout is not the pinned selection (${why}); the private index and lock are kept for inspection`);
+  publishIndex(ctx, op, files, { bytes: lockBytes });
+  journal(ctx, op, 'materialized');
+}
+
+const indexFiles = (op) => ({
+  index: path.join(op.gitdir, 'index'),
+  lock: path.join(op.gitdir, 'index.lock'),
+  private: path.join(op.gitdir, `light-index-${op.operation}`),
+});
+const sameFile = (a, b) => { const x = statSync(a, { bigint: true }); const y = statSync(b, { bigint: true }); return x.dev === y.dev && x.ino === y.ino; };
+const lockText = (operation, token) => `img2threejs-light index lock\noperation ${operation}\nclaim ${token}\n`;
+
+/**
+ * Claim `index.lock` exactly as Git does (create-if-absent), but with this operation's identity
+ * already inside: a sealed temp beside the claim log is link(2)ed into place, so the lock never
+ * exists without its owner. EEXIST (any Git writer, or a leftover) refuses with nothing changed.
+ */
+function takeIndexLock(ctx, op, lock) {
+  const bytes = Buffer.from(lockText(op.operation, ctx.claim.token));
+  const temp = path.join(claimLogDir(ctx.claim.claimRoot, ctx.claim.claimName), `.tmp-${randomUUID()}`);
+  const fd = openSync(temp, 'wx', 0o600);
+  try { writeFileSync(fd, bytes); fsyncSync(fd); } finally { closeSync(fd); }
+  try { linkSync(temp, lock); } catch (error) {
+    unlinkSync(temp);
+    if (error.code === 'EEXIST') fail('index-locked', `${lock} exists: another Git command is writing ${op.target}'s index (or one was interrupted). Nothing was changed; it is never removed or adopted here. Resume with --resume ${op.operation} once it is gone.`);
+    throw error;
+  }
+  unlinkSync(temp);
+  fsyncDir(path.dirname(lock));
+  return bytes;
+}
+
+/** Remove exactly our own lock: a regular single-link file holding exactly our bytes. */
+function releaseIndexLock(lock, bytes) {
+  const info = lstatSync(lock, { throwIfNoEntry: false });
+  if (!info?.isFile() || info.nlink !== 1 || !readFileSync(lock).equals(bytes)) fail('index-lock-foreign', `${lock} is no longer this operation's lock; it is left untouched`);
+  unlinkSync(lock);
+  fsyncDir(path.dirname(lock));
+}
+
+/**
+ * Publish the verified private index as the canonical one without replacing anything: link(2)
+ * fails with EEXIST if an index exists. Then drop the private name and release our own lock.
+ * Every intermediate state is recognized by the registered resume (adminState + completedReadTree).
+ */
+function publishIndex(ctx, op, files, lock) {
+  if (!lstatSync(files.index, { throwIfNoEntry: false })) {
+    try { linkSync(files.private, files.index); } catch (error) {
+      if (error.code === 'EEXIST') fail('resume-unsafe', `${files.index} appeared while ${files.lock} was held by this operation; nothing was replaced. Inspect it.`);
+      throw error;
+    }
+    fsyncDir(op.gitdir);
+  }
+  hook('index-linked', { op, label: 'index-linked', region: op.target });
+  if (lstatSync(files.private, { throwIfNoEntry: false })) {
+    if (!sameFile(files.index, files.private)) fail('resume-unsafe', `${files.index} is not the published private index; nothing was replaced`);
+    unlinkSync(files.private);
+  }
+  releaseIndexLock(files.lock, lock.bytes);
+  hook('index-published', { op, label: 'index-published', region: op.target });
 }
 
 /** Atomic, fsynced text replace inside a tool-owned directory (created if absent). */
@@ -1067,72 +1189,131 @@ function writeTextAtomic(file, content) {
   fsyncDir(path.dirname(file));
 }
 
-/** Per-tree admin entries that mean a Git command or operation is (or was) in progress there. */
-const inProgress = /\.lock$|\.tmp$|^(MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|BISECT_LOG|AUTO_MERGE|rebase-merge|rebase-apply|sequencer)$/;
-const ownSettings = [['core.sparsecheckout', 'true'], ['core.sparsecheckoutcone', 'false']];
+// Exact config.worktree bytes per step: absent or empty after `worktree add` (with
+// extensions.worktreeConfig Git copies the store's config.worktree minus core.bare, i.e. nothing), then
+// what `git config --worktree` writes for this operation's two ordered settings.
+const configSteps = ['', '[core]\n\tsparseCheckout = true\n', '[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = false\n'];
 
 /**
- * The per-tree state, read without running filters or following config includes: in-progress or
- * unexpected admin entries, config.worktree as parsed key/value pairs (null when absent), the
- * literal pattern file (null when absent) and whether an index file exists.
+ * Read-only shape proof of a registered tree's per-tree admin directory. Allowed entries are only
+ * what this operation's steps write: HEAD (our branch), commondir, gitdir (back-pointer), logs/HEAD,
+ * config.worktree with exactly the bytes of step 1 or 2, info/ holding at most sparse-checkout with
+ * exactly the literal patterns (step 3), the index, an index.lock (classified own or foreign by its
+ * identity bytes) and this operation's private index (+ Git's lock of it). Everything else, every
+ * non-regular leaf (link, dir, fifo) and Git's `locked` marker is unexplained and refused. The
+ * private store's common info/attributes (never written by this tool) must be absent.
+ * Returns { why } or { step, index, lock: { own, bytes } | null, privateIndex, privateLock }.
  */
-function perTreeSettings(op) {
+function adminState(ctx, op, patterns) {
   const admin = op.gitdir;
-  const markers = readdirSync(admin).filter((name) => inProgress.test(name));
-  const infoDir = path.join(admin, 'info');
-  const infoStat = lstatSync(infoDir, { throwIfNoEntry: false });
-  if (infoStat && !infoStat.isDirectory()) markers.push('info');
-  for (const name of infoStat?.isDirectory() ? readdirSync(infoDir) : []) if (name !== 'sparse-checkout') markers.push(`info/${name}`);
-  const cfgFile = path.join(admin, 'config.worktree');
-  const cfgStat = lstatSync(cfgFile, { throwIfNoEntry: false });
-  let config = null;
-  if (cfgStat && !cfgStat.isFile()) config = 'not a regular file';
-  else if (cfgStat) {
-    const r = git(['config', '--file', cfgFile, '--no-includes', '--null', '--list'], { allowFail: true });
-    config = r.status !== 0 ? 'unreadable' : r.stdout.toString().split('\0').filter(Boolean)
-      .map((entry) => { const nl = entry.indexOf('\n'); return nl < 0 ? [entry, null] : [entry.slice(0, nl), entry.slice(nl + 1)]; });
+  const files = indexFiles(op);
+  const leaf = (name) => lstatSync(path.join(admin, name), { throwIfNoEntry: false });
+  const regular = (name) => { const info = leaf(name); return info ? info.isFile() && info.nlink >= 1 : null; };
+  const bytesOf = (name) => readFileSync(path.join(admin, name), 'utf8');
+  const allowed = new Set(['HEAD', 'commondir', 'gitdir', 'logs', 'config.worktree', 'info', 'index', 'index.lock',
+    path.basename(files.private), `${path.basename(files.private)}.lock`]);
+  const names = readdirSync(admin);
+  const stray = names.filter((name) => !allowed.has(name));
+  if (stray.length) return { why: `per-tree admin has unexplained ${stray.slice(0, 3).join(', ')}` };
+  for (const name of names.filter((n) => !['logs', 'info'].includes(n))) {
+    if (!regular(name)) return { why: `per-tree admin entry ${name} is not a regular file` };
   }
-  const sparseFile = path.join(infoDir, 'sparse-checkout');
-  const sparseStat = lstatSync(sparseFile, { throwIfNoEntry: false });
-  const sparse = !sparseStat ? null : sparseStat.isFile() ? readFileSync(sparseFile, 'utf8') : { irregular: true };
-  return { markers, config, sparse, index: Boolean(lstatSync(path.join(admin, 'index'), { throwIfNoEntry: false })) };
+  if (!names.includes('HEAD') || bytesOf('HEAD') !== `ref: refs/heads/${op.branch}\n`) return { why: 'per-tree HEAD is not this operation\'s branch' };
+  if (!names.includes('commondir') || bytesOf('commondir') !== '../..\n') return { why: 'per-tree commondir is not the private store' };
+  if (!names.includes('gitdir') || bytesOf('gitdir') !== `${path.join(op.target, '.git')}\n`) return { why: 'per-tree gitdir does not point back here' };
+  const logs = leaf('logs');
+  if (logs && (!logs.isDirectory() || readdirSync(path.join(admin, 'logs')).some((n) => n !== 'HEAD') || (readdirSync(path.join(admin, 'logs')).length && !regular('logs/HEAD')))) {
+    return { why: 'per-tree logs are not only logs/HEAD' };
+  }
+  let step = 0;
+  if (names.includes('config.worktree')) {
+    step = configSteps.indexOf(bytesOf('config.worktree'));
+    if (step < 0) return { why: 'per-tree config is not exactly this operation\'s sparse settings' };
+  }
+  const info = leaf('info');
+  if (info) {
+    if (!info.isDirectory()) return { why: 'per-tree info is not a directory' };
+    const inner = readdirSync(path.join(admin, 'info'));
+    if (inner.some((n) => n !== 'sparse-checkout')) return { why: `per-tree admin has unexplained info/${inner.find((n) => n !== 'sparse-checkout')}` };
+    if (step < 2) return { why: 'sparse patterns exist before this operation\'s sparse settings' };
+    if (inner.length) {
+      if (!regular('info/sparse-checkout')) return { why: 'per-tree info/sparse-checkout is not a regular file' };
+      if (patterns === null || bytesOf('info/sparse-checkout') !== patterns) return { why: 'sparse patterns are not this operation\'s' };
+      step = 3;
+    }
+  }
+  const common = lstatSync(path.join(ctx.store, 'info', 'attributes'), { throwIfNoEntry: false });
+  if (common) return { why: `the private store has an info/attributes file (${path.join(ctx.store, 'info', 'attributes')}) this tool never writes` };
+  let lock = null;
+  if (names.includes('index.lock')) {
+    const bytes = readFileSync(files.lock);
+    const m = /^img2threejs-light index lock\noperation ([0-9a-f-]{36})\nclaim ([0-9a-f-]{36})\n$/.exec(bytes.toString('latin1'));
+    // Ours only when it names this operation and a claim this operation really published.
+    const own = Boolean(m && m[1] === op.operation && leaf('index.lock').nlink === 1
+      && readClaims(ctx.claim.claimRoot, ctx.claim.claimName).records.some((r) => r.kind === 'claim' && r.token === m[2] && r.operation === op.operation));
+    lock = { own, bytes };
+  }
+  return { step, index: names.includes('index'), lock, privateIndex: names.includes(path.basename(files.private)), privateLock: names.includes(`${path.basename(files.private)}.lock`) };
 }
 
 /**
- * Read-only proof that a pointer-only registered tree is still this operation's initial
- * registration, and how far its own ordered sparse setup got: step 0 nothing, 1 sparseCheckout,
- * 2 + cone=false, 3 + exactly the literal patterns. A `--no-checkout` registration has no index
- * file, so any index (staged entries, or a completed read-tree whose files were moved away) is
- * refused; so is any in-progress marker or a config.worktree key that is not this operation's.
- * Returns { step } or { why }.
+ * Exact semantic entry flags from the on-disk index (Documentation/gitformat-index: version 2/3,
+ * trailing SHA-1 checksum). Per entry: assume-valid, stage, and the extended skip-worktree and
+ * intent-to-add bits, which `ls-files -v` does not distinguish from an ordinary `H` entry. Stat
+ * data is ignored (independently written equivalent indexes differ there). Only the TREE cache and
+ * EOIE/IEOT offset tables are accepted extensions; split/sparse/untracked/fsmonitor/resolve-undo
+ * and unknown ones fail closed. Returns { entries: Map(name -> flags) } or { why }.
  */
-function initialRegistration(op, patterns) {
-  const s = perTreeSettings(op);
-  if (s.markers.length) return { why: `per-tree admin has ${s.markers.slice(0, 3).join(', ')}` };
-  if (s.index) return { why: 'it has a Git index (staged entries, or a completed read-tree whose files are gone)' };
-  if (typeof s.config === 'string') return { why: `per-tree config is ${s.config}` };
-  const config = s.config ?? [];
-  if (config.length > ownSettings.length || config.some(([key, value], i) => key !== ownSettings[i][0] || value !== ownSettings[i][1])) {
-    return { why: 'per-tree config is not exactly this operation\'s sparse settings' };
+function indexFlags(file) {
+  let buf;
+  try { buf = readFileSync(file); } catch (error) { return { why: `index unreadable (${error.code})` }; }
+  if (buf.length < 32 || buf.toString('latin1', 0, 4) !== 'DIRC') return { why: 'index has no DIRC header' };
+  const version = buf.readUInt32BE(4);
+  if (version !== 2 && version !== 3) return { why: `index version ${version} is not supported` };
+  const end = buf.length - 20;
+  if (!createHash('sha1').update(buf.subarray(0, end)).digest().equals(buf.subarray(end))) return { why: 'index checksum mismatch' };
+  const entries = new Map();
+  let off = 12;
+  for (let i = 0, count = buf.readUInt32BE(8); i < count; i++) {
+    if (off + 62 > end) return { why: 'index entry truncated' };
+    const flags = buf.readUInt16BE(off + 60);
+    let p = off + 62;
+    let ext = 0;
+    if (flags & 0x4000) {
+      if (version < 3) return { why: 'extended flags in a version 2 index' };
+      ext = buf.readUInt16BE(p);
+      p += 2;
+    }
+    const nul = buf.indexOf(0, p);
+    if (nul < 0 || nul >= end) return { why: 'index entry name unterminated' };
+    const name = buf.toString('utf8', p, nul);
+    if (entries.has(name)) return { why: `index lists ${name} twice` };
+    entries.set(name, { assumeValid: Boolean(flags & 0x8000), stage: (flags >> 12) & 3, skipWorktree: Boolean(ext & 0x4000), intentToAdd: Boolean(ext & 0x2000), otherExt: ext & ~0x6000 });
+    off += ((p - off) + (nul - p) + 8) & ~7;
   }
-  if (s.sparse === null) return { step: config.length };
-  if (config.length !== ownSettings.length || s.sparse !== patterns) return { why: 'sparse patterns are not this operation\'s' };
-  return { step: 3 };
+  while (off < end) {
+    if (off + 8 > end) return { why: 'index extension truncated' };
+    const sig = buf.toString('latin1', off, off + 4);
+    if (!['TREE', 'EOIE', 'IEOT'].includes(sig)) return { why: `index extension ${JSON.stringify(sig)} is not supported` };
+    off += 8 + buf.readUInt32BE(off + 4);
+  }
+  if (off !== end) return { why: 'index extensions overrun' };
+  return { entries };
 }
 
 /**
  * The bytes `read-tree -u` writes for a pinned blob, for the conversions this tool supports, or an
- * { unsupported } reason. Attributes come from the verified index (= the pinned base) plus the
- * private store's own info/attributes; system and global sources are disabled for every Git child.
- * Supported: no conversion (binary, `-text`, `eol=lf`, or text with the LF default) and an explicit
- * `text eol=crlf` (or `eol=crlf`), which converts each LF not already preceded by CR to CRLF.
- * Everything that depends on content detection or external programs fails closed: text=auto, the
- * legacy crlf attribute, ident, any filter, working-tree-encoding, and autocrlf/core.eol=crlf
- * defaults. Nothing here runs a filter.
+ * { unsupported } reason. Attributes come from the verified index (= the pinned base) only: system,
+ * global config and the user's attributes file are disabled for every Git child, and the private
+ * store has no info/attributes (adminState). Supported: no conversion (binary, `-text`, `eol=lf`,
+ * or text with the LF default) and an explicit `text eol=crlf` (or `eol=crlf`), which converts each
+ * LF not already preceded by CR to CRLF. Everything that depends on content detection or external
+ * programs fails closed: text=auto, the legacy crlf attribute, ident, any filter,
+ * working-tree-encoding, and autocrlf/core.eol=crlf defaults. Nothing here runs a filter.
  */
 const checkoutAttrs = ['text', 'eol', 'crlf', 'ident', 'filter', 'working-tree-encoding'];
-function checkoutConversions(target, paths) {
-  const fields = git(['check-attr', '--cached', '-z', '--stdin', ...checkoutAttrs], { cwd: target, input: paths.join('\0') + '\0' })
+function checkoutConversions(target, paths, indexFile) {
+  const fields = git(['check-attr', '--cached', '-z', '--stdin', ...checkoutAttrs], { cwd: target, input: paths.join('\0') + '\0', env: { GIT_INDEX_FILE: indexFile } })
     .toString().split('\0');
   const attrs = new Map(paths.map((name) => [name, {}]));
   for (let i = 0; i + 2 < fields.length; i += 3) attrs.get(fields[i])[fields[i + 1]] = fields[i + 2];
@@ -1165,30 +1346,32 @@ function toCrlf(blob) {
 }
 
 /**
- * Read-only proof that a registered tree is exactly what this operation's read-tree produces:
- * no in-progress admin marker, per-tree config exactly this operation's sparse keys and its literal
- * patterns, index = the whole pinned base (stage 0, OID and mode) with exactly the plain `H` tag
- * on every selected path and exactly `S` (skip-worktree, no assume-unchanged) on every other,
- * filesystem inventory = the selection (no unknown file, dir or link), and every file's bytes and
- * executable bit equal its supported checkout representation. Unsupported conversions fail closed.
- * Never runs `git status` (it may refresh and rewrite the index) or a filter. Returns a reason
- * string when anything differs, or null.
+ * Read-only proof that a registered tree with the given index file (canonical or this operation's
+ * private one) is exactly what this operation's read-tree produces: admin shape at step 3 (exact
+ * sparse settings and literal patterns), index = the whole pinned base (stage 0, OID and mode) with
+ * the plain `H` tag and no semantic flag on every selected path and exactly skip-worktree on every
+ * other (checked both through `ls-files -v` and the on-disk entry flags, so intent-to-add and
+ * assume-unchanged are refused), filesystem inventory = the selection, and every file's bytes and
+ * executable bit equal its supported checkout representation. Unsupported conversions fail
+ * closed. Never runs `git status` (it may refresh and rewrite the index) or a filter. Returns a
+ * reason string when anything differs, or null.
  */
-function completedReadTree(ctx, op, now) {
+function completedReadTree(ctx, op, now, indexFile) {
   const { target, paths, base } = op;
   if (!sameInventory(now, expectedInventory(paths))) {
     const want = expectedInventory(paths);
     const diff = [...new Set([...now.keys(), ...want.keys()])].filter((k) => now.get(k) !== want.get(k));
     return `inventory differs at ${diff.slice(0, 5).join(', ')}`;
   }
-  const s = perTreeSettings(op);
-  if (s.markers.length) return `per-tree admin has ${s.markers.slice(0, 3).join(', ')}`;
-  if (!s.index) return 'it has no Git index';
-  if (JSON.stringify(s.config) !== JSON.stringify(ownSettings)) return 'per-tree sparse configuration is not the recorded one';
-  if (s.sparse !== sparsePatterns(paths, op.extraFiles ?? [])) return 'sparse patterns differ';
+  const s = adminState(ctx, op, sparsePatterns(paths, op.extraFiles ?? []));
+  if (s.why) return s.why;
+  if (s.step !== 3) return 'per-tree sparse configuration is not the recorded one';
+  if (!lstatSync(indexFile, { throwIfNoEntry: false })?.isFile()) return 'it has no Git index';
+  const flags = indexFlags(indexFile);
+  if (flags.why) return flags.why;
   const pinned = new Map(git(['--git-dir', ctx.store, 'ls-tree', '-r', '-z', '--full-tree', base]).toString().split('\0').filter(Boolean)
     .map((line) => { const tab = line.indexOf('\t'); const [mode, , oid] = line.slice(0, tab).split(' '); return [line.slice(tab + 1), `${mode} ${oid}`]; }));
-  const listed = git(['ls-files', '-s', '-v', '-z'], { cwd: target, allowFail: true });
+  const listed = git(['ls-files', '-s', '-v', '-z'], { cwd: target, allowFail: true, env: { GIT_INDEX_FILE: indexFile } });
   if (listed.status !== 0) return 'the Git index is unreadable';
   const selected = new Set(paths);
   const seen = new Set();
@@ -1198,11 +1381,15 @@ function completedReadTree(ctx, op, now) {
     const name = record.slice(tab + 1);
     if (seen.has(name) || stage !== '0' || pinned.get(name) !== `${mode} ${oid}`) return `index entry ${name} is not the pinned base`;
     if (tag !== (selected.has(name) ? 'H' : 'S')) return `index entry ${name} has flags ${tag}, not ${selected.has(name) ? 'H' : 'S'}`;
+    const f = flags.entries.get(name);
+    if (!f || f.stage !== 0 || f.assumeValid || f.intentToAdd || f.otherExt || f.skipWorktree !== !selected.has(name)) {
+      return `index entry ${name} carries ${f ? [f.intentToAdd && 'intent-to-add', f.assumeValid && 'assume-unchanged', f.otherExt && 'unknown extended flags', f.skipWorktree === selected.has(name) && 'a wrong skip-worktree bit'].filter(Boolean).join(', ') || 'a non-zero stage' : 'no on-disk entry'}`;
+    }
     if (op.expected && selected.has(name) && op.expected[name] !== oid) return `${name} is not the recorded OID`;
     seen.add(name);
   }
-  if (seen.size !== pinned.size) return 'index does not list the whole base tree';
-  const conversions = checkoutConversions(target, paths);
+  if (seen.size !== pinned.size || flags.entries.size !== pinned.size) return 'index does not list exactly the whole base tree';
+  const conversions = checkoutConversions(target, paths, indexFile);
   const unsupported = paths.find((name) => conversions.get(name).unsupported);
   if (unsupported) return `unsupported checkout conversion for ${unsupported} (${conversions.get(unsupported).unsupported})`;
   const plain = paths.filter((name) => !conversions.get(name).crlf);
