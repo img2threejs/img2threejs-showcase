@@ -59,10 +59,14 @@ export const deck: Height = (x, y) => front(x, y) - 0.070;
 function inset(sample: (typeof rim)[number], back = false): number {
   const taper = grip(sample.p.y);
   if (back) return 0.73 - 0.19 * taper;
-  const crownLip = (1 - smooth(Math.abs(sample.p.x), 2.8, 3.54)) * smooth(sample.p.y, 5.05, 5.58);
+  // Carry the crown lip through the touchpad corners so the cap retains a
+  // continuous land above the whole well. Narrow the return at the tight
+  // grip tips so the inward offset cannot double back into the front seam.
+  const crownLip = (1 - smooth(Math.abs(sample.p.x), 3.54, 4.46)) * smooth(sample.p.y, 5.02, 5.57);
   const controlLip = smooth(Math.abs(sample.p.x), 5.7, 6.8)
     * Math.exp(-((sample.p.y - 2.9) ** 2) / 2.1);
-  return 0.60 - 0.13 * taper - 0.36 * crownLip - 0.30 * controlLip;
+  const gripTip = smooth(-sample.p.y, 4.74, 5.58);
+  return 0.60 - 0.13 * taper - 0.36 * crownLip - 0.30 * controlLip - .28 * gripTip;
 }
 
 function capPoint(sample: (typeof rim)[number], back = false): T.Vector2 {
@@ -188,7 +192,7 @@ export function mesh(parent: T.Group, geometry: T.BufferGeometry, material: T.Ma
   return object;
 }
 
-export type Aperture = { loop: Loop; depth: number };
+export type Aperture = { loop: Loop; depth: number; floorDivisions?: number };
 export type Port = Aperture & { fill: T.Material; inlay?: { loop: Loop; material: T.Material }[] };
 export type Shells = { left: T.Group; right: T.Group; bridge: T.Group; back: T.Group };
 export type Openings = { left: Aperture[]; right: Aperture[]; bridge: Aperture[]; back: Aperture[] };
@@ -201,7 +205,7 @@ function pocket(parent: T.Group, hole: Aperture, height: Height, sign: number, m
     boundary.map(({ x, y }) => new T.Vector3(x, y, height(x, y))),
     boundary.map(({ x, y }) => new T.Vector3(x, y, floor(x, y))),
   ], sign < 0), material, true);
-  mesh(parent, plate(boundary, [], floor, sign, 0), material, true);
+  mesh(parent, plate(boundary, [], floor, sign, hole.floorDivisions ?? 0), material, true);
 }
 
 function cap(parent: T.Group, contour: Loop, apertures: Aperture[], height: Height, sign: number, material: T.Material, cavity: T.Material): void {
@@ -331,8 +335,8 @@ export function buildShells(parts: Shells, finish: Finishes, holes: Openings, po
   const n = p.length;
   const start = p[rightA], end = p[rightB];
   const seam = new T.Path().moveTo(start.x, start.y)
-    .bezierCurveTo(3.39, 4.83, 3.23, 3.97, 3.00, 3.04)
-    .bezierCurveTo(2.87, 2.38, 2.92, 2.21, 3.78, 1.91)
+    .bezierCurveTo(3.47, 4.83, 3.37, 3.97, 3.11, 3.04)
+    .bezierCurveTo(2.98, 2.38, 3.03, 2.21, 3.78, 1.91)
     .bezierCurveTo(4.42, 1.62, 4.61, 0.97, 4.91, 0.02)
     .bezierCurveTo(5.37, -1.50, 5.97, -4.23, end.x, end.y)
     .getPoints(12);

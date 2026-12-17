@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, Group, Mesh, Raycaster, Vector3 } from 'three';
 import { createDualSenseModel } from '../../src/demos/dualsense/createDualSenseModel.ts';
+import { deck } from '../../src/demos/dualsense/shell.ts';
 
 const keys = ['Up', 'Right', 'Down', 'Left'].map((key) => `D-pad ${key}`)
   .concat(['Triangle', 'Circle', 'Cross', 'Square', 'Create', 'Options', 'Home', 'Mic mute']);
@@ -88,6 +89,49 @@ test('cap openings are recessed, and the lower arch contains real air', () => {
   for (const x of [-2.8, 0, 2.8]) {
     const ray = new Raycaster(new Vector3(x, -2.25, 9), direction);
     assert.deepEqual(ray.intersectObject(root, true), [], `shell fills the arch at ${x}`);
+  }
+});
+
+test('the touch recess exposes its floor without cutting the bridge land', () => {
+  const root = createDualSenseModel();
+  root.updateMatrixWorld(true);
+  const bridge = component(root, 'Face bridge');
+  const direction = new Vector3(0, 0, -1);
+  const depthAt = (x: number, y: number) =>
+    new Raycaster(new Vector3(x, y, 9), direction).intersectObject(bridge, true)[0]?.point.z;
+  const floor = [[0, 3.79], [-2.7, 4.89], [2.7, 4.89], [-2.4, 2.66], [2.4, 2.66]];
+  for (const [x, y] of floor) {
+    const z = depthAt(x, y);
+    assert.ok(z !== undefined && Math.abs(z - (deck(x, y) - .24)) < .035,
+      `expected touch recess floor first at (${x}, ${y}); got ${z}`);
+  }
+  for (const [x, y] of [[0, 5.28], [-3.065, 3.04], [3.065, 3.04], [-2.1, 2.29], [2.1, 2.29]]) {
+    const z = depthAt(x, y);
+    assert.ok(z !== undefined && Math.abs(z - deck(x, y)) < .025,
+      `missing bridge land at (${x}, ${y}); got ${z}`);
+  }
+});
+
+test('both rear trigger wells retain mirrored floors and shoulder land', () => {
+  const root = createDualSenseModel();
+  root.updateMatrixWorld(true);
+  const back = component(root, 'Rear shell');
+  const direction = new Vector3(0, 0, 1);
+  const depthAt = (x: number, y: number) =>
+    new Raycaster(new Vector3(x, y, -9), direction).intersectObject(back, true)[0]?.point.z;
+  const sites = [
+    { x: 4.875, y: 4.295, floor: false }, { x: 4.875, y: 4.05, floor: true },
+    { x: 4.55, y: 4.00, floor: true }, { x: 5.29, y: 3.94, floor: true },
+    { x: 4.875, y: 3.62, floor: false }, { x: 4.22, y: 4.08, floor: false },
+  ];
+  for (const { x, y, floor } of sites) {
+    const hits = [-x, x].map(sign => depthAt(sign, y));
+    for (const [i, z] of hits.entries()) {
+      assert.ok(z !== undefined && (floor ? z > -2.00 : z < -2.05),
+        `missing ${floor ? 'trigger floor' : 'shoulder land'} at (${i === 0 ? -x : x}, ${y}); got ${z}`);
+    }
+    assert.ok(hits[0] !== undefined && hits[1] !== undefined && Math.abs(hits[0] - hits[1]) < .015,
+      `asymmetric rear well depth at ±${x}, ${y}: ${hits}`);
   }
 });
 

@@ -112,7 +112,7 @@ export function buildInputs(mount: Mount, bridge: T.Group, wings: readonly [T.Gr
   // A single swept touch plate inside its own recess, with cold light guides riding its edge.
   const panelLoop = rounded([[-2.80, -1.39], [2.80, -1.39], [3.39, 1.38], [-3.39, 1.38]], .34, 10);
   const panelY = 3.79, panelZ = deck(0, panelY) - .028;
-  holes.bridge.push({ loop: moveLoop(panelLoop, 0, panelY, 1.018), depth: .24 });
+  holes.bridge.push({ loop: moveLoop(panelLoop, 0, panelY, 1.018), depth: .24, floorDivisions: 2 });
   const touch = mount('Touch pad', 0, panelY, panelZ);
   molded(touch, panelLoop, -.14, .16, .10, white, false, .025);
   for (const side of sides) {
@@ -234,6 +234,9 @@ export function buildInputs(mount: Mount, bridge: T.Group, wings: readonly [T.Gr
   }
 
   const paddle = new T.MeshPhysicalMaterial({ color: 0x16191f, roughness: .48, clearcoat: .17, clearcoatRoughness: .50 });
+  // The rear shoulder falls away toward the outer grip. Keep a land between
+  // the sloped well and that edge, and mirror the whole opening with the trigger.
+  const triggerWell = rounded([[-.63, 3.78], [.63, 3.73], [.63, 4.13], [-.63, 4.27]], .19);
   for (const [i, side] of sides.entries()) {
     const x = side * 4.91;
     const bumperLoop = rounded([[-.91, -.42], [.92, -.39], [1.10, -.06], [.94, .36], [-.64, .48], [-.88, .30]], .23, 7);
@@ -257,7 +260,7 @@ export function buildInputs(mount: Mount, bridge: T.Group, wings: readonly [T.Gr
     const triggerLoop = rounded([[-.93, -.50], [.92, -.48], [1.11, .09], [.98, .77], [.66, 1.19], [-.65, 1.14], [-1.01, .63]], .29, 9);
     const mirrored = triggerLoop.map(({ x, y }) => new T.Vector2(side * x, y));
     const y = 4.87, z = -1.86;
-    holes.back.push({ loop: rectangle(x, 4.03, 1.66, .53, .25), depth: .31 });
+    holes.back.push({ loop: triggerWell.map(p => new T.Vector2(x + side * p.x, p.y)), depth: .31 });
     const owner = mount(`${sideNames[i]} trigger`, x, y, z);
     owner.rotation.set(-2.31, 0, side * -.19);
     const t = pivot(owner);
