@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync, appendFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { createSourceArchive, filesBelow, sourceCatalog } from '../../scripts/source-archives.mjs';
+import { cli, env, foreignText, light, lightIn, makeDonor, repo } from './fixture.mjs';
+
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const fx = makeDonor();
+const tree = path.join(fx.root, 'trees/zoom-lens');
+const deps = ['--deps', repo];
+let fullZip;
+
+test('setup: open zoom-lens with an explicit dependency root', async () => {
+  const r = light(fx, ['open', 'zoom-lens', '--no-install']);
+  assert.equal(r.status, 0, r.out);
+  const entry = (await sourceCatalog(repo)).find((item) => item.id === 'zoom-lens');
+  fullZip = Buffer.from(await createSourceArchive(repo, entry, await filesBelow(path.join(repo, 'public'))));
+});
+
+test('build: selected modules only, typechecked, manifest with digests, ZIP equal to the full gallery archive', () => {
+  const r = lightIn(tree, ['build', ...deps]);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /typecheck ok/);
+  const genRoot = path.join(fx.root, 'gen/zoom-lens');
+  const { generation } = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8'));
+  const out = path.join(genRoot, 'dist', generation);
+  const manifest = JSON.parse(readFileSync(path.join(out, 'light-manifest.json'), 'utf8'));
+  for (const id of manifest.modules) {
+    assert.ok(id.startsWith('app:src/') || id.startsWith('app:index.html') || id.startsWith('dep:three/') || id.startsWith('\0'), `unexpected module ${id}`);
+    assert.ok(!/robot|pixi|other|girl|warrior/.test(id), `foreign module ${id}`);
+  }
+  assert.ok(manifest.modules.includes('app:src/demos/zoom-lens/createZoomLensModel.ts'));
+  for (const [name, record] of Object.entries(manifest.files)) {
+    assert.equal(sha(readFileSync(path.join(out, name))), record.sha256, name);
+    assert.ok(!readFileSync(path.join(out, name)).includes(foreignText), `foreign canary in ${name}`);
+  }
+  assert.ok(!Object.keys(manifest.files).some((name) => /other|CNAME|donate|living-room|phoenix/.test(name)));
+  const zip = readFileSync(path.join(out, 'source/zoom-lens.zip'));
+  assert.equal(sha(zip), sha(fullZip), 'selected ZIP must equal the full-checkout archive byte for byte');
+  assert.ok(existsSync(path.join(out, 'references/zoom-lens.webp')));
+});
+
+test('export CLI writes the same bytes and never overwrites', () => {
+  const outDir = path.join(fx.parent, 'export');
+  const r = lightIn(tree, ['export', '--out', outDir, ...deps]);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(sha(readFileSync(path.join(outDir, 'zoom-lens-source.zip'))), sha(fullZip));
+  assert.notEqual(lightIn(tree, ['export', '--out', outDir, ...deps]).status, 0);
+});
+
+function serve(command) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, command, '--port', '0', ...deps], { cwd: tree, env });
+    let out = '';
+    const onData = (d) => {
+      out += d;
+      const m = /(http:\/\/127\.0\.0\.1:\d+)\//.exec(out);
+      if (m) resolve({ origin: m[1], child, log: () => out });
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('exit', (code) => reject(new Error(`${command} exited ${code}: ${out}`)));
+  });
+}
+const stop = (server) => new Promise((resolve) => { server.child.removeAllListeners('exit'); server.child.on('exit', resolve); server.child.kill('SIGTERM'); });
+
+const forbidden = ['/other.html', '/other.txt', '/public/other.txt', '/src/demos/other/probe.ts', '/references/other.png',
+  '/src/pages/robotStudio.ts', '/package.json', '/scripts/light/workspace.mjs', '/node_modules/three/package.json',
+  '/demo/other/', '/source/other.zip', '/src/demos/zoom-lens/NOTICE.txt?raw', '/.git/config', '/light-manifest.json',
+  '/generation.json', '/authored/src/demos/registry.ts', '/@fs/etc/hosts', `/@fs${repo}/src/demos/warrior/createWarriorModel.ts`,
+  '/src/demos/zoom-lens/../../../package.json', '/%2e%2e/package.json', '/index.html?import&raw'];
+
+for (const command of ['dev', 'preview']) {
+  test(`${command}: exact route, local ZIP, and 404 for everything outside the selection`, async () => {
+    const server = await serve(command);
+    try {
+      for (const route of ['/', '/demo/zoom-lens/']) {
+        const response = await fetch(server.origin + route);
+        assert.equal(response.status, 200, route);
+        const html = await response.text();
+        assert.match(html, /data-light-id="zoom-lens"/);
+      }
+      const zip = Buffer.from(await (await fetch(`${server.origin}/source/zoom-lens.zip`)).arrayBuffer());
+      assert.equal(sha(zip), sha(fullZip), 'UI download bytes must equal CLI export');
+      const ref = await fetch(`${server.origin}/references/zoom-lens.webp`);
+      assert.equal(ref.status, 200);
+      for (const route of forbidden) {
+        const response = await fetch(server.origin + route);
+        const body = Buffer.from(await response.arrayBuffer());
+        assert.ok(response.status === 404 || response.status === 403, `${command} served ${route} (${response.status})`);
+        assert.ok(!body.includes(foreignText), `${route} leaked a foreign canary`);
+      }
+      if (command === 'dev') {
+        const entry = await fetch(`${server.origin}/src/light/entry.ts`);
+        assert.equal(entry.status, 200);
+        const registry = await (await fetch(`${server.origin}/src/demos/registry.ts`)).text();
+        assert.ok(!registry.includes("'tropical-island'"), 'raw catalog served');
+      }
+    } finally { await stop(server); }
+  });
+}
+
+test('sync: dirty bytes win, a deleted selected file fails closed and keeps the previous generation', () => {
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const genRoot = path.join(fx.root, 'gen/zoom-lens');
+  const first = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
+  appendFileSync(file, '\n// local edit\n');
+  let r = lightIn(tree, ['sync', ...deps]);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /dirty: src\/demos\/zoom-lens\/parts.ts/);
+  const second = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
+  assert.notEqual(second, first);
+  assert.ok(readFileSync(path.join(genRoot, 'generations', second, 'serve/src/demos/zoom-lens/parts.ts'), 'utf8').endsWith('// local edit\n'));
+  const saved = readFileSync(file);
+  unlinkSync(file);
+  r = lightIn(tree, ['sync', ...deps]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.out, /selected-file-missing/);
+  assert.equal(JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation, second);
+  writeFileSync(file, saved);
+  assert.ok(readdirSync(path.join(genRoot, 'generations')).includes(first), 'previous good generation retained');
+});
+
+test('remove refuses while edits exist and removes owned generated data once clean', () => {
+  let r = light(fx, ['remove', 'zoom-lens']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.out, /dirty/);
+  lightIn(tree, ['sync', ...deps]);
+  const restore = (args) => { const p = spawn('git', args, { cwd: tree }); return new Promise((res) => p.on('exit', res)); };
+  return restore(['checkout', '--', 'src/demos/zoom-lens/parts.ts']).then(() => {
+    r = light(fx, ['remove', 'zoom-lens']);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(!existsSync(tree));
+    assert.ok(!existsSync(path.join(fx.root, 'gen/zoom-lens')));
+    assert.match(r.out, /generated data removed/);
+  });
+});
