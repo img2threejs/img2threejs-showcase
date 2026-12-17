@@ -2,7 +2,8 @@
 // pre-static allow gate for dev and an emitted allow-set for preview. This controls which trusted,
 // pinned project files are served; it is not a security sandbox for untrusted code.
 import assert from 'node:assert/strict';
-import { lstatSync, readFileSync, readdirSync, realpathSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, realpathSync, renameSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -138,31 +139,64 @@ function walk(root, prefix = '') {
   return result.sort();
 }
 
+/** Exact output set and digests against the manifest; returns a problem string or null. */
+export function verifyBuild(out, generation) {
+  let manifest;
+  try { manifest = JSON.parse(readFileSync(path.join(out, 'light-manifest.json'), 'utf8')); } catch { return 'light-manifest.json unreadable'; }
+  if (manifest.generation !== generation) return `built from generation ${manifest.generation}`;
+  const present = walk(out).filter((name) => name !== 'light-manifest.json').sort();
+  const expected = Object.keys(manifest.files).sort();
+  if (JSON.stringify(present) !== JSON.stringify(expected)) return 'output file set differs from the manifest';
+  for (const [name, record] of Object.entries(manifest.files)) {
+    if (sha256(readFileSync(path.join(out, name))) !== record.sha256) return `${name} differs from the manifest`;
+  }
+  return null;
+}
+
+/**
+ * Build one generation into private staging, record exactly what Rollup emitted plus the selected
+ * public assets and the ZIP, verify the staging tree equals that set, then promote atomically.
+ * Existing output is reused only after full verification; otherwise it is quarantined (never
+ * deleted) and rebuilt.
+ */
 export async function buildSelected(ctx) {
-  if (existsSync(path.join(ctx.out, 'light-manifest.json'))) return JSON.parse(readFileSync(path.join(ctx.out, 'light-manifest.json'), 'utf8'));
-  assert(!existsSync(ctx.out) || readdirSync(ctx.out).length === 0, `incomplete build output at ${ctx.out}; remove it and rebuild`);
+  let quarantined = null;
+  if (existsSync(ctx.out)) {
+    const problem = verifyBuild(ctx.out, ctx.generation);
+    if (!problem) return { ...JSON.parse(readFileSync(path.join(ctx.out, 'light-manifest.json'), 'utf8')), reused: true };
+    quarantined = `${ctx.out}.quarantine-${randomUUID()}`;
+    renameSync(ctx.out, quarantined);
+  }
+  const staging = `${ctx.out}.staging-${randomUUID()}`;
   const modules = new Set();
-  await ctx.tools.vite.build(options(ctx, 0, {}, (id) => modules.add(id)));
+  const result = await ctx.tools.vite.build(options({ ...ctx, out: staging }, 0, {}, (id) => modules.add(id)));
+  const emitted = new Set((Array.isArray(result) ? result : [result]).flatMap((item) => item.output.map((chunk) => chunk.fileName)));
   const zip = await createArchive(ctx);
   const emit = (name, bytes) => {
-    const full = path.join(ctx.out, name);
+    const full = path.join(staging, name);
     mkdirSync(path.dirname(full), { recursive: true });
     writeFileSync(full, bytes, { flag: 'wx' });
+    emitted.add(name);
   };
   emit(ctx.zipRoute.slice(1), zip);
   for (const [route, file] of ctx.assetMap) emit(route.slice(1), readFileSync(file));
+  emitted.add('.vite/manifest.json');
+  const present = walk(staging);
+  const stray = present.filter((name) => !emitted.has(name));
+  const absent = [...emitted].filter((name) => !present.includes(name));
+  assert(!stray.length && !absent.length, `build output differs from the emitted set (stray ${stray.join(', ')}; missing ${absent.join(', ')}); staging kept at ${staging}`);
   const files = {};
-  for (const name of walk(ctx.out)) {
-    if (name.startsWith('.vite/')) continue;
-    const bytes = readFileSync(path.join(ctx.out, name));
+  for (const name of [...emitted].sort()) {
+    const bytes = readFileSync(path.join(staging, name));
     files[name] = { sha256: sha256(bytes), bytes: bytes.byteLength };
   }
   const moduleNames = [...modules].map((id) => (id.startsWith(ctx.root + path.sep) ? `app:${slash(path.relative(ctx.root, id))}`
     : id.startsWith(ctx.tools.nm + path.sep) ? `dep:${slash(path.relative(ctx.tools.nm, id))}` : id)).sort();
-  const manifest = { schemaVersion: 1, id: ctx.id, generation: ctx.generation, route: ctx.route, modules: moduleNames,
+  const manifest = { schemaVersion: 2, id: ctx.id, generation: ctx.generation, route: ctx.route, modules: moduleNames,
     public: [...ctx.assetMap.keys()], zip: { route: ctx.zipRoute, sha256: sha256(zip), bytes: zip.byteLength }, files };
-  emit('light-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
-  return manifest;
+  writeFileSync(path.join(staging, 'light-manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
+  renameSync(staging, ctx.out);
+  return { ...manifest, quarantined };
 }
 
 /** Vite treats port 0 as "default"; resolve a free loopback port explicitly (strictPort stays on). */
@@ -189,12 +223,13 @@ export async function startDev(ctx, { port: requested = 0, requestLog } = {}) {
 
 export async function startPreview(ctx, { port: requested = 0, requestLog } = {}) {
   const port = await freePort(requested);
+  const problem = verifyBuild(ctx.out, ctx.generation);
+  assert(!problem, `build output is not the verified build of generation ${ctx.generation}: ${problem}; rebuild`);
   const manifest = JSON.parse(readFileSync(path.join(ctx.out, 'light-manifest.json'), 'utf8'));
-  assert.equal(manifest.generation, ctx.generation, 'build output is from another generation; rebuild');
   for (const [name, record] of Object.entries(manifest.files)) {
     assert.equal(sha256(readFileSync(path.join(ctx.out, name))), record.sha256, `build output ${name} changed after build`);
   }
-  const previewAllowed = new Set(Object.keys(manifest.files).filter((name) => name !== 'light-manifest.json' && name !== 'index.html').map((name) => `/${name}`));
+  const previewAllowed = new Set(Object.keys(manifest.files).filter((name) => name !== 'light-manifest.json' && name !== 'index.html' && !name.startsWith('.vite/')).map((name) => `/${name}`));
   const zipBytes = readFileSync(path.join(ctx.out, ctx.zipRoute.slice(1)));
   const server = await ctx.tools.vite.preview(options(ctx, port, { previewAllowed, requestLog, zipBytes }));
   return {

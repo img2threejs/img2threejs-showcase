@@ -397,7 +397,8 @@ async function inWorkspace(command, args) {
   const vite = await import('./vite.mjs');
   if (command === 'build') {
     const manifest = await vite.buildSelected(gen);
-    log(`light: built ${gen.out} (${Object.keys(manifest.files).length} files, ${manifest.modules.length} modules, zip ${manifest.zip.sha256.slice(0, 16)} ${manifest.zip.bytes} B)`);
+    if (manifest.quarantined) log(`light: previous build output did not verify; quarantined at ${manifest.quarantined}`);
+    log(`light: built ${gen.out} (${Object.keys(manifest.files).length} files, ${manifest.modules.length} modules, zip ${manifest.zip.sha256.slice(0, 16)} ${manifest.zip.bytes} B)${manifest.reused ? ' (verified existing build reused)' : ''}`);
   } else if (command === 'export') {
     const { exportZip } = await import('./export.mjs');
     const result = await exportZip(gen, outDir ?? path.join(path.dirname(path.dirname(gen.dir)), 'export', gen.generation), { reuseIdentical: !outDir });

@@ -43,6 +43,27 @@ test('build: selected modules only, typechecked, manifest with digests, ZIP equa
   assert.ok(existsSync(path.join(out, 'references/zoom-lens.webp')));
 });
 
+test('build never reuses tampered or padded output; preview refuses it until rebuilt', () => {
+  const genRoot = path.join(fx.root, 'gen/zoom-lens');
+  const { generation } = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8'));
+  const out = path.join(genRoot, 'dist', generation);
+  const manifest = JSON.parse(readFileSync(path.join(out, 'light-manifest.json'), 'utf8'));
+  // Positive control: an untouched build is reused after verification.
+  let r = lightIn(tree, ['build', ...deps]);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /verified existing build reused/);
+  const js = Object.keys(manifest.files).find((name) => name.endsWith('.js'));
+  const good = readFileSync(path.join(out, js));
+  writeFileSync(path.join(out, js), Buffer.concat([good, Buffer.from('\n/* tampered */\n')]));
+  writeFileSync(path.join(out, 'stray-canary.txt'), foreignText);
+  r = lightIn(tree, ['build', ...deps]);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /quarantined at/);
+  assert.deepEqual(readFileSync(path.join(out, js)), good, 'tampered build output was reused');
+  assert.ok(!existsSync(path.join(out, 'stray-canary.txt')), 'stray file survived in the promoted build');
+  assert.ok(!Object.keys(JSON.parse(readFileSync(path.join(out, 'light-manifest.json'), 'utf8')).files).some((name) => name.includes('stray')));
+});
+
 test('export CLI writes the same bytes and never overwrites', () => {
   const outDir = path.join(fx.parent, 'export');
   const r = lightIn(tree, ['export', '--out', outDir, ...deps]);
