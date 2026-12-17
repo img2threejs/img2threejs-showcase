@@ -54,6 +54,17 @@ function withHook(fn, body) {
 }
 const otherBoot = () => { const b = store.bootId(); return `${b[0] === '0' ? '1' : '0'}${b.slice(1)}`; };
 const gitStore = path.join(repo, 'scripts/light/git-store.mjs');
+const actors = new Set();
+// A failed assertion must not leave a barrier actor running (it would hold the runner open).
+test.afterEach(() => { for (const child of actors) child.kill('SIGKILL'); });
+/** Bounded barrier wait: on timeout every actor is killed (no hang) and the test fails with `what`. */
+async function until(cond, what, ms = 60_000) {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) { for (const child of actors) child.kill('SIGKILL'); assert.fail(`timed out waiting for ${what}`); }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
 /** A real subprocess running `body` against git-store with file barriers; resolves its output. */
 function actor(body) {
   const child = spawn(process.execPath, ['--input-type=module', '-e', `const s = await import(${JSON.stringify(gitStore)});
@@ -61,6 +72,8 @@ const fs = await import('node:fs');
 const waitFor = (file) => { while (!fs.existsSync(file)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); };
 const say = (text) => process.stdout.write(text + '\\n');
 ${body}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  actors.add(child);
+  child.once('exit', () => actors.delete(child));
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
@@ -202,7 +215,7 @@ try { const release = s.acquire(${JSON.stringify(root)}, 'slug-race', 'op-${tag}
 catch (e) { say('refused ' + e.code + ' ' + e.message); }`);
   const a = claimant('a');
   const b = claimant('b');
-  while (!existsSync(path.join(root, 'a.ready')) || !existsSync(path.join(root, 'b.ready'))) await new Promise((r) => setTimeout(r, 20));
+  await until(() => existsSync(path.join(root, 'a.ready')) && existsSync(path.join(root, 'b.ready')), 'both actors at the barrier');
   // Both computed the same successor of the same (genesis) predecessor before either linked it.
   writeFileSync(gate, '');
   await Promise.race([a.said('won'), b.said('won')]);
@@ -226,7 +239,7 @@ test('S3 two recoverers race while a live successor claims in between: one finis
 try { s.recoverLease(${JSON.stringify(root)}, 'serve-r', '${goneToken}'); say('recovered'); } catch (e) { say('refused ' + e.code + ' ' + e.message); }`);
   const a = recoverer('a');
   const b = recoverer('b');
-  while (!existsSync(path.join(root, 'a.ready')) || !existsSync(path.join(root, 'b.ready'))) await new Promise((r) => setTimeout(r, 20));
+  await until(() => existsSync(path.join(root, 'a.ready')) && existsSync(path.join(root, 'b.ready')), 'both actors at the barrier');
   writeFileSync(path.join(root, 'a.go'), '');
   assert.match((await a.done).out, /^recovered/);
   // A live successor claims before the second recoverer continues with its (now stale) decision.
@@ -268,7 +281,7 @@ test('S3 bound child: a parent killed during a child is not enough; the exact ch
   const parent = actor(`const release = s.acquire(${JSON.stringify(root)}, 'deps-c', 'npm ci');
 s.testHooks.at = (point, data) => { if (point === 'child-launching') data.argv = ['/bin/sh', '-c', 'printf %s "$$" > "$0" && : > "$1" && while :; do sleep 1; done', data.pidFile, ${JSON.stringify(root)} + '/child.ready']; };
 say('launching'); release.child('npm ci', ${JSON.stringify(root)} + '/region', '/bin/sh', ['-c', 'true']);`);
-  while (!existsSync(path.join(root, 'child.ready'))) await new Promise((r) => setTimeout(r, 20));
+  await until(() => existsSync(path.join(root, 'child.ready')), 'the claim-bound child to start');
   parent.kill('SIGKILL');
   await parent.done;
   const held = ownerOf(root, 'deps-c');
@@ -279,7 +292,7 @@ say('launching'); release.child('npm ci', ${JSON.stringify(root)} + '/region', '
     assert.throws(() => store.recoverLease(root, 'deps-c', held.token), (e) => e.code === 'recover-refused' && /child npm ci .*still running/.test(e.message));
     assert.deepEqual(slotsOf(root, 'deps-c'), ['00000000.json', '00000001.json']);
   } finally { process.kill(childPid, 'SIGKILL'); }
-  while (store.ownerState({ pid: childPid, boot: held.boot }) !== 'gone') await new Promise((r) => setTimeout(r, 20));
+  await until(() => store.ownerState({ pid: childPid, boot: held.boot }) === 'gone', 'the killed child to be gone');
   const done = store.recoverLease(root, 'deps-c', held.token);
   assert.deepEqual(done.children.map((c) => [c.pid, c.proof]), [[childPid, 'esrch']]);
   // A launch whose PID file never appeared can be neither confirmed nor excluded: refused until named.

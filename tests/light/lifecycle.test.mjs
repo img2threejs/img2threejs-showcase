@@ -346,8 +346,10 @@ test('S3 kill during a bound Git child: the parent gone is not enough; once the 
   const ready = path.join(fx.parent, 'child.ready');
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const parent = spawn(process.execPath, [harness, JSON.stringify({ home: fx.home, holdChild: { label: 'git worktree add', ready } }), 'open', 'zoom-lens', '--no-install'], { cwd: fx.donor, stdio: 'ignore' });
-  const exited = new Promise((resolve) => parent.once('exit', resolve));
-  while (!existsSync(ready)) await sleep(50);
+  let parentExited = false;
+  const exited = new Promise((resolve) => parent.once('exit', (code) => { parentExited = true; resolve(code); }));
+  while (!existsSync(ready) && !parentExited) await sleep(50);
+  assert.ok(existsSync(ready), 'the worktree add child was not launched through the claim-bound launcher');
   parent.kill('SIGKILL');
   await exited;
   const op = readOp(fx, 'zoom-lens');
