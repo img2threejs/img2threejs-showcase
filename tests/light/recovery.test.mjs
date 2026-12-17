@@ -78,13 +78,17 @@ test('a lease is recovered only from a provably gone owner: live holder refused,
   const script = `const s = await import(${JSON.stringify(path.join(repo, 'scripts/light/git-store.mjs'))});
 s.acquire(${JSON.stringify(root)}, 'gen-x', 'op-k'); process.stdout.write('held\\n'); setInterval(() => {}, 1000);`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const exited = new Promise((resolve) => child.once('exit', resolve));
   await new Promise((resolve) => child.stdout.once('data', resolve));
-  // Live holder: refused (any-takeover included), nothing changed.
-  assert.throws(() => store.acquire(root, 'gen-x', 'op-other', { takeover: { any: true } }), /its owner is running/);
-  assert.equal(ownerOf(root, 'gen-x').pid, child.pid);
-  // Uncatchable exit: no exit handler runs, the lease stays behind.
-  child.kill('SIGKILL');
-  await new Promise((resolve) => child.once('exit', resolve));
+  try {
+    // Live holder: refused (any-takeover included), nothing changed.
+    assert.throws(() => store.acquire(root, 'gen-x', 'op-other', { takeover: { any: true } }), /its owner is running/);
+    assert.equal(ownerOf(root, 'gen-x').pid, child.pid);
+  } finally {
+    // Uncatchable exit (also when an assertion above failed): no exit handler runs, the lease stays.
+    child.kill('SIGKILL');
+    await exited;
+  }
   assert.equal(store.ownerState(ownerOf(root, 'gen-x')), 'gone');
   // Workspace-style lease: a different operation is still refused; shared state is recoverable.
   assert.throws(() => store.acquire(root, 'gen-x', 'op-other', { takeover: { operation: 'op-other' } }), /different operation/);
