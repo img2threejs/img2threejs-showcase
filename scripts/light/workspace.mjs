@@ -13,7 +13,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, watch, writeFileSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -79,7 +78,9 @@ export function installDeps(ctx, sourceDir) {
     log(`light: installing dependencies into ${depsDir} (npm ci --ignore-scripts)`);
     // Private npm environment: no inherited npm config, user/global rc files or shared cache.
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_/i.test(name)));
-    Object.assign(env, { npm_config_cache: path.join(ctx.root, 'deps', '.npm-cache'), npm_config_userconfig: os.devNull, npm_config_globalconfig: os.devNull });
+    // npm refuses one file as both user and global config, so each gets its own empty file.
+    const rc = (name) => { const file = path.join(ctx.root, 'deps', name); if (!existsSync(file)) writeFileSync(file, ''); return file; };
+    Object.assign(env, { npm_config_cache: path.join(ctx.root, 'deps', '.npm-cache'), npm_config_userconfig: rc('.npmrc-user-empty'), npm_config_globalconfig: rc('.npmrc-global-empty') });
     const result = spawnSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--workspaces=false'], { cwd: temp, stdio: 'inherit', env });
     if (result.status !== 0) fail('install-failed', `npm ci failed in ${temp}; it is retained for inspection`);
     writeFileSync(path.join(temp, 'ready.json'), JSON.stringify({ key, at: new Date().toISOString() }) + '\n');
