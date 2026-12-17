@@ -91,6 +91,20 @@ test('cap openings are recessed, and the lower arch contains real air', () => {
   }
 });
 
+test('the separated shells expose inner palm surfaces and a returned crown lip', () => {
+  const root = createDualSenseModel();
+  root.updateMatrixWorld(true);
+  const shell = component(root, 'Rear shell');
+  const palm = new Raycaster(new Vector3(6.3, -3, 9), new Vector3(0, 0, -1)).intersectObject(shell, true)[0];
+  assert.ok(palm && palm.point.z < -1, 'rear palm is invisible from inside the separated shell');
+  for (const [name, x, y] of [['Left front shell', -6.7, -2.7], ['Right front shell', 6.7, -2.7], ['Face bridge', 0, 0]] as const) {
+    const inside = new Raycaster(new Vector3(x, y, -9), new Vector3(0, 0, 1)).intersectObject(component(root, name), true);
+    assert.ok(inside.length, `${name} is invisible from inside the separated shell`);
+  }
+  const crown = new Raycaster(new Vector3(.95, 5.24, -9), new Vector3(0, 0, 1)).intersectObject(shell, true);
+  assert.ok(crown.some(hit => hit.point.z > .6), 'crown front edge has no inward return');
+});
+
 test('each action moves only its input pivots and never overwrites separation', () => {
   const root = createDualSenseModel();
   const { tick, animations } = runtime(root);

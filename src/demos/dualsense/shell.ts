@@ -205,13 +205,18 @@ function pocket(parent: T.Group, hole: Aperture, height: Height, sign: number, m
 }
 
 function cap(parent: T.Group, contour: Loop, apertures: Aperture[], height: Height, sign: number, material: T.Material, cavity: T.Material): void {
-  mesh(parent, plate(contour, apertures.map((hole) => hole.loop), height, sign, 3), material);
+  const openings = apertures.map(({ loop }) => loop);
+  mesh(parent, plate(contour, openings, height, sign, 3), material);
+  // Keep the inner wall as real geometry: back-face culling must not turn
+  // separated panels into disconnected-looking edge ribbons.
+  mesh(parent, plate(contour, openings, (x, y) => height(x, y) - sign * .15, -sign, 2), material, true);
   for (const aperture of apertures) pocket(parent, aperture, height, sign, cavity);
 }
 
 const gap = 0.020;
 const frontEnd = Math.PI / 2 - 0.025;
 const backStart = Math.PI / 2 + 0.024;
+const lipTaper = (y: number) => smooth(y, -5.55, -4.70);
 
 function roll(parent: T.Group, samples: typeof rim, a: number, b: number, material: T.Material, closed: boolean, height?: Height): void {
   const steps = b - a > 0.1 ? 12 : 2;
@@ -232,6 +237,21 @@ function roll(parent: T.Group, samples: typeof rim, a: number, b: number, materi
     });
   }
   mesh(parent, geometry, material);
+  if (height) {
+    const sign = b === Math.PI ? 1 : -1;
+    const liner = rows.map((row, i) => {
+      const angle = T.MathUtils.lerp(a, b, i / steps);
+      const rounded = Math.sin(angle) ** 2;
+      return row.map((point, j) => {
+        const taper = lipTaper(point.y);
+        const width = (.031 + .149 * taper) * rounded;
+        const { inward } = samples[j];
+        return new T.Vector3(point.x + inward.x * width, point.y + inward.y * width,
+          point.z + sign * (.15 * Math.abs(Math.cos(angle)) + .036 * taper * rounded));
+      });
+    });
+    mesh(parent, strips(liner, true, closed), material, true);
+  }
 }
 
 /** Cut real openings in the crown and arch rolls in (x, roll angle) space. */
@@ -282,8 +302,28 @@ function portRoll(parent: T.Group, samples: typeof rim, ports: Port[], top: bool
 function edgeReturn(part: T.Group, edge: Loop, z: Height, depth: number, material: T.Material, opposite = false): void {
   mesh(part, strips([
     edge.map(({ x, y }) => new T.Vector3(x, y, z(x, y))),
-    edge.map(({ x, y }) => new T.Vector3(x, y, z(x, y) - depth)),
+    edge.map(({ x, y }) => new T.Vector3(x, y, z(x, y) - depth * (.14 + .86 * smooth(y, -5.38, -4.63)))),
   ], opposite, false), material, true);
+}
+
+function crownReturns(parent: T.Group, samples: typeof rim, material: T.Material): void {
+  // The white crown is part of the rear assembly. From inside, its front
+  // edge hooks down and behind the face recess instead of ending in a card.
+  const frontEdge = samples.map((sample) => sidePoint(sample, 0));
+  mesh(parent, strips([
+    frontEdge,
+    frontEdge.map((p) => new T.Vector3(p.x, p.y - .079, p.z - .059)),
+    frontEdge.map((p) => new T.Vector3(p.x, p.y - .131, p.z - .220)),
+  ], false, false), material, true);
+  for (const [i, side] of [-1, 1].entries()) {
+    const sample = samples[i === 0 ? 0 : samples.length - 1];
+    const edge = Array.from({ length: 13 }, (_, j) => sidePoint(sample, frontEnd * j / 12));
+    mesh(parent, strips([
+      edge,
+      edge.map((p) => new T.Vector3(p.x - side * .035, p.y - .099, p.z - .035)),
+      edge.map((p) => new T.Vector3(p.x - side * .160, p.y - .168, p.z - .067)),
+    ], side > 0, false), material, true);
+  }
 }
 
 export function buildShells(parts: Shells, finish: Finishes, holes: Openings, ports: { top: Port[]; bottom: Port[] }): void {
@@ -311,7 +351,9 @@ export function buildShells(parts: Shells, finish: Finishes, holes: Openings, po
   cap(parts.back, rim.map((sample) => capPoint(sample, true)), holes.back, rear, -1, finish.back, finish.cavity);
   roll(parts.right, rim.slice(rightA, rightB + 1), 0, frontEnd, finish.front, false, front);
   roll(parts.left, rim.slice(leftB, leftA + 1), 0, frontEnd, finish.front, false, front);
-  portRoll(parts.back, rim.slice(leftA, n).concat(rim.slice(0, rightA + 1)), ports.top, true, finish.front);
+  const roof = rim.slice(leftA, n).concat(rim.slice(0, rightA + 1));
+  portRoll(parts.back, roof, ports.top, true, finish.front);
+  crownReturns(parts.back, roof, finish.front);
   const straight = web.curves[web.curves.length - 1].getPoints(10).length - 1;
   const archCentre = (rightB + leftB) / 2;
   const archStart = archCentre - straight, archEnd = archCentre + straight;
@@ -327,17 +369,21 @@ export function buildShells(parts: Shells, finish: Finishes, holes: Openings, po
   // their return walls, including the white roof that comes off with the back.
   const returnRim = (part: T.Group, samples: typeof rim, angle: number, finish: T.Material, close = false): void => {
     const edge = samples.map((sample) => sidePoint(sample, angle));
-    const inner = edge.map((point, i) => new T.Vector3(
-      point.x + samples[i].inward.x * .18,
-      point.y + samples[i].inward.y * .18,
-      point.z + (angle < Math.PI / 2 ? .044 : -.044),
-    ));
+    const inner = edge.map((point, i) => {
+      const taper = lipTaper(point.y);
+      const width = .031 + .149 * taper;
+      return new T.Vector3(
+        point.x + samples[i].inward.x * width,
+        point.y + samples[i].inward.y * width,
+        point.z + (angle < Math.PI / 2 ? .040 : -.040) * taper,
+      );
+    });
     mesh(part, strips([edge, inner], angle < Math.PI / 2, close), finish, true);
   };
   returnRim(parts.right, rim.slice(rightA, rightB + 1), frontEnd, finish.front);
   returnRim(parts.left, rim.slice(leftB, leftA + 1), frontEnd, finish.front);
   returnRim(parts.bridge, rim.slice(rightB, leftB + 1), frontEnd, finish.bridge);
-  returnRim(parts.back, rim.slice(leftA, n).concat(rim.slice(0, rightA + 1)), frontEnd, finish.front);
+  returnRim(parts.back, roof, frontEnd, finish.front);
   returnRim(parts.back, rim, backStart, finish.back, true);
   edgeReturn(parts.right, outer, front, 0.23, finish.front, true);
   edgeReturn(parts.left, leftOuter, front, 0.23, finish.front, true);

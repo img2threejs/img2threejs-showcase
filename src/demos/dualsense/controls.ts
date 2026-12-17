@@ -162,11 +162,11 @@ export function buildInputs(mount: Mount, bridge: T.Group, wings: readonly [T.Gr
     keys.push(motion);
     molded(motion, menuLoop, -.126, .095, .050, substrate, false, .016);
     if (side === -1) {
-      trace(key, [[-.14, .46], [-.21, .59]], .026, () => .017, menuGlyph);
-      trace(key, [[0, .49], [0, .66]], .026, () => .020, menuGlyph);
-      trace(key, [[.14, .46], [.21, .59]], .026, () => .018, menuGlyph);
+      trace(key, [[-.14, .46], [-.21, .59]], .026, () => .039, menuGlyph);
+      trace(key, [[0, .49], [0, .66]], .026, () => .042, menuGlyph);
+      trace(key, [[.14, .46], [.21, .59]], .026, () => .040, menuGlyph);
     } else {
-      for (const h of [.47, .55, .63]) trace(key, [[-.127, h], [.127, h]], .024, () => .027, menuGlyph);
+      for (const h of [.47, .55, .63]) trace(key, [[-.127, h], [.127, h]], .024, () => .049, menuGlyph);
     }
   }
 
@@ -174,16 +174,16 @@ export function buildInputs(mount: Mount, bridge: T.Group, wings: readonly [T.Gr
   for (const [count, y] of [[5, 2.00], [4, 1.80]] as const) {
     for (let i = 0; i < count; i++) holes.bridge.push({ loop: ellipse((i - (count - 1) / 2) * .224, y, .065, .065, 16), depth: .145 });
   }
-  const homeLoop = rounded([[-.27, -.26], [.27, -.26], [.36, -.075], [.27, .09], [.11, .12], [.11, .27],
-    [-.10, .31], [-.26, .24], [-.26, -.06], [-.35, -.13]], .065);
+  const homeLoop = rectangle(0, 0, .62, .48, .21);
   const home = mount('Home', 0, 1.03, deck(0, 1.03) - .016);
   holes.bridge.push({ loop: moveLoop(homeLoop, 0, 1.03, 1.14), depth: .17 });
   const homeMotion = pivot(home);
   keys.push(homeMotion);
   molded(homeMotion, homeLoop, -.12, .104, .065, plastic, false, .021);
   const silver = new T.MeshStandardMaterial({ color: 0x9da9b8, roughness: .46, metalness: .35 });
-  trace(homeMotion, [[-.14, -.10], [-.14, .14], [-.073, .135], [-.021, .106], [-.021, .04]], .048, () => .128, silver);
-  trace(homeMotion, [[-.078, -.111], [.105, -.044], [.134, -.051], [.138, -.086], [.069, -.119], [-.019, -.146]], .040, () => .125, silver);
+  trace(homeMotion, [[-.131, .008], [0, .103], [.131, .008]], .026, () => .129, silver);
+  trace(homeMotion, [[-.102, .029], [-.102, -.083], [-.032, -.083], [-.032, -.018], [.032, -.018],
+    [.032, -.083], [.102, -.083], [.102, .029]], .023, () => .129, silver);
   const muteLoop = rectangle(0, 0, .52, .215, .107);
   const muteY = .23;
   holes.bridge.push({ loop: moveLoop(muteLoop, 0, muteY, 1.18), depth: .16 });
