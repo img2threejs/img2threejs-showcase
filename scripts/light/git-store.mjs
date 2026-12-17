@@ -1014,25 +1014,36 @@ export function createWorktree(ctx, op) {
   if (op.phase === 'registered') {
     verifyOwnedWorktree(ctx, op);
     if (text(git(['rev-parse', 'HEAD'], { cwd: target })) !== base) fail('resume-unsafe', 'registered branch advanced; refusing to rewrite it');
+    const patterns = sparsePatterns(paths, op.extraFiles ?? []);
+    const unsafe = (why) => fail('resume-unsafe', `registered worktree ${target} is neither the initial registration nor exactly the completed selection (${why}); nothing was changed. Inspect it; resume with --resume ${op.operation} once it is either.`);
     const now = inventory(target);
     if (!sameInventory(now, new Map([['.git', 'file']]))) {
       // The read-tree may have completed before its journal record (the process was interrupted in
       // between). Accept only the exact complete result and advance by journal alone; any dirty,
       // partial, mixed or foreign state is refused unchanged.
       const why = completedReadTree(ctx, op, now);
-      if (why) fail('resume-unsafe', `registered worktree ${target} is neither pointer-only nor exactly the completed selection (${why}); nothing was changed. Inspect it; resume with --resume ${op.operation} once it is either.`);
-      op.initialPatterns = sparsePatterns(paths, op.extraFiles ?? []);
+      if (why) unsafe(why);
+      op.initialPatterns = patterns;
       journal(ctx, op, 'materialized', { readTreeReconciled: true });
       return;
     }
-    git(['config', '--worktree', 'core.sparseCheckout', 'true'], { cwd: target, claim: ctx.claim });
-    git(['config', '--worktree', 'core.sparseCheckoutCone', 'false'], { cwd: target, claim: ctx.claim });
-    const info = path.join(op.gitdir, 'info');
-    mkdirSync(info, { recursive: true });
-    op.initialPatterns = sparsePatterns(paths, op.extraFiles ?? []);
-    writeFileSync(path.join(info, 'sparse-checkout'), op.initialPatterns, { flag: 'w' });
-    const beforeRead = inventory(target);
-    if (!sameInventory(beforeRead, new Map([['.git', 'file']]))) fail('eager-checkout', 'sparse setup materialized files');
+    // Pointer-only is not proof of an initial registration: index and working tree are one
+    // endpoint. A staged entry, or a completed index whose files were moved away, lives only in the
+    // per-tree index, and read-tree would replace it. Prove the exact initial state (no index, only
+    // this operation's own sparse settings, applied in order) before touching config, patterns or
+    // index, then continue from the step the settings prove.
+    const initial = initialRegistration(op, patterns);
+    if (initial.why) unsafe(initial.why);
+    if (initial.step < 1) git(['config', '--worktree', 'core.sparseCheckout', 'true'], { cwd: target, claim: ctx.claim });
+    if (initial.step < 2) git(['config', '--worktree', 'core.sparseCheckoutCone', 'false'], { cwd: target, claim: ctx.claim });
+    if (initial.step < 3) writeTextAtomic(path.join(op.gitdir, 'info', 'sparse-checkout'), patterns);
+    op.initialPatterns = patterns;
+    // Revalidate directly before the only index write: still pointer-only, still no index, settings
+    // exactly ours. (An author staging in the instant between this check and read-tree taking its
+    // own index lock is not excluded: Git has no conditional read-tree.)
+    if (!sameInventory(inventory(target), new Map([['.git', 'file']]))) fail('eager-checkout', 'sparse setup materialized files');
+    const settled = initialRegistration(op, patterns);
+    if (settled.why || settled.step !== 3) unsafe(settled.why ?? 'sparse settings did not settle');
     git(['read-tree', '-mu', 'HEAD'], { cwd: target, claim: ctx.claim });
     const ready = inventory(target);
     if (!sameInventory(ready, expectedInventory(paths))) {
@@ -1046,11 +1057,121 @@ export function createWorktree(ctx, op) {
   }
 }
 
+/** Atomic, fsynced text replace inside a tool-owned directory (created if absent). */
+function writeTextAtomic(file, content) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  const fd = openSync(temp, 'wx', 0o600);
+  try { writeFileSync(fd, content); fsyncSync(fd); } finally { closeSync(fd); }
+  renameSync(temp, file);
+  fsyncDir(path.dirname(file));
+}
+
+/** Per-tree admin entries that mean a Git command or operation is (or was) in progress there. */
+const inProgress = /\.lock$|\.tmp$|^(MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|BISECT_LOG|AUTO_MERGE|rebase-merge|rebase-apply|sequencer)$/;
+const ownSettings = [['core.sparsecheckout', 'true'], ['core.sparsecheckoutcone', 'false']];
+
+/**
+ * The per-tree state, read without running filters or following config includes: in-progress or
+ * unexpected admin entries, config.worktree as parsed key/value pairs (null when absent), the
+ * literal pattern file (null when absent) and whether an index file exists.
+ */
+function perTreeSettings(op) {
+  const admin = op.gitdir;
+  const markers = readdirSync(admin).filter((name) => inProgress.test(name));
+  const infoDir = path.join(admin, 'info');
+  const infoStat = lstatSync(infoDir, { throwIfNoEntry: false });
+  if (infoStat && !infoStat.isDirectory()) markers.push('info');
+  for (const name of infoStat?.isDirectory() ? readdirSync(infoDir) : []) if (name !== 'sparse-checkout') markers.push(`info/${name}`);
+  const cfgFile = path.join(admin, 'config.worktree');
+  const cfgStat = lstatSync(cfgFile, { throwIfNoEntry: false });
+  let config = null;
+  if (cfgStat && !cfgStat.isFile()) config = 'not a regular file';
+  else if (cfgStat) {
+    const r = git(['config', '--file', cfgFile, '--no-includes', '--null', '--list'], { allowFail: true });
+    config = r.status !== 0 ? 'unreadable' : r.stdout.toString().split('\0').filter(Boolean)
+      .map((entry) => { const nl = entry.indexOf('\n'); return nl < 0 ? [entry, null] : [entry.slice(0, nl), entry.slice(nl + 1)]; });
+  }
+  const sparseFile = path.join(infoDir, 'sparse-checkout');
+  const sparseStat = lstatSync(sparseFile, { throwIfNoEntry: false });
+  const sparse = !sparseStat ? null : sparseStat.isFile() ? readFileSync(sparseFile, 'utf8') : { irregular: true };
+  return { markers, config, sparse, index: Boolean(lstatSync(path.join(admin, 'index'), { throwIfNoEntry: false })) };
+}
+
+/**
+ * Read-only proof that a pointer-only registered tree is still this operation's initial
+ * registration, and how far its own ordered sparse setup got: step 0 nothing, 1 sparseCheckout,
+ * 2 + cone=false, 3 + exactly the literal patterns. A `--no-checkout` registration has no index
+ * file, so any index (staged entries, or a completed read-tree whose files were moved away) is
+ * refused; so is any in-progress marker or a config.worktree key that is not this operation's.
+ * Returns { step } or { why }.
+ */
+function initialRegistration(op, patterns) {
+  const s = perTreeSettings(op);
+  if (s.markers.length) return { why: `per-tree admin has ${s.markers.slice(0, 3).join(', ')}` };
+  if (s.index) return { why: 'it has a Git index (staged entries, or a completed read-tree whose files are gone)' };
+  if (typeof s.config === 'string') return { why: `per-tree config is ${s.config}` };
+  const config = s.config ?? [];
+  if (config.length > ownSettings.length || config.some(([key, value], i) => key !== ownSettings[i][0] || value !== ownSettings[i][1])) {
+    return { why: 'per-tree config is not exactly this operation\'s sparse settings' };
+  }
+  if (s.sparse === null) return { step: config.length };
+  if (config.length !== ownSettings.length || s.sparse !== patterns) return { why: 'sparse patterns are not this operation\'s' };
+  return { step: 3 };
+}
+
+/**
+ * The bytes `read-tree -u` writes for a pinned blob, for the conversions this tool supports, or an
+ * { unsupported } reason. Attributes come from the verified index (= the pinned base) plus the
+ * private store's own info/attributes; system and global sources are disabled for every Git child.
+ * Supported: no conversion (binary, `-text`, `eol=lf`, or text with the LF default) and an explicit
+ * `text eol=crlf` (or `eol=crlf`), which converts each LF not already preceded by CR to CRLF.
+ * Everything that depends on content detection or external programs fails closed: text=auto, the
+ * legacy crlf attribute, ident, any filter, working-tree-encoding, and autocrlf/core.eol=crlf
+ * defaults. Nothing here runs a filter.
+ */
+const checkoutAttrs = ['text', 'eol', 'crlf', 'ident', 'filter', 'working-tree-encoding'];
+function checkoutConversions(target, paths) {
+  const fields = git(['check-attr', '--cached', '-z', '--stdin', ...checkoutAttrs], { cwd: target, input: paths.join('\0') + '\0' })
+    .toString().split('\0');
+  const attrs = new Map(paths.map((name) => [name, {}]));
+  for (let i = 0; i + 2 < fields.length; i += 3) attrs.get(fields[i])[fields[i + 1]] = fields[i + 2];
+  const cfg = (key) => { const r = git(['config', '--get', key], { cwd: target, allowFail: true }); return r.status === 0 ? text(r.stdout).toLowerCase() : null; };
+  const autocrlf = cfg('core.autocrlf');
+  const autoTrue = autocrlf !== null && !['false', 'no', 'off', '0', 'input'].includes(autocrlf);
+  const eolCrlf = cfg('core.eol') === 'crlf';
+  const out = new Map();
+  for (const [name, a] of attrs) {
+    if (checkoutAttrs.some((key) => a[key] === undefined)) { out.set(name, { unsupported: 'attributes unreadable' }); continue; }
+    const bad = a.crlf !== 'unspecified' ? `crlf=${a.crlf}` : !['unspecified', 'unset'].includes(a.ident) ? 'ident'
+      : !['unspecified', 'unset'].includes(a.filter) ? `filter=${a.filter}` : a['working-tree-encoding'] !== 'unspecified' ? 'working-tree-encoding'
+        : !['unspecified', 'set', 'unset'].includes(a.text) ? `text=${a.text}` : !['unspecified', 'lf', 'crlf'].includes(a.eol) ? `eol=${a.eol}` : null;
+    if (bad) { out.set(name, { unsupported: bad }); continue; }
+    if (a.text === 'unset') out.set(name, { crlf: false });
+    else if (a.eol === 'crlf') out.set(name, { crlf: true });
+    else if (a.eol === 'lf') out.set(name, { crlf: false });
+    else if (a.text === 'set') out.set(name, autoTrue || eolCrlf ? { unsupported: 'text with a CRLF default' } : { crlf: false });
+    else out.set(name, autoTrue ? { unsupported: 'core.autocrlf' } : { crlf: false });
+  }
+  return out;
+}
+
+/** Git's text eol=crlf checkout: every LF not already preceded by CR becomes CRLF. */
+function toCrlf(blob) {
+  const out = [];
+  let last = -1;
+  for (const byte of blob) { if (byte === 0x0a && last !== 0x0d) out.push(0x0d); out.push(byte); last = byte; }
+  return Buffer.from(out);
+}
+
 /**
  * Read-only proof that a registered tree is exactly what this operation's read-tree produces:
- * per-tree sparse configuration and literal patterns, index = the pinned base for every selected
- * path (OID and mode) with every other entry skip-worktree, filesystem inventory = the selection
- * (no unknown file, dir or link), and every file's bytes hash to its pinned OID. Returns a reason
+ * no in-progress admin marker, per-tree config exactly this operation's sparse keys and its literal
+ * patterns, index = the whole pinned base (stage 0, OID and mode) with exactly the plain `H` tag
+ * on every selected path and exactly `S` (skip-worktree, no assume-unchanged) on every other,
+ * filesystem inventory = the selection (no unknown file, dir or link), and every file's bytes and
+ * executable bit equal its supported checkout representation. Unsupported conversions fail closed.
+ * Never runs `git status` (it may refresh and rewrite the index) or a filter. Returns a reason
  * string when anything differs, or null.
  */
 function completedReadTree(ctx, op, now) {
@@ -1060,34 +1181,43 @@ function completedReadTree(ctx, op, now) {
     const diff = [...new Set([...now.keys(), ...want.keys()])].filter((k) => now.get(k) !== want.get(k));
     return `inventory differs at ${diff.slice(0, 5).join(', ')}`;
   }
-  const cfg = (key) => { const r = git(['config', '--worktree', '--get', key], { cwd: target, allowFail: true }); return r.status === 0 ? text(r.stdout) : null; };
-  if (cfg('core.sparseCheckout') !== 'true' || cfg('core.sparseCheckoutCone') !== 'false') return 'per-tree sparse configuration is not the recorded one';
-  const sparseFile = path.join(op.gitdir, 'info', 'sparse-checkout');
-  const patterns = lstatSync(sparseFile, { throwIfNoEntry: false })?.isFile() ? readFileSync(sparseFile, 'utf8') : null;
-  if (patterns !== sparsePatterns(paths, op.extraFiles ?? [])) return 'sparse patterns differ';
+  const s = perTreeSettings(op);
+  if (s.markers.length) return `per-tree admin has ${s.markers.slice(0, 3).join(', ')}`;
+  if (!s.index) return 'it has no Git index';
+  if (JSON.stringify(s.config) !== JSON.stringify(ownSettings)) return 'per-tree sparse configuration is not the recorded one';
+  if (s.sparse !== sparsePatterns(paths, op.extraFiles ?? [])) return 'sparse patterns differ';
   const pinned = new Map(git(['--git-dir', ctx.store, 'ls-tree', '-r', '-z', '--full-tree', base]).toString().split('\0').filter(Boolean)
     .map((line) => { const tab = line.indexOf('\t'); const [mode, , oid] = line.slice(0, tab).split(' '); return [line.slice(tab + 1), `${mode} ${oid}`]; }));
-  const index = git(['ls-files', '-s', '-v', '-z'], { cwd: target }).toString().split('\0').filter(Boolean);
+  const listed = git(['ls-files', '-s', '-v', '-z'], { cwd: target, allowFail: true });
+  if (listed.status !== 0) return 'the Git index is unreadable';
   const selected = new Set(paths);
   const seen = new Set();
-  for (const record of index) {
+  for (const record of listed.stdout.toString().split('\0').filter(Boolean)) {
     const tab = record.indexOf('\t');
     const [tag, mode, oid, stage] = record.slice(0, tab).split(' ');
     const name = record.slice(tab + 1);
-    if (stage !== '0' || pinned.get(name) !== `${mode} ${oid}`) return `index entry ${name} is not the pinned base`;
-    if (selected.has(name) !== (tag === 'H')) return `index entry ${name} has the wrong skip-worktree state`;
+    if (seen.has(name) || stage !== '0' || pinned.get(name) !== `${mode} ${oid}`) return `index entry ${name} is not the pinned base`;
+    if (tag !== (selected.has(name) ? 'H' : 'S')) return `index entry ${name} has flags ${tag}, not ${selected.has(name) ? 'H' : 'S'}`;
     if (op.expected && selected.has(name) && op.expected[name] !== oid) return `${name} is not the recorded OID`;
     seen.add(name);
   }
   if (seen.size !== pinned.size) return 'index does not list the whole base tree';
-  const hashed = text(git(['hash-object', '--no-filters', '--stdin-paths'], { cwd: target, input: paths.join('\n') + '\n' })).split('\n');
-  for (let i = 0; i < paths.length; i++) {
-    const want = pinned.get(paths[i]).split(' ');
-    const mode = (lstatSync(path.join(target, paths[i])).mode & 0o111) ? '100755' : '100644';
-    if (hashed[i] !== want[1]) return `${paths[i]} differs from the pinned content`;
-    if (mode !== want[0]) return `${paths[i]} has mode ${mode}, not ${want[0]}`;
+  const conversions = checkoutConversions(target, paths);
+  const unsupported = paths.find((name) => conversions.get(name).unsupported);
+  if (unsupported) return `unsupported checkout conversion for ${unsupported} (${conversions.get(unsupported).unsupported})`;
+  const plain = paths.filter((name) => !conversions.get(name).crlf);
+  const hashed = plain.length ? text(git(['hash-object', '--no-filters', '--stdin-paths'], { cwd: target, input: plain.join('\n') + '\n' })).split('\n') : [];
+  const plainHash = new Map(plain.map((name, i) => [name, hashed[i]]));
+  for (const name of paths) {
+    const [wantMode, wantOid] = pinned.get(name).split(' ');
+    const full = path.join(target, name);
+    const mode = (lstatSync(full).mode & 0o111) ? '100755' : '100644';
+    if (mode !== wantMode) return `${name} has mode ${mode}, not ${wantMode}`;
+    const same = conversions.get(name).crlf
+      ? readFileSync(full).equals(toCrlf(git(['--git-dir', ctx.store, 'cat-file', 'blob', wantOid])))
+      : plainHash.get(name) === wantOid;
+    if (!same) return `${name} differs from its pinned checkout content`;
   }
-  if (dirtyEntries(target).length) return 'git status is not clean';
   return null;
 }
 
