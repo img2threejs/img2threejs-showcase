@@ -197,6 +197,16 @@ for (const command of ['dev', 'preview']) {
   });
 }
 
+test('a stopped dev or preview server releases its leases (no stale lease left for removal)', async () => {
+  for (const command of ['dev', 'preview']) {
+    const server = await serve(command);
+    assert.ok(existsSync(path.join(fx.root, 'locks/serve-zoom-lens.lock')), `${command}: serve lease not held while serving`);
+    await stop(server);
+    const left = readdirSync(path.join(fx.root, 'locks'));
+    assert.deepEqual(left, [], `${command}: leases left after a clean stop: ${left.join(', ')}`);
+  }
+});
+
 test('sync: dirty bytes win, a deleted selected file fails closed and keeps the previous generation', () => {
   const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
   const genRoot = path.join(fx.root, 'gen/zoom-lens');

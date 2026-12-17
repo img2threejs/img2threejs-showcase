@@ -263,7 +263,7 @@ export const isLocked = (root, name) => Boolean(lstatSync(lockDir(root, name), {
  * the stale lease is then moved aside with an atomic rename (one winner) and re-checked by token.
  * When safe takeover cannot be proved the lease is refused and nothing is changed.
  */
-export function acquire(root, name, operation, { waitMs = 0, takeover = null } = {}) {
+export function acquire(root, name, operation, { waitMs = 0, takeover = null, releaseOnExit = false } = {}) {
   const dir = lockDir(root, name);
   const deadline = Date.now() + waitMs;
   const token = randomUUID();
@@ -297,9 +297,14 @@ export function acquire(root, name, operation, { waitMs = 0, takeover = null } =
     }
   }
   let held = true;
-  return () => {
+  // Long-running servers: a library's own signal handler (Vite installs one) may call
+  // process.exit() first; the lease is still released, synchronously, by its owner on exit.
+  const onExit = () => { try { release(); } catch { /* reported by list; recoverable when proven gone */ } };
+  if (releaseOnExit) process.once('exit', onExit);
+  const release = () => {
     if (!held) return;
     held = false;
+    process.removeListener('exit', onExit);
     const current = readOwner(dir);
     if (current?.token !== token) fail('lock-lost', `${name}: lease ${dir} is no longer ours (owner ${JSON.stringify(current)}); leaving it untouched`);
     const gone = path.join(root, 'locks', `.${name}.released-${token}`);
@@ -307,6 +312,7 @@ export function acquire(root, name, operation, { waitMs = 0, takeover = null } =
     unlinkSync(path.join(gone, 'owner.json'));
     rmdirSync(gone);
   };
+  return release;
 }
 
 // ---------------------------------------------------------------- object snapshot

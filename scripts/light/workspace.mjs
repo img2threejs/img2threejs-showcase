@@ -579,7 +579,7 @@ async function inWorkspace(command, args) {
   const tools = await vite.loadTools(deps.dir);
   if (command === 'dev') return serveDev(ctx, seen, deps, tools, args);
   const { typecheck } = await import('./typecheck.mjs');
-  let lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000 });
+  let lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true });
   try {
     const op = currentOp(ctx, seen);
     const { synced, gen, tsconfig, publish } = await prepare(ctx, op, deps, tools);
@@ -595,7 +595,7 @@ async function inWorkspace(command, args) {
       if (manifest.quarantined) log(`light: previous build output did not verify; quarantined at ${manifest.quarantined}`);
       log(`light: built ${gen.out} (${Object.keys(manifest.files).length} files, ${manifest.modules.length} modules, zip ${manifest.zip.sha256.slice(0, 16)} ${manifest.zip.bytes} B)${manifest.reused ? ' (verified existing build reused)' : ''}`);
       if (command === 'build') { publish(); return; }
-      const serveLease = acquire(ctx.root, `serve-${op.slug}`, op.operation, { takeover: { operation: op.operation } });
+      const serveLease = acquire(ctx.root, `serve-${op.slug}`, op.operation, { takeover: { operation: op.operation }, releaseOnExit: true });
       let server;
       try { server = await vite.startPreview(gen, { port: await vite.freePort(Number(args.port ?? 0)) }); } catch (error) { serveLease(); throw error; }
       publish();
@@ -627,11 +627,11 @@ async function inWorkspace(command, args) {
 async function serveDev(ctx, seen, deps, tools, args) {
   const vite = await import('./vite.mjs');
   const { typecheck } = await import('./typecheck.mjs');
-  const serveLease = acquire(ctx.root, `serve-${seen.slug}`, seen.operation, { takeover: { operation: seen.operation } });
+  const serveLease = acquire(ctx.root, `serve-${seen.slug}`, seen.operation, { takeover: { operation: seen.operation }, releaseOnExit: true });
   let front;
   let live = null;
   const candidate = async () => {
-    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000 });
+    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true });
     let prepared;
     try {
       currentOp(ctx, seen);
@@ -648,7 +648,7 @@ async function serveDev(ctx, seen, deps, tools, args) {
     front.switchTo(next.backend);
     const previous = live;
     live = next;
-    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000 });
+    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true });
     try { next.publish(); } finally { lease(); }
     return previous ? previous.backend.close() : undefined;
   };
