@@ -98,7 +98,9 @@ export async function renderDemo(
   const refCaption = refKind === 'authored' ? 'Rendered study'
     : refKind === 'model' ? 'Reference Model' : 'Source Reference';
   const refTooltip = refKind === 'authored'
-    ? 'Rendered from authored geometry; the optics and cap travel are illustrative.'
+    ? (demo.id === 'dualsense'
+      ? 'Rendered from authored geometry; physical scale, hidden surfaces and control travel are inferred.'
+      : 'Rendered from authored geometry; the optics and cap travel are illustrative.')
     : refKind === 'model'
       ? 'Rebuilt from a 3D asset: geometry is measured, so triangle counts and cross-sections are read off the reference.'
       : 'Rebuilt from images: depth and every hidden face are inferred, not measured.';

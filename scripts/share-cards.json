@@ -53,6 +53,7 @@
     }
   },
   "fallbackCard": {
+    "dualsense": "Third-party product; the independent authored render is a gallery thumbnail only",
     "zoom-lens": "Owner-approved shared fallback; the authored render is a gallery thumbnail only",
     "eos-m6-lens-studio": "Licence needs attribution",
     "coffee-house": "Rights not yet approved",
