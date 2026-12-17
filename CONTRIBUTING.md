@@ -277,6 +277,11 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   `--resume <operationId>` command (with `--base/--branch`); resume only continues an
   identical request after re-checking the exact per-tree registration, branch tip, base and (for
   `new`) the scaffold's recorded output bytes, and never adopts a path containing unknown files.
+  An interrupted first checkout continues only from a pointer-only tree with **no Git index** (do
+  not `git add` in it before it is ready; a staged entry is refused, never discarded), or from the
+  exact completed checkout. Supported checkout conversions are none and an explicit
+  `text eol=crlf`; `text=auto`, `ident`, filters and `working-tree-encoding` on selected files make
+  such a resume refuse rather than guess.
 - **Leases (claims).** Each lease is an append-only claim log `locks/<name>.log/` of numbered,
   checksummed slots; nothing in it is ever overwritten or deleted, and a damaged, gapped or foreign
   log blocks (it is never repaired automatically; `list` reports it as `invalid`). `list` prints

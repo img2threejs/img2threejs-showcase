@@ -93,10 +93,22 @@ donor (`donor-private`, naming the owning clone); ordinary linked worktrees of t
 slot. The preflight enumerates the donor's object directory exactly as the snapshot later links it
 (known directories, regular loose/pack files with complete pack/index pairs, same owner and device)
 and reads its effective configuration, so a known-unsupported donor leaves no root or journal. A
-`registered` operation whose `read-tree` completed before its journal record is advanced to
-`materialized` by journal only after the tree verifies as exactly the completed selection (sparse
-config and patterns, index = base OIDs/modes with the right skip bits, exact inventory, content
-hashes, clean status); any dirty, partial or foreign state is refused unchanged. Pending directories of
+`registered` operation is one endpoint of index *and* working tree. A pointer-only tree is
+materialized only when its per-tree admin proves the initial registration: no index file (a
+`--no-checkout` registration has none, so a staged entry or a completed index whose files were moved
+away is refused), no in-progress marker, and only this operation's own ordered sparse settings; the
+proof is repeated directly before the single `read-tree`. A `registered` operation whose `read-tree`
+completed before its journal record is advanced to `materialized` by journal only after the tree
+verifies as exactly the completed selection (no in-progress marker, sparse config and patterns,
+whole index = base OIDs/modes/stage 0 with exactly `H` on selected and `S` on every other entry,
+exact inventory, executable bits, and each file's bytes equal to its supported *checkout
+representation*). Supported representations: no conversion, and an explicit `text eol=crlf` /
+`eol=crlf` rule (each LF not preceded by CR becomes CRLF), with attributes read from the verified
+index and the private store only. `text=auto`, the legacy `crlf` attribute, `ident`, any `filter`,
+`working-tree-encoding` and autocrlf/`core.eol=crlf` defaults fail closed; no filter or `git status`
+runs, and the index is never rewritten. Any dirty, partial or foreign state is refused unchanged
+(git cannot condition `read-tree` on the index, so an author staging in the instant between the
+final proof and its lock is not excluded). Pending directories of
 interrupted store/deps/gen holders stay in place, never adopted. Logs grow by two slots per
 acquisition (no compaction in this slice).
 In-workspace commands hold `gen-<slug>` for their whole run and
