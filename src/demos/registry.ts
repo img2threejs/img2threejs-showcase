@@ -127,6 +127,44 @@ const REPO = 'https://github.com/img2threejs/img2threejs-showcase/blob/main';
 
 const authored: CatalogEntry[] = [
   {
+    id: 'dualsense',
+    updatedAt: '2026-12-17',
+    title: 'DualSense Controller',
+    subjectClass: 'object',
+    blurb: 'An interactive exterior study authored from descriptions and landmarks of six supplied views. Press the keys, sweep the sticks, pull the triggers or separate the shell. Scale, hidden surfaces and control travel are inferred. Independent artwork; not endorsed by Sony.',
+    shareDescription: 'Explore an independent procedural exterior study of a DualSense controller with animated controls and separable shell parts.',
+    referenceImage: BASE + 'references/dualsense.webp',
+    referenceKind: 'authored',
+    referenceAlt: 'Three-quarter render of the white and black authored DualSense controller on a cool blue studio backdrop.',
+    sourcePath: 'src/demos/dualsense/createDualSenseModel.ts',
+    sourceUrl: REPO + '/src/demos/dualsense/createDualSenseModel.ts',
+    generatedWith: 'img2threejs v2.5.0 · Procedural Three.js (pure code)',
+    author: 'hoainho',
+    authorUrl: 'https://github.com/hoainho',
+    status: 'final',
+    cameraPosition: [3.7, 3.8, 12.5],
+    cameraTarget: [0, 0, 0],
+    // Fit the separated shoulder-to-shoulder spread in portrait without
+    // dollying past the viewer's far plane.
+    cameraFov: 56,
+    cameraOrbit: { minDistance: 9.3, maxDistance: 88, enablePan: false },
+    accent: '#79a9e5',
+    backgroundGradient: { inner: '#617d9a', outer: '#2d4159' },
+    exposure: 0.98,
+    environmentIntensity: 0.58,
+    loadRuntime: async () => {
+      const { createDualSenseModel, installDualSenseLights } = await import('./dualsense/createDualSenseModel');
+      return {
+        installLights: installDualSenseLights,
+        build: (scene) => {
+          const model = createDualSenseModel();
+          scene.add(model);
+          return model;
+        },
+      };
+    },
+  },
+  {
     id: 'hand-coffee-grinder',
     updatedAt: '2026-12-16',
     title: 'Hand Coffee Grinder',
