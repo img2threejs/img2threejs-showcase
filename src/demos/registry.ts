@@ -142,10 +142,12 @@ const authored: CatalogEntry[] = [
     author: 'hoainho',
     authorUrl: 'https://github.com/hoainho',
     status: 'final',
-    cameraPosition: [7.1, 7.3, 24.0],
+    cameraPosition: [3.7, 3.8, 12.5],
     cameraTarget: [0, 0, 0],
-    cameraFov: 31,
-    cameraOrbit: { minDistance: 9.3, maxDistance: 85, enablePan: false },
+    // Fit the separated shoulder-to-shoulder spread in portrait without
+    // dollying past the viewer's far plane.
+    cameraFov: 56,
+    cameraOrbit: { minDistance: 9.3, maxDistance: 88, enablePan: false },
     accent: '#79a9e5',
     backgroundGradient: { inner: '#617d9a', outer: '#2d4159' },
     exposure: 0.98,
