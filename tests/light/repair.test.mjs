@@ -131,6 +131,42 @@ test('the documented bootstrap block runs verbatim from an older checkout and fa
   assert.equal(JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8')).base, fx.base);
 });
 
+test('a crash between worktree registration and its journal record resumes by adopting only the exact pair', () => {
+  const fx = makeDonor();
+  const crashed = light(fx, ['open', 'zoom-lens', '--no-install'], { IMG2_LIGHT_CRASH_AT: 'worktree-added' });
+  assert.equal(crashed.status, 75, crashed.out);
+  const op = JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8'));
+  assert.equal(op.phase, 'reserved');
+  const tree = path.join(fx.root, 'trees/zoom-lens');
+  // Negative: unknown data in the gap is never adopted and survives byte-for-byte.
+  writeFileSync(path.join(tree, 'user.txt'), 'mine');
+  const refused = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.notEqual(refused.status, 0, refused.out);
+  assert.match(refused.out, /resume-unsafe.*--resume/);
+  assert.equal(readFileSync(path.join(tree, 'user.txt'), 'utf8'), 'mine');
+  // Positive: the exact registration is adopted once the unknown file is moved away.
+  writeFileSync(path.join(fx.parent, 'user.txt'), readFileSync(path.join(tree, 'user.txt')));
+  sh('rm', [path.join(tree, 'user.txt')]);
+  const resumed = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(resumed.status, 0, resumed.out);
+  assert.equal(JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8')).phase, 'ready');
+});
+
+test('a write that lands during removal restores the workspace and deletes nothing', () => {
+  const fx = makeDonor();
+  assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
+  const tree = path.join(fx.root, 'trees/zoom-lens');
+  const r = light(fx, ['remove', 'zoom-lens'], { IMG2_LIGHT_TEST_WRITE_AFTER_MOVE: 'late.txt' });
+  assert.notEqual(r.status, 0, r.out);
+  assert.equal(readFileSync(path.join(tree, 'late.txt'), 'utf8'), 'late concurrent write\n', 'late write lost or workspace not restored');
+  assert.equal(JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8')).phase, 'ready');
+  // Positive control: once the late file is moved away, removal succeeds and keeps the branch.
+  sh('rm', [path.join(tree, 'late.txt')]);
+  const ok = light(fx, ['remove', 'zoom-lens']);
+  assert.equal(ok.status, 0, ok.out);
+  assert.ok(!existsSync(tree));
+});
+
 test('resume revalidates the exact per-tree registration', () => {
   const fx = makeDonor();
   const r = light(fx, ['open', 'zoom-lens', '--no-install'], { IMG2_LIGHT_STOP_AFTER: 'registered' });

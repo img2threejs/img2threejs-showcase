@@ -317,7 +317,13 @@ async function remove(args) {
     held.push(acquire(ctx.root, `serve-${slug}`, `remove ${slug}`, { takeover: true }));
     const { retireGenerated } = await import('./projection.mjs');
     let tip;
-    if (existsSync(op.target)) tip = removeWorktree(ctx, op, { beforeRemove: () => journal(ctx, op, 'removing') });
+    if (existsSync(op.target)) {
+      try { tip = removeWorktree(ctx, op, { beforeRemove: () => journal(ctx, op, 'removing') }); } catch (error) {
+        // Restored in place: the workspace is usable again.
+        if (op.phase === 'removing' && error.code === 'dirty' && existsSync(op.target)) journal(ctx, op, 'ready');
+        throw error;
+      }
+    }
     else if (op.phase === 'removing') tip = branchTip(ctx, op.branch);
     else fail('resume-unsafe', `${op.target} is missing although ${slug} is ready; inspect before removing`);
     const generated = retireGenerated(ctx, op);

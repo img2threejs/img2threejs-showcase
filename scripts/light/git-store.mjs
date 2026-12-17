@@ -440,14 +440,24 @@ export function sparsePatterns(paths, extraFiles = []) {
 export function createWorktree(ctx, op) {
   const { target, branch, base, paths } = op;
   if (op.phase === 'reserved') {
-    if (lstatSync(target, { throwIfNoEntry: false })) fail('resume-unsafe', `${target} appeared after reservation; refusing to adopt it`);
-    if (git(['--git-dir', ctx.store, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status === 0) {
-      fail('branch-exists', `branch ${branch} already exists in the private store`);
+    const branchExists = git(['--git-dir', ctx.store, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status === 0;
+    if (lstatSync(target, { throwIfNoEntry: false })) {
+      // Registration gap: `worktree add` finished but its journal record did not. Adopt only the
+      // exact pair this operation creates (pointer-only tree, our branch at the base, back-pointing
+      // per-tree admin in the private store); anything else is left untouched and reported.
+      const unsafe = (why) => fail('resume-unsafe', `${target} exists but is not exactly the registration this operation creates (${why}); nothing was changed. Inspect it: if it is not yours move it away, then resume with --resume ${op.operation}.`);
+      if (!branchExists || branchTip(ctx, branch) !== base) unsafe(`branch ${branch} is not at ${base}`);
+      if (!sameInventory(inventory(target), new Map([['.git', 'file']]))) unsafe('it contains files');
+      try { verifyOwnedWorktree(ctx, { ...op, gitdir: undefined }); } catch (error) { unsafe(error.message); }
+      journal(ctx, op, 'registered', { gitdir: realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target }))), adoptedRegistration: true });
+    } else {
+      if (branchExists) fail('branch-exists', `branch ${branch} already exists in the private store without a workspace; nothing was changed. Inspect it (git --git-dir ${ctx.store} log ${branch}) and choose --branch, or resume after removing it yourself`);
+      git(['--git-dir', ctx.store, 'worktree', 'add', '--no-checkout', '-b', branch, target, base]);
+      if (process.env.IMG2_LIGHT_CRASH_AT === 'worktree-added') { process.stderr.write('light: simulated crash after worktree add\n'); process.exit(75); }
+      const first = inventory(target);
+      if (!sameInventory(first, new Map([['.git', 'file']]))) fail('eager-checkout', `worktree add wrote ${[...first.keys()].join(', ')}`);
+      journal(ctx, op, 'registered', { gitdir: realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target }))) });
     }
-    git(['--git-dir', ctx.store, 'worktree', 'add', '--no-checkout', '-b', branch, target, base]);
-    const first = inventory(target);
-    if (!sameInventory(first, new Map([['.git', 'file']]))) fail('eager-checkout', `worktree add wrote ${[...first.keys()].join(', ')}`);
-    journal(ctx, op, 'registered', { gitdir: realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target }))) });
   }
   if (op.phase === 'registered') {
     verifyOwnedWorktree(ctx, op);
@@ -517,9 +527,22 @@ export function removeWorktree(ctx, op, { beforeRemove = () => {} } = {}) {
     fail('unknown-files', `refusing to remove ${op.target}: unknown filesystem entries ${unknown.slice(0, 5).join(', ')}`);
   }
   beforeRemove();
-  const result = git(['--git-dir', ctx.store, 'worktree', 'remove', op.target], { allowFail: true });
-  if (result.status !== 0) fail('git-refused', `git refused to remove ${op.target}: ${result.stderr.toString().trim()}`);
-  if (existsSync(op.target)) fail('git-refused', `${op.target} still exists after removal`);
+  // Reversible retained move first: after the atomic rename no writer using the workspace path can
+  // add files to the tree being removed. Re-check there; only then let Git delete it.
+  const retired = path.join(ctx.root, 'retired', `${op.slug}-tree-${op.operation}-${Date.now()}`);
+  mkdirSync(path.dirname(retired), { recursive: true, mode: 0o700 });
+  git(['--git-dir', ctx.store, 'worktree', 'move', op.target, retired]);
+  if (process.env.IMG2_LIGHT_TEST_WRITE_AFTER_MOVE) writeFileSync(path.join(retired, process.env.IMG2_LIGHT_TEST_WRITE_AFTER_MOVE), 'late concurrent write\n');
+  const lateDirty = dirtyEntries(retired);
+  const lateTracked = git(['ls-files', '-z', '-t'], { cwd: retired }).toString().split('\0').filter(Boolean).filter((line) => !line.startsWith('S ')).map((line) => line.slice(2));
+  if (lateDirty.length || !sameInventory(inventory(retired), expectedInventory(lateTracked))) {
+    const back = git(['--git-dir', ctx.store, 'worktree', 'move', retired, op.target], { allowFail: true });
+    if (back.status !== 0) fail('removal-retained', `a file appeared during removal; nothing was deleted. The workspace is retained at ${retired} (restore: git --git-dir ${ctx.store} worktree move ${retired} ${op.target})`);
+    fail('dirty', `a file appeared in ${op.target} during removal (${JSON.stringify((lateDirty[0] ?? '').slice(3))}); the workspace was restored and nothing was deleted`);
+  }
+  const result = git(['--git-dir', ctx.store, 'worktree', 'remove', retired], { allowFail: true });
+  if (result.status !== 0) fail('git-refused', `git refused to remove ${retired}: ${result.stderr.toString().trim()}; it is retained there`);
+  if (existsSync(retired)) fail('git-refused', `${retired} still exists after removal`);
   return branchTip(ctx, op.branch);
 }
 
