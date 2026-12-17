@@ -224,7 +224,15 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   ```bash
   light_boot() (  # usage: light_boot <commit> open <id> [options]   (run from your clone)
     set -euo pipefail
-    export GIT_OPTIONAL_LOCKS=0
+    # Read-only and offline for every Git call, on old Git too: no optional locks, no lazy fetch of
+    # missing objects (Git >= 2.44 honours GIT_NO_LAZY_FETCH), no transport at all, no hooks or
+    # system/global config. A partial/promisor clone is refused before any object is read.
+    export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none-allowed GIT_TERMINAL_PROMPT=0 \
+      GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    git() { command git -c protocol.allow=never -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+    if git config --local --get-regexp '^(extensions\.partialclone|remote\..*\.promisor)$' >/dev/null; then
+      echo "light: partial/promisor clone; use a complete clone (nothing was read or fetched)" >&2; exit 1
+    fi
     sha=$(git rev-parse --verify --quiet --end-of-options "$1^{commit}") || { echo "light: unknown commit $1" >&2; exit 1; }
     shift
     git cat-file -e "$sha:scripts/light/workspace.mjs" 2>/dev/null || { echo "light: $sha has no scripts/light" >&2; exit 1; }
@@ -248,27 +256,54 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   clone, its `.git`, any registered worktree or their admin directories), and `list` never writes.
   Each operation reserves its canonical workspace path and its branch (default or `--branch`) under
   locks shared by every contender; a loser leaves no record, branch or directory.
-- **Interruptions.** Every step is journaled. After a crash `npm run light -- list` prints the exact
+- **Interruptions.** Every step is journaled; the first journal record is written before the
+  store snapshot, and the slug lease itself records the request, so even an interruption before
+  the first record is listed. After a crash `npm run light -- list` prints the exact
   `--resume <operationId>` command (with `--root/--base/--branch/--path`); resume only continues an
-  identical request after re-checking the exact per-tree registration, branch tip and base, and
-  never adopts a path containing unknown files.
+  identical request after re-checking the exact per-tree registration, branch tip, base and (for
+  `new`) the scaffold's recorded output bytes, and never adopts a path containing unknown files.
+- **Leases.** `list` also prints every lease (`locks/<name>.lock`) with its owner and state.
+  A lease is recovered only when its recorded process is proven gone on this host: the kernel
+  reports no such PID, or that PID now belongs to a process with a different start time. A
+  running owner, an unreadable start time, another host or a failed query is never treated as gone,
+  and the lease is then refused with the owner's identity. Recovery is serialized (one recoverer
+  at a time, in place) and never displaces a live holder. Shared private state (store snapshot,
+  dependency install, generations) is recoverable by any command once its holder is proven gone;
+  workspace leases only by the same operation's own resume/remove/restore. Never delete a lease
+  while a light process may be running.
 - **Removal.** `remove` (run from your clone) refuses staged, unstaged, untracked or ignored files
   and unknown paths, and never forces. Nothing is deleted: the workspace is moved (still a
   registered worktree on its branch) to `<root>/retired/<slug>-tree-<operation>`, and the owned
   `gen/<slug>` tree to `<root>/retired/...`; both paths, the branch tip and the recovery command are
   journaled before the move and printed. `npm run light -- restore <slug>` moves the workspace
-  back. An interrupted removal shows as `retiring` in `list`; run `remove` again to finish it.
+  back; every pass (also after an interruption) holds the original path's reservation, checks the
+  retained registration and the free destination before moving, and only verifies a tree that an
+  interrupted pass already moved. An interrupted removal shows as `retiring` in `list`; run
+  `remove` again to finish it. When a slug is reused, the earlier operation's record is archived;
+  `list` shows where its workspace is retained, but `restore <slug>` addresses only the current
+  record.
   Delete retained trees yourself when you no longer need them. A running
   `light:dev`/`light:preview`, a build or `light:sync` for that workspace blocks removal.
-- **Generations.** `light:sync` publishes an immutable, content-addressed generation; dev, build,
-  preview and export each keep the exact generation token they validated. An existing generation
-  is reused only if every byte still matches its manifest (otherwise it is quarantined and
-  rebuilt). In `light:dev` the address stays the same: an edit builds a candidate generation that
-  must typecheck, start, serve its route and compile every selected module before the server
-  switches to it (reload the page); if any of that fails the last good generation keeps being
-  served and the error is printed.
+- **Generations.** `light:sync` publishes an immutable, content-addressed generation from one
+  snapshot of the selected inputs (each file read once; the served view and the ZIP come from the
+  same bytes, and the inputs are compared with the disk again before the generation is admitted).
+  The archiver and its templates come from the pinned base. `gen/<slug>/current.json` names the
+  generation last prepared by sync/build/export; a running server's committed token is
+  `gen/<slug>/serving.json`, and each server holds a reader lease on its exact generation (preview:
+  its exact build output), so no sync or build quarantines or replaces data it is serving. An
+  existing generation is reused only if every byte still matches its manifest (otherwise it is
+  quarantined and rebuilt). In `light:dev` the address stays the same: an edit builds a candidate
+  generation in a separate process (the server keeps answering meanwhile) that must typecheck,
+  start, and answer real requests for its route, every selected module and stylesheet, the exact
+  bytes of its public assets, its ZIP and a fresh HMR WebSocket. Only then is its token committed
+  (`serving.json`) and the address switched; the public origin is checked again and switched back if
+  that fails. Any failure keeps the last good generation, its token, page, modules and ZIP, and
+  prints the error. Open pages keep their old HMR socket until the previous backend closes (about
+  two seconds after the switch); the Vite client then reconnects to the same address and reloads
+  into the new generation — reload by hand if a page does not.
 - **Export.** `light:export -- --out <dir>` refuses destinations inside your clone, its
-  worktrees, the workspace or the light root, and never overwrites an existing ZIP.
+  worktrees, the workspace or the light root (checked when planned and again at the write, and
+  only while the clone is still the recorded one), and never overwrites an existing ZIP.
 - **Scope.** The dev/preview servers bind to loopback and serve exactly the selected files; every
   other path is a 404. This controls what trusted project code is served — it is not a sandbox for
   untrusted packages.

@@ -11,7 +11,7 @@ does and what it does not yet prove.
 | CLI | `scripts/light/workspace.mjs` | `new/open/list/remove` from a clone; `install/sync/dev/build/preview/export/typecheck` inside a workspace. Built-in modules until deps exist. |
 | Private Git | `scripts/light/git-store.mjs` | Sandboxed Git env, clone identity (common-dir device+inode), hardlink-only object snapshot, locks, fsynced journal, no-checkout worktree + literal per-worktree sparse patterns, guarded removal. |
 | Selection | `scripts/light/selection.mjs`, `framework.json`, `eligibility.json` | Literal catalog AST, finite import/URL graph, typed descriptor per id, host/registry projection by exact AST anchors. |
-| Generations | `scripts/light/projection.mjs` | Content-addressed serve/authored/asset copies; atomic `current.json`; previous good generation kept. |
+| Generations | `scripts/light/projection.mjs` | Content-addressed serve/authored/asset copies from one input snapshot; `current.json` = last prepared; servers commit `serving.json` and hold reader leases; previous good generation kept. |
 | Serving | `scripts/light/vite.mjs` | `configFile:false`, `publicDir:false`, private cache, prewarmed optimizer, exact dev allow gate, emitted preview allow-set, load/resolve guards. |
 | Export | `scripts/light/export.mjs` | Unchanged `createSourceArchive` over the generation's authored inputs. |
 | Browser | `src/light/*` | Entry reading `data-light-id`, local `/source/<id>.zip` provider, typed contract. |
@@ -24,25 +24,49 @@ does and what it does not yet prove.
 donor-owned path (main checkout, common dir, every registered worktree parsed from NUL-terminated
 records, and its per-tree admin dir), the canonical target (custom or the planned default), the
 branch (case-folded against existing refs) and the pinned selection are validated read-only;
-`list` never writes. A cold root is assembled with its marker in a pending sibling and published
-by one atomic rename; a creator that loses that rename validates and adopts the winner. Each
-operation gets its UUID before any reservation, then takes the slug lease and, in a fixed order,
-case-folded canonical **target** and **branch** leases bound to that UUID. Each phase is written
+`list` never writes. The same read-only preflight also checks donor support (configuration
+readable, no partial/promisor/alternates, SHA-1), the root's device against the donor objects,
+ref-hierarchy conflicts of the branch (`a` vs `a/b`), and an explicit `--deps` root against the
+pinned lockfile read from the donor's objects — all before the namespace exists. A cold root is
+assembled with its marker in a pending sibling; publication claims the name with an exclusive
+`mkdir` (fails on anything present, even an empty directory) and renames the assembled root over
+that just-claimed empty directory; a creator that loses the claim validates and adopts the
+winner's marked root and never adopts or replaces an unmarked directory. Each
+operation gets its UUID before any reservation, then takes the slug lease (whose owner record
+carries the full request as *intent*) and, in a fixed order,
+case-folded canonical **target** and **branch** leases bound to that UUID. The `reserved` record is
+journaled before the store snapshot. Each phase is written
 atomically and fsynced before the next side effect. Crash points are injected only by the test
 harness (`tests/light/harness.mjs`); production reads no test switch from the environment.
 `--resume <operationId>` continues only an identical request (fingerprint of the full normalized
 options, including install choice and dependency root, plus recorded base/branch/target),
 re-checks the exact per-tree registration (recorded gitdir, back-pointer, private store, branch
-tip) and the selected index OIDs and pristine tree, adopts a registration that landed without its
+tip) and the selected index OIDs and pristine tree (for `new` after scaffolding: exactly the two
+scaffold outputs, compared with the digests recorded when the scaffold ran), validates an absent
+`reserved` target again before creating it, adopts a registration that landed without its
 journal record only if it is exactly the pointer-only tree on the branch at the base, and
-otherwise refuses without changing anything. `ready` is journaled only after the same checks.
+otherwise refuses without changing anything. `ready` is journaled only after the same checks;
+resuming a `ready` record verifies its identity (registration, selected index OIDs) and accepts
+later author edits. An operation interrupted before its first record is listed from its slug
+lease intent and resumed with the same `--resume` command.
 
 **Leases.** A lease directory is assembled with its owner record (random token, operation UUID,
-PID, OS process start time, host) and published by an atomic rename; release checks the token.
-A lease is recovered only for an explicit resume (or retirement/restore) of the *same* operation
-and only when its owner is proven gone: no process has the PID, or the process holding it has a
-different start time. Anything else (live owner, different operation, unobservable process) is
-refused with nothing changed. In-workspace commands hold `gen-<slug>` for their whole run and
+PID, OS process start time read in UTC/C locale, host) and published by an atomic rename that fails
+on an existing non-empty name; release checks the token and renames the whole lease away.
+Recovery never moves or vacates the canonical lease: a recoverer publishes its own mutex inside it
+(`recovering/`, exclusive), re-reads `owner.json` under that mutex and replaces it in place only if
+the token is still the one it judged stale and that owner is still proven gone. All in-place owner
+changes happen under the mutex, so a second recoverer finds a different token and backs off; a
+live successor is never displaced. Proven gone means the kernel reports no such PID (`ESRCH`), or
+the PID's current start time differs from a start recorded the same way; an existing process whose
+start cannot be read, an equal start, another host or a failed query is never gone. Workspace
+leases (slug/target/branch/serve) are recovered only by the same operation's resume, remove or
+restore; shared private state whose holders only write unpublished temporary paths (`store`
+snapshot, `deps-<key>` install, `gen-<slug>`) is recoverable by any command once its holder is
+proven gone (their pending directories stay in place, never adopted). `list` prints every lease
+with its owner and state. Anything ambiguous is refused with nothing changed. A crash inside the
+microsecond recovery window leaves `recovering/` and is reported, never resolved automatically.
+In-workspace commands hold `gen-<slug>` for their whole run and
 re-read the operation (same UUID, target, `ready`, exact registration) under it; `install` does
 the same under the slug lease, so a delayed install cannot resurrect a retired operation. Leases
 are per slug; unrelated demos never wait on each other.
@@ -56,8 +80,13 @@ the per-tree admin dir and the branch. `retired` is journaled only after the ret
 registration verifies at the destination (same gitdir, back-pointer, branch, original path
 absent); absence of the original path alone is never completion. An interrupted retirement is
 listed as paused and resumed by running `remove` again; `restore <slug>` moves the retained tree
-back after the same verification. The owned `gen/<slug>` tree is likewise moved to a journaled
-retained path. A finished record is archived under `ops/history/` when the slug is reused.
+back. Every restore pass holds the slug lease and the original path's canonical target
+reservation, and before any mutation verifies the retained registration (gitdir, back-pointer,
+branch, registered) and the destination (absent, real parent, no overlap); a pass that finds the
+tree already moved verifies it in place and never moves it again; any other combination changes
+nothing. The owned `gen/<slug>` tree is likewise moved to a journaled
+retained path. A finished record is archived under `ops/history/` when the slug is reused; `list`
+shows where its workspace is retained but does not offer a slug command for it.
 
 ## Generations and outputs
 
@@ -67,8 +96,17 @@ store (real path, selected closure versions, lock digest) and the base's `tsconf
 compiler reads that pinned config, not the live file). A different store or tool is therefore a
 different token, never a replacement at the same path; a corrupt token that may be live is
 refused rather than quarantined underneath its server. Commands hold the token returned by their
-own sync and publish `current.json` only after their own gates pass (sync; typecheck + build;
-export; preview listening). An existing generation or build output is reused only after every
+own sync and publish `current.json` (the generation *last prepared*) only after their own gates
+pass (sync; typecheck + build; export; preview listening). A server's committed token is separate:
+`gen/<slug>/serving.json`, written only by the serve-lease holder, plus a reader lease
+(`read-<slug>-<token>-*`) on its exact generation (preview: its exact build output). Sync never
+quarantines a generation and build never quarantines an output while a reader lease holds it.
+Each generation is planned from one snapshot of its inputs (every file read once; descriptor,
+served view and authored archive inputs derive from the same bytes), compared with the disk again
+before materialization (retried, then refused). The archiver, its templates and package metadata
+come from the pinned base's objects, not the editable tree. The generated tree `gen/<slug>` must be
+a private directory carrying this operation's owner marker before anything is written; an unmarked
+existing directory is refused, never marked. An existing generation or build output is reused only after every
 file and the exact file set match (otherwise quarantined, never deleted, and rebuilt). Builds run
 in private staging, record Rollup's emitted set plus the selected public assets and ZIP, verify
 the staging tree equals that set, rename into place, then write separate evidence
@@ -76,14 +114,26 @@ the staging tree equals that set, rename into place, then write separate evidenc
 manifest's id/route, and a ZIP equal to one regenerated from the generation's authored inputs.
 
 **Dev serving transaction.** One stable public loopback listener forwards HTTP and WebSocket
-upgrades to the live backend. For each change a candidate generation is materialized under the
-gen lease, then gated: pinned-config typecheck, a fresh Vite backend on its own loopback port
-with the verified optimizer graph prewarmed, the exact route, every selected module compiled
-through the candidate's transform pipeline, and the generation's ZIP. Only then is the listener
-switched, `current.json` published and the old backend closed; the watch set is refreshed from the
-adopted descriptor. Any failure closes the candidate; the old backend, pointer and ZIP stay live.
-Export destinations are validated before any write, against the donor's and the private store's
-registrations as well as the root and workspace; unresolvable donor ownership is a refusal. Dependency stores are used only when `node_modules` is not aliased and the selected
+upgrades to the live backend. For each change a candidate generation is prepared in a child
+process (gen lease, operation re-read, snapshot, pinned-config typecheck), so the serving event
+loop never blocks. The server then takes a reader lease on the candidate token, re-verifies its
+bytes, starts a fresh Vite backend on its own loopback port with the verified optimizer graph
+prewarmed, and gates it with real requests: the exact route, every selected module and stylesheet
+through the candidate's transform pipeline, every selected public asset compared with the
+generation's digest, the generation's ZIP, and a fresh HMR WebSocket (`connected`). Commit: the
+token is written to `serving.json` *before* the switch (any failure closes only the candidate);
+the switch itself cannot throw; the public origin is then checked (route, the candidate's own
+transformed entry and ZIP, a page-style HMR connection with the client's token and Origin) and
+switched back with the record restored if that fails. The previous backend is closed after a
+two-second drain; its open HMR sockets then close and the Vite client pings the same origin and
+reloads into the new generation (supported reconnect; not a transparent socket migration). The
+watch set is refreshed from the adopted descriptor. Any failure keeps the old backend, token,
+page, modules and ZIP live.
+Export destinations are validated before any write and again at the write, against the donor's
+and the private store's registrations as well as the root and workspace; a donor that is no
+longer the recorded clone (device/inode) or whose ownership cannot be resolved is a refusal.
+Browser and benchmark evidence directories are created exclusively (never an existing one, even
+empty) outside the workspace, tool checkout, light root, donor and all registrations. Dependency stores are used only when `node_modules` is not aliased and the selected
 closure (vite, typescript, @types/three, esbuild, rollup, three) matches the pinned lockfile.
 
 ## Eligibility matrix (pinned inventory, 40 rows)
