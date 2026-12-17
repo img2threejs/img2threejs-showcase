@@ -1,11 +1,11 @@
 // Root-bound typecheck of exactly the projected entry: no `include: src`, no raw registry.
-import { readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fail } from './selection.mjs';
 
-export function typecheck(ctx, worktreeTsconfig) {
+/** `config` is the pinned base's tsconfig.json (parsed), never the live worktree file. */
+export function typecheck(ctx, config) {
   const { ts } = ctx.tools;
-  const config = JSON.parse(readFileSync(worktreeTsconfig, 'utf8'));
   const { options, errors } = ts.convertCompilerOptionsFromJson(config.compilerOptions, ctx.root);
   if (errors.length) fail('tsconfig', 'tsconfig.json compilerOptions are invalid');
   options.typeRoots = [path.join(ctx.root, 'node_modules/@types')];

@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import {
   describe, diskIO, fail, projectHost, projectRegistry, readJson, registryPath, sha256,
 } from './selection.mjs';
-import { acquire, dirtyEntries, git, readJsonFile, writeJsonAtomic, fsyncDir } from './git-store.mjs';
+import { dirtyEntries, git, isLocked, readJsonFile, writeJsonAtomic, fsyncDir } from './git-store.mjs';
+import { toolRoot } from './selection.mjs';
 
 const archiveTooling = ['package.json', 'scripts/source-archives.mjs', 'scripts/source-release.mjs', 'scripts/source-package/example.template', 'scripts/source-package/index.template',
   'scripts/source-package/robot-example.template', 'scripts/source-package/robot-index.template'];
@@ -21,7 +22,13 @@ export function lightIndexHtml(id, title) {
 }
 
 /** Files of one generation, keyed by served path (relative to the serve root). */
-export function planGeneration(ts, worktree, id, trackedSelection = []) {
+/** Digest of the running light tooling: a different tool is a different generation. */
+export function toolDigest() {
+  const names = readJson('framework.json').tooling.filter((name) => name.startsWith('scripts/light/')).sort();
+  return sha256(names.map((name) => `${name}\0${sha256(readFileSync(path.join(toolRoot, name)))}`).join('\n'));
+}
+
+export function planGeneration(ts, worktree, id, trackedSelection = [], identity = {}) {
   const io = diskIO(worktree);
   // A tracked selected file that vanished from disk is a user deletion: never fall back to the blob.
   const deleted = trackedSelection.filter((name) => !io.isFile(name));
@@ -57,22 +64,29 @@ export function planGeneration(ts, worktree, id, trackedSelection = []) {
     assets: Object.fromEntries([...assets].sort().map(([k, v]) => [k, sha256(v)])),
     authored: Object.fromEntries([...authored].sort().map(([k, v]) => [k, sha256(v)])),
     descriptor,
+    // Everything else that decides served, compiled and archived bytes: pinned base and selection,
+    // tool, dependency store and lock, compiler configuration.
+    identity,
   };
-  const generation = sha256(JSON.stringify({ serve: manifest.serve, assets: manifest.assets, authored: manifest.authored })).slice(0, 16);
+  const generation = sha256(JSON.stringify({ serve: manifest.serve, assets: manifest.assets, authored: manifest.authored, descriptor, identity })).slice(0, 16);
   return { manifest: { ...manifest, generation }, serve, assets, authored };
 }
 
 export function genRoot(ctx, slug) { return path.join(ctx.root, 'gen', slug); }
 
 /**
- * Materialize a validated generation and switch `current.json` to it atomically. The previous
- * good generation stays until a later sync succeeds; failures leave it in place.
+ * Materialize one validated, immutable candidate generation. The caller holds the `gen-<slug>`
+ * lease for the whole call and publishes `current.json` (publishCurrent) only after every later
+ * gate for its command passed, so a failing candidate never replaces the previous good one.
+ * An existing directory for the same token is reused only after exact verification; a corrupt one
+ * is quarantined, but never while it may be live (served) — that is refused instead.
  */
-export function sync(ctx, op, ts, depsDir) {
-  const release = acquire(ctx.root, `gen-${op.slug}`, 'sync');
-  try {
+export function sync(ctx, op, ts, deps, { identity = {}, live = [] } = {}) {
+  const depsDir = deps?.dir ?? null;
+  {
     const tracked = new Set(git(['ls-files', '-z'], { cwd: op.target }).toString().split('\0').filter(Boolean));
-    const plan = planGeneration(ts, op.target, op.id, op.paths.filter((name) => tracked.has(name)));
+    const full = { base: op.base, selection: [...op.paths, ...(op.extraFiles ?? [])].sort(), tool: toolDigest(), deps: deps?.identity ?? null, ...identity };
+    const plan = planGeneration(ts, op.target, op.id, op.paths.filter((name) => tracked.has(name)), full);
     const root = genRoot(ctx, op.slug);
     mkdirSync(path.join(root, 'generations'), { recursive: true });
     const ownerFile = path.join(root, 'owner.json');
@@ -84,6 +98,11 @@ export function sync(ctx, op, ts, depsDir) {
       // Never reuse unverified output: an existing generation must match its manifest byte for byte.
       const problem = verifyGeneration(dir, plan.manifest, depsDir);
       if (problem) {
+        const pointer = path.join(root, 'current.json');
+        const current = existsSync(pointer) ? readJsonFile(pointer).generation : null;
+        if (live.includes(plan.manifest.generation) || (current === plan.manifest.generation && isLocked(ctx.root, `serve-${op.slug}`))) {
+          fail('generation-live-corrupt', `live generation ${plan.manifest.generation} no longer matches its manifest (${problem}); it is not replaced underneath its server. Stop the server, then sync again.`);
+        }
         quarantined = path.join(root, 'quarantine', `${plan.manifest.generation}-${randomUUID()}`);
         mkdirSync(path.dirname(quarantined), { recursive: true });
         renameSync(dir, quarantined);
@@ -109,10 +128,14 @@ export function sync(ctx, op, ts, depsDir) {
       renameSync(temp, dir);
       fsyncDir(path.dirname(dir));
     }
-    writeJsonAtomic(path.join(root, 'current.json'), { generation: plan.manifest.generation, at: new Date().toISOString() });
     const dirty = dirtyEntries(op.target).map((line) => line.slice(3));
     return { generation: plan.manifest.generation, dir, manifest: plan.manifest, dirty, quarantined };
-  } finally { release(); }
+  }
+}
+
+/** Point `current.json` at a generation that passed every gate of its command. */
+export function publishCurrent(ctx, slug, generation) {
+  writeJsonAtomic(path.join(genRoot(ctx, slug), 'current.json'), { generation, at: new Date().toISOString() });
 }
 
 /** Exact file set and digests of a generation directory; returns a problem string or null. */
@@ -162,13 +185,12 @@ export function loadGeneration(ctx, slug, generation) {
  * generations) cannot be proven tool-written, so the whole owned tree is moved aside to a
  * reversible retained path and reported. Foreign or unowned data stays exactly where it is.
  */
-export function retireGenerated(ctx, op) {
+export function retireGenerated(ctx, op, retired) {
   const root = genRoot(ctx, op.slug);
-  if (!existsSync(root)) return { message: 'absent', path: null };
+  if (!existsSync(root)) return existsSync(retired) ? { message: `retained at ${retired}`, path: retired } : { message: 'absent', path: null };
   const ownerFile = path.join(root, 'owner.json');
   if (!existsSync(ownerFile) || readJsonFile(ownerFile).operation !== op.operation) return { message: `retained in place at ${root} (owner mismatch)`, path: root };
-  const retired = path.join(ctx.root, 'retired', `${op.slug}-${op.operation}-${Date.now()}`);
-  mkdirSync(path.dirname(retired), { recursive: true, mode: 0o700 });
+  if (existsSync(retired)) fail('retire-ambiguous', `${retired} already exists; generated data stays at ${root}`);
   renameSync(root, retired);
   fsyncDir(path.dirname(root));
   fsyncDir(path.dirname(retired));

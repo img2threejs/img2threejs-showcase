@@ -14,6 +14,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { LightError, fail } from './selection.mjs';
 
+// ---------------------------------------------------------------- test-only injection
+//
+// Production never sets this. The test harness (tests/light/harness.mjs) installs a callback to
+// simulate a crash at a named durable boundary or to act as a deterministic barrier (for example a
+// late write through an already-open handle). Nothing here reads paths or switches from the
+// process environment.
+export const testHooks = { at: null };
+export function hook(point, data) { if (testHooks.at) testHooks.at(point, data); }
+
 // ---------------------------------------------------------------- sandboxed git
 
 /** Environment for every Git process this tool starts: nothing inherited that can redirect Git. */
@@ -130,14 +139,8 @@ export function canonicalPath(target) {
  * per-tree admin dir. Read-only; an inventory failure is a refusal, never an empty list.
  */
 export function donorOwnedPaths(donor) {
-  const out = git(['--git-dir', donor.commonDir, 'worktree', 'list', '--porcelain'], { allowFail: true });
-  if (out.status !== 0) fail('inventory-failed', `cannot list worktrees of ${donor.commonDir}: ${out.stderr.toString().trim()}`);
   const paths = new Set([donor.mainTop, donor.commonDir]);
-  for (const line of out.stdout.toString().split('\n')) {
-    if (!line.startsWith('worktree ')) continue;
-    const item = line.slice(9);
-    paths.add(existsSync(item) ? realpathSync(item) : item);
-  }
+  for (const item of registrations(null, donor.commonDir)) paths.add(existsSync(item) ? realpathSync(item) : item);
   const admin = path.join(donor.commonDir, 'worktrees');
   if (existsSync(admin)) {
     for (const name of readdirSync(admin)) {
@@ -160,7 +163,9 @@ export function resolveRoot(rootArg, donor) {
   if (exists) {
     if (!statSync(canonical).isDirectory()) fail('root-foreign', `${canonical} is not a directory`);
     const marker = path.join(canonical, 'namespace.json');
-    if (!existsSync(marker)) fail('root-foreign', `${canonical} exists without a namespace marker; refusing to adopt it (even empty paths are never adopted)`);
+    const markerInfo = lstatSync(marker, { throwIfNoEntry: false });
+    if (!markerInfo) fail('root-foreign', `${canonical} exists without a namespace marker; refusing to adopt it (even empty paths are never adopted)`);
+    if (!markerInfo.isFile()) fail('root-unsafe', `${marker} is not a regular file; refusing to use ${canonical}`);
     const known = readJsonFile(marker);
     // A moved donor keeps device+inode; a different clone with the same path does not.
     if (known.dev !== donor.dev || known.ino !== donor.ino) {
@@ -170,51 +175,137 @@ export function resolveRoot(rootArg, donor) {
   return { root: canonical, exists, store: path.join(canonical, 'store.git'), identity };
 }
 
-/** Validate first, then create (exclusive mkdir of a missing root) and return the context. */
-export function openRoot(rootArg, donor) {
-  const resolved = resolveRoot(rootArg, donor);
-  const real = resolved.root;
-  if (!resolved.exists) {
-    if (!existsSync(path.dirname(real))) fail('invalid-path', `parent of light root ${real} does not exist`);
-    mkdirSync(real, { mode: 0o700 }); // EEXIST -> a concurrent creator; refuse rather than adopt
-    writeJsonAtomic(path.join(real, 'namespace.json'), resolved.identity);
+/**
+ * Every existing private child must be exactly what this tool creates: a real directory (no
+ * symlink, alias or file) owned by this user and not writable by others. Read-only.
+ */
+export function assertPrivateLayout(root) {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  for (const name of [...rootDirs, 'store.git']) {
+    const dir = path.join(root, name);
+    const info = lstatSync(dir, { throwIfNoEntry: false });
+    if (!info) continue;
+    if (!info.isDirectory() || realpathSync(dir) !== dir) fail('root-unsafe', `${dir} is not a real directory (symlink, alias or file); refusing to use ${root}. Nothing was changed.`);
+    if ((uid !== null && info.uid !== uid) || (info.mode & 0o022)) fail('root-unsafe', `${dir} is owned by another user or writable by others (mode ${(info.mode & 0o777).toString(8)}); refusing to use it. Nothing was changed.`);
   }
-  for (const dir of rootDirs) mkdirSync(path.join(real, dir), { recursive: true, mode: 0o700 });
-  return { root: real, store: path.join(real, 'store.git'), identity: resolved.identity };
-}
-
-// ---------------------------------------------------------------- locks
-
-function processGone(owner) {
-  if (!owner.pid || owner.host !== os.hostname()) return false;
-  try { process.kill(owner.pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }
 }
 
 /**
- * mkdir-exclusive lock with owner record. Never reaped implicitly: `takeover` is only passed for
- * an explicit `--resume <operationId>` that already matched the journal, and then only a lock whose
- * recorded owner process no longer exists on this host is adopted.
+ * Validate first, then create. A missing root is assembled completely (marker + private dirs) in
+ * a pending sibling and published with one atomic rename, so no process ever observes a root
+ * without its marker. A concurrent cold creator that loses the rename adopts the winner's root
+ * only after the same validation, and removes exactly the files it created itself.
  */
-export function acquire(root, name, operation, { waitMs = 0, takeover = false } = {}) {
-  const dir = path.join(root, 'locks', `${name}.lock`);
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    try { mkdirSync(dir, { mode: 0o700 }); break; } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      let owner = {};
-      try { owner = readJsonFile(path.join(dir, 'owner.json')); } catch { /* being written */ }
-      if (takeover && processGone(owner)) break;
-      if (Date.now() < deadline) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); continue; }
-      fail('locked', `${name} is locked by ${JSON.stringify(owner)}. If that process is gone and you have inspected the workspace, remove ${dir} and retry with --resume <operationId>.`);
+export function openRoot(rootArg, donor) {
+  let resolved = resolveRoot(rootArg, donor);
+  const real = resolved.root;
+  if (!resolved.exists) {
+    if (!existsSync(path.dirname(real))) fail('invalid-path', `parent of light root ${real} does not exist`);
+    const pending = path.join(path.dirname(real), `.${path.basename(real)}.pending-${randomUUID()}`);
+    mkdirSync(pending, { mode: 0o700 });
+    for (const dir of rootDirs) mkdirSync(path.join(pending, dir), { mode: 0o700 });
+    writeJsonAtomic(path.join(pending, 'namespace.json'), resolved.identity);
+    hook('root-before-publish', { root: real, pending });
+    try {
+      renameSync(pending, real);
+      fsyncDir(path.dirname(real));
+    } catch (error) {
+      if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
+      // Lost to a concurrent creator: discard only our own just-created, still-empty skeleton.
+      unlinkSync(path.join(pending, 'namespace.json'));
+      for (const dir of rootDirs) rmdirSync(path.join(pending, dir));
+      rmdirSync(pending);
+      resolved = resolveRoot(rootArg, donor);
+      if (!resolved.exists) throw error;
     }
   }
-  writeJsonAtomic(path.join(dir, 'owner.json'), { pid: process.pid, host: os.hostname(), operation, startedAt: new Date().toISOString() });
+  assertPrivateLayout(real);
+  for (const dir of rootDirs) {
+    // Older roots may lack a newer private dir: create it exclusively (never through a link).
+    if (!lstatSync(path.join(real, dir), { throwIfNoEntry: false })) mkdirSync(path.join(real, dir), { mode: 0o700 });
+  }
+  return { root: real, store: path.join(real, 'store.git'), identity: resolved.identity };
+}
+
+// ---------------------------------------------------------------- leases (locks)
+
+/** Process incarnation: { exists, start } from the OS, so a reused PID is never mistaken for its predecessor. */
+function processInfo(pid) {
+  const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C' } });
+  if (out.error || out.status === null) return { exists: null, start: null }; // cannot observe: no proof either way
+  const start = out.stdout.trim();
+  return out.status === 0 && start ? { exists: true, start } : { exists: false, start: null };
+}
+let selfStart;
+const ownStart = () => (selfStart ??= processInfo(process.pid).start);
+
+/**
+ * The owner provably exited only if it ran on this host and either no process has its PID, or the
+ * process now holding that PID has a different OS start time than the one recorded at acquisition.
+ */
+function provenGone(owner) {
+  if (!owner || !owner.pid || owner.host !== os.hostname()) return false;
+  const now = processInfo(owner.pid);
+  if (now.exists === false) return true;
+  return now.exists === true && Boolean(owner.start) && now.start !== owner.start;
+}
+
+const lockDir = (root, name) => path.join(root, 'locks', `${name}.lock`);
+const readOwner = (dir) => { try { return readJsonFile(path.join(dir, 'owner.json')); } catch { return null; } };
+export const isLocked = (root, name) => Boolean(lstatSync(lockDir(root, name), { throwIfNoEntry: false }));
+
+/**
+ * Exclusive lease. The lock directory is assembled with its owner record (random token, operation,
+ * PID and process start time) and published with one atomic rename, so it is never observable
+ * without an owner. Release is owner-checked by token. Takeover is never implicit: only when the
+ * caller passes `takeover` (an explicit --resume of the same operation, or a serve lease), the
+ * recorded operation matches when one is required, and the recorded incarnation is proven gone;
+ * the stale lease is then moved aside with an atomic rename (one winner) and re-checked by token.
+ * When safe takeover cannot be proved the lease is refused and nothing is changed.
+ */
+export function acquire(root, name, operation, { waitMs = 0, takeover = null } = {}) {
+  const dir = lockDir(root, name);
+  const deadline = Date.now() + waitMs;
+  const token = randomUUID();
+  const owner = { token, pid: process.pid, start: ownStart(), host: os.hostname(), operation, startedAt: new Date().toISOString() };
+  for (;;) {
+    const temp = path.join(root, 'locks', `.${name}.${token}.tmp`);
+    mkdirSync(temp, { mode: 0o700 });
+    writeJsonAtomic(path.join(temp, 'owner.json'), owner);
+    try {
+      if (lstatSync(dir, { throwIfNoEntry: false })) { const busy = new Error('busy'); busy.code = 'EEXIST'; throw busy; }
+      renameSync(temp, dir);
+      break;
+    } catch (error) {
+      unlinkSync(path.join(temp, 'owner.json')); rmdirSync(temp);
+      if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
+      const held = readOwner(dir);
+      const sameOperation = takeover && (!takeover.operation || held?.operation === takeover.operation);
+      if (sameOperation && provenGone(held)) {
+        const stale = path.join(root, 'locks', `.${name}.stale-${randomUUID()}`);
+        try { renameSync(dir, stale); } catch (moveError) { if (moveError.code === 'ENOENT') continue; throw moveError; }
+        const moved = readOwner(stale);
+        if (moved?.token !== held.token) fail('locked', `${name}: the lease changed while it was being recovered; it is retained at ${stale}. Nothing else was changed.`);
+        unlinkSync(path.join(stale, 'owner.json')); rmdirSync(stale);
+        continue;
+      }
+      if (Date.now() < deadline) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); continue; }
+      const who = held ? `operation ${JSON.stringify(held.operation)} (pid ${held.pid} on ${held.host}, since ${held.startedAt})` : 'an unreadable owner record';
+      const why = !takeover ? 'it is in use or its owner was interrupted'
+        : !sameOperation ? 'it belongs to a different operation' : 'its owner cannot be proven to have exited';
+      fail('locked', `${name} is held by ${who}; ${why}. Nothing was changed. If no light process is running, resume the interrupted operation with the command printed by npm run light -- list (it recovers a lease only when the recorded process is proven gone); otherwise wait for it to finish.`);
+    }
+  }
   let held = true;
   return () => {
     if (!held) return;
     held = false;
-    unlinkSync(path.join(dir, 'owner.json'));
-    rmdirSync(dir);
+    const current = readOwner(dir);
+    if (current?.token !== token) fail('lock-lost', `${name}: lease ${dir} is no longer ours (owner ${JSON.stringify(current)}); leaving it untouched`);
+    const gone = path.join(root, 'locks', `.${name}.released-${token}`);
+    renameSync(dir, gone);
+    unlinkSync(path.join(gone, 'owner.json'));
+    rmdirSync(gone);
   };
 }
 
@@ -362,8 +453,12 @@ export function validateBranch(ctx, branch) {
 /** Canonical target path checks: dedicated, non-aliased, absent, not overlapping registrations. */
 export function validateTarget(ctx, donor, target) {
   const parent = path.dirname(target);
+  // The default parent (<root>/trees) may not exist yet during the read-only preflight of a cold
+  // root: it is validated logically (no alias in its existing ancestors) and checked again later.
+  const planned = parent === path.join(ctx.root, 'trees') && !lstatSync(parent, { throwIfNoEntry: false });
   let realParent;
-  try { realParent = realpathSync(parent); } catch { fail('invalid-path', `parent of ${target} does not exist`); }
+  if (planned) realParent = canonicalPath(parent).canonical;
+  else try { realParent = realpathSync(parent); } catch { fail('invalid-path', `parent of ${target} does not exist`); }
   const canonical = path.join(realParent, path.basename(target));
   if (canonical !== path.resolve(target)) fail('invalid-path', `${target} has a symlinked component; use ${canonical}`);
   if (existsSync(canonical) || lstatSync(canonical, { throwIfNoEntry: false })) fail('target-exists', `${canonical} already exists (even empty paths are never adopted)`);
@@ -371,20 +466,22 @@ export function validateTarget(ctx, donor, target) {
   if (inside(ctx.root, canonical)) fail('invalid-path', `${canonical} contains the light root`);
   // Case-insensitive volumes: refuse a sibling that differs only by case.
   const lower = path.basename(canonical).toLowerCase();
-  if (readdirSync(realParent).some((name) => name.toLowerCase() === lower)) fail('target-exists', `${canonical} collides by case with an existing entry`);
+  if (!planned && readdirSync(realParent).some((name) => name.toLowerCase() === lower)) fail('target-exists', `${canonical} collides by case with an existing entry`);
   const registered = donorOwnedPaths(donor).concat(existsSync(ctx.store) ? registrations(null, ctx.store) : []);
   for (const item of registered) {
     if (inside(canonical, item) || inside(item, canonical)) fail('invalid-path', `${canonical} overlaps registered worktree ${item}`);
   }
-  if (statSync(realParent).dev !== statSync(ctx.root).dev) fail('cross-device', 'workspace must be on the same volume as the light root');
+  // Read-only preflight works before the root exists: compare with its nearest existing ancestor.
+  if (statSync(canonicalPath(realParent).existing).dev !== statSync(canonicalPath(ctx.root).existing).dev) fail('cross-device', 'workspace must be on the same volume as the light root');
   return canonical;
 }
 
-function registrations(cwd, gitDir) {
-  const args = gitDir ? ['--git-dir', gitDir, 'worktree', 'list', '--porcelain'] : ['worktree', 'list', '--porcelain'];
+/** Registered worktree paths, parsed from NUL-terminated porcelain records (any byte in a path is safe). */
+export function registrations(cwd, gitDir) {
+  const args = gitDir ? ['--git-dir', gitDir, 'worktree', 'list', '--porcelain', '-z'] : ['worktree', 'list', '--porcelain', '-z'];
   const out = git(args, { cwd, allowFail: true });
   if (out.status !== 0) fail('inventory-failed', `cannot list worktrees (${gitDir ?? cwd}): ${out.stderr.toString().trim()}`);
-  return out.stdout.toString().split('\n').filter((line) => line.startsWith('worktree ')).map((line) => line.slice(9));
+  return out.stdout.toString().split('\0').filter((field) => field.startsWith('worktree ')).map((field) => field.slice(9));
 }
 
 const opFile = (ctx, slug) => path.join(ctx.root, 'ops', `${slug}.json`);
@@ -393,11 +490,7 @@ export function journal(ctx, op, phase, extra = {}) {
   Object.assign(op, extra, { phase, updatedAt: new Date().toISOString() });
   op.history = [...(op.history ?? []), phase];
   writeJsonAtomic(opFile(ctx, op.slug), op);
-  if (process.env.IMG2_LIGHT_STOP_AFTER === phase) {
-    // Test hook: simulate a crash at a durable boundary (no cleanup runs).
-    process.stderr.write(`light: simulated interruption after ${phase}\n`);
-    process.exit(75);
-  }
+  hook('journaled', { phase, op });
 }
 
 /** Every entry below a directory, as relative POSIX paths, including directories and symlinks. */
@@ -435,7 +528,7 @@ export function sparsePatterns(paths, extraFiles = []) {
 
 /**
  * Create the worktree with no checkout, install per-worktree literal sparse patterns, then
- * materialize. Phases are journaled; IMG2_LIGHT_STOP_AFTER simulates a crash at each boundary.
+ * materialize. Phases are journaled; tests simulate a crash after each boundary via the hooks.
  */
 export function createWorktree(ctx, op) {
   const { target, branch, base, paths } = op;
@@ -453,7 +546,7 @@ export function createWorktree(ctx, op) {
     } else {
       if (branchExists) fail('branch-exists', `branch ${branch} already exists in the private store without a workspace; nothing was changed. Inspect it (git --git-dir ${ctx.store} log ${branch}) and choose --branch, or resume after removing it yourself`);
       git(['--git-dir', ctx.store, 'worktree', 'add', '--no-checkout', '-b', branch, target, base]);
-      if (process.env.IMG2_LIGHT_CRASH_AT === 'worktree-added') { process.stderr.write('light: simulated crash after worktree add\n'); process.exit(75); }
+      hook('worktree-added', { op });
       const first = inventory(target);
       if (!sameInventory(first, new Map([['.git', 'file']]))) fail('eager-checkout', `worktree add wrote ${[...first.keys()].join(', ')}`);
       journal(ctx, op, 'registered', { gitdir: realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target }))) });
@@ -514,36 +607,43 @@ export function branchTip(ctx, branch) {
   return out.status === 0 ? text(out.stdout) : null;
 }
 
-export function removeWorktree(ctx, op, { beforeRemove = () => {} } = {}) {
-  verifyOwnedWorktree(ctx, op);
-  const dirty = dirtyEntries(op.target);
-  if (dirty.length) fail('dirty', `refusing to remove ${op.target}: ${dirty.length} staged/unstaged/untracked/ignored entries (first: ${JSON.stringify(dirty[0].slice(3))}). Commit or move them; nothing was deleted.`);
-  const tracked = git(['ls-files', '-z', '-t'], { cwd: op.target }).toString().split('\0').filter(Boolean)
+/** Exact filesystem tree equals the tracked non-skip set: no unknown file, dir, link or ignored entry. */
+export function assertRetirable(ctx, op, target = op.target) {
+  verifyOwnedWorktree(ctx, { ...op, target });
+  const dirty = dirtyEntries(target);
+  if (dirty.length) fail('dirty', `refusing to remove ${target}: ${dirty.length} staged/unstaged/untracked/ignored entries (first: ${JSON.stringify(dirty[0].slice(3))}). Commit or move them; nothing was changed.`);
+  const tracked = git(['ls-files', '-z', '-t'], { cwd: target }).toString().split('\0').filter(Boolean)
     .filter((line) => !line.startsWith('S ')).map((line) => line.slice(2));
-  const actual = inventory(op.target);
+  const actual = inventory(target);
   const expected = expectedInventory(tracked);
   if (!sameInventory(actual, expected)) {
     const unknown = [...actual].filter(([k, v]) => expected.get(k) !== v).map(([k]) => k);
-    fail('unknown-files', `refusing to remove ${op.target}: unknown filesystem entries ${unknown.slice(0, 5).join(', ')}`);
+    fail('unknown-files', `refusing to remove ${target}: unknown filesystem entries ${unknown.slice(0, 5).join(', ')}; nothing was changed`);
   }
-  beforeRemove();
-  // Reversible retained move first: after the atomic rename no writer using the workspace path can
-  // add files to the tree being removed. Re-check there; only then let Git delete it.
-  const retired = path.join(ctx.root, 'retired', `${op.slug}-tree-${op.operation}-${Date.now()}`);
-  mkdirSync(path.dirname(retired), { recursive: true, mode: 0o700 });
-  git(['--git-dir', ctx.store, 'worktree', 'move', op.target, retired]);
-  if (process.env.IMG2_LIGHT_TEST_WRITE_AFTER_MOVE) writeFileSync(path.join(retired, process.env.IMG2_LIGHT_TEST_WRITE_AFTER_MOVE), 'late concurrent write\n');
-  const lateDirty = dirtyEntries(retired);
-  const lateTracked = git(['ls-files', '-z', '-t'], { cwd: retired }).toString().split('\0').filter(Boolean).filter((line) => !line.startsWith('S ')).map((line) => line.slice(2));
-  if (lateDirty.length || !sameInventory(inventory(retired), expectedInventory(lateTracked))) {
-    const back = git(['--git-dir', ctx.store, 'worktree', 'move', retired, op.target], { allowFail: true });
-    if (back.status !== 0) fail('removal-retained', `a file appeared during removal; nothing was deleted. The workspace is retained at ${retired} (restore: git --git-dir ${ctx.store} worktree move ${retired} ${op.target})`);
-    fail('dirty', `a file appeared in ${op.target} during removal (${JSON.stringify((lateDirty[0] ?? '').slice(3))}); the workspace was restored and nothing was deleted`);
-  }
-  const result = git(['--git-dir', ctx.store, 'worktree', 'remove', retired], { allowFail: true });
-  if (result.status !== 0) fail('git-refused', `git refused to remove ${retired}: ${result.stderr.toString().trim()}; it is retained there`);
-  if (existsSync(retired)) fail('git-refused', `${retired} still exists after removal`);
-  return branchTip(ctx, op.branch);
+}
+
+/** The unique retained destination of one operation's author tree (inside the private root). */
+export function retainedTreePath(ctx, op) {
+  return path.join(ctx.root, 'retired', `${op.slug}-tree-${op.operation}`);
+}
+
+/**
+ * Retain, never delete. The author tree is moved (a registered `git worktree move`, which keeps
+ * every byte, the per-tree admin dir and the branch) to a unique destination that was journaled
+ * before the move. Writes through handles opened before the move land in the retained tree. The
+ * move is complete only when the retained registration verifies at the destination: same per-tree
+ * gitdir, back-pointer to the destination, same branch, original path absent.
+ */
+export function moveRetained(ctx, op, from, to) {
+  if (!inside(to, path.join(ctx.root, 'retired')) || path.dirname(to) !== path.join(ctx.root, 'retired')) fail('invalid-path', `retained destination ${to} is not a private retired path`);
+  if (lstatSync(to, { throwIfNoEntry: false })) fail('retire-ambiguous', `retained destination ${to} already exists; nothing was moved`);
+  git(['--git-dir', ctx.store, 'worktree', 'move', from, to]);
+  fsyncDir(path.dirname(to));
+}
+
+export function verifyRetained(ctx, op, at) {
+  verifyOwnedWorktree(ctx, { ...op, target: at });
+  if (!registrations(null, ctx.store).some((item) => (existsSync(item) ? realpathSync(item) : item) === at)) fail('retire-unverified', `${at} is not registered in ${ctx.store}`);
 }
 
 export { execFileSync };

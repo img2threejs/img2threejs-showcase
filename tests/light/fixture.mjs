@@ -54,6 +54,11 @@ export function makeDonor({ extra = {} } = {}) {
 export function light(fx, args, extra = {}) {
   return sh(process.execPath, [cli, ...args, '--root', fx.root], fx.cwd ?? fx.donor, extra);
 }
+/** The CLI under the test-only hook harness (crash points, barriers, injected failures). */
+export const harness = path.join(repo, 'tests/light/harness.mjs');
+export function lightHooked(fx, scenario, args, cwd = fx.cwd ?? fx.donor) {
+  return sh(process.execPath, [harness, JSON.stringify(scenario), ...args, ...(args.includes('--root') ? [] : ['--root', fx.root])], cwd);
+}
 export function lightIn(cwd, args, extra = {}) {
   return sh(process.execPath, [cli, ...args], cwd, extra);
 }

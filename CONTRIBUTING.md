@@ -194,7 +194,7 @@ npm run light:build && npm run light:preview            # production build of th
 npm run light:export -- --out ~/Desktop                 # the same portable source ZIP as the gallery's
 npm run light:sync                                      # re-project after edits outside dev
 cd -                                                    # back to your clone (remove/list run there)
-npm run light -- remove rubber-duck                     # refuses if anything is unsaved
+npm run light -- remove rubber-duck                     # refuses if anything is unsaved; retains, never deletes
 ```
 
 - **Where things live.** `<clone>.light/` (override with `--root <dir>` on the same volume):
@@ -253,16 +253,20 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   identical request after re-checking the exact per-tree registration, branch tip and base, and
   never adopts a path containing unknown files.
 - **Removal.** `remove` (run from your clone) refuses staged, unstaged, untracked or ignored files
-  and unknown paths, and never forces. It keeps the branch and prints its tip. Generated data is
-  never deleted: the owned `gen/<slug>` tree is moved aside to `<root>/retired/...` and the path is
-  printed so you can inspect and delete it yourself. A running `light:dev`/`light:preview` or
-  `light:sync` for that workspace blocks removal.
+  and unknown paths, and never forces. Nothing is deleted: the workspace is moved (still a
+  registered worktree on its branch) to `<root>/retired/<slug>-tree-<operation>`, and the owned
+  `gen/<slug>` tree to `<root>/retired/...`; both paths, the branch tip and the recovery command are
+  journaled before the move and printed. `npm run light -- restore <slug>` moves the workspace
+  back. An interrupted removal shows as `retiring` in `list`; run `remove` again to finish it.
+  Delete retained trees yourself when you no longer need them. A running
+  `light:dev`/`light:preview`, a build or `light:sync` for that workspace blocks removal.
 - **Generations.** `light:sync` publishes an immutable, content-addressed generation; dev, build,
   preview and export each keep the exact generation token they validated. An existing generation
   is reused only if every byte still matches its manifest (otherwise it is quarantined and
-  rebuilt). In `light:dev` an edit runs the same validated sync and the server switches to the new
-  generation (reload the page); if validation fails the last good generation keeps being served
-  and the error is printed.
+  rebuilt). In `light:dev` the address stays the same: an edit builds a candidate generation that
+  must typecheck, start, serve its route and compile every selected module before the server
+  switches to it (reload the page); if any of that fails the last good generation keeps being
+  served and the error is printed.
 - **Export.** `light:export -- --out <dir>` refuses destinations inside your clone, its
   worktrees, the workspace or the light root, and never overwrites an existing ZIP.
 - **Scope.** The dev/preview servers bind to loopback and serve exactly the selected files; every

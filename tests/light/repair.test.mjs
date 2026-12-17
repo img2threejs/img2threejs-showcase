@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { env, light, makeDonor, must, repo, sh } from './fixture.mjs';
+import { env, light, lightHooked, makeDonor, must, repo, sh } from './fixture.mjs';
 
 const opPath = (fx, slug) => path.join(fx.root, 'ops', `${slug}.json`);
 
@@ -133,7 +133,7 @@ test('the documented bootstrap block runs verbatim from an older checkout and fa
 
 test('a crash between worktree registration and its journal record resumes by adopting only the exact pair', () => {
   const fx = makeDonor();
-  const crashed = light(fx, ['open', 'zoom-lens', '--no-install'], { IMG2_LIGHT_CRASH_AT: 'worktree-added' });
+  const crashed = lightHooked(fx, { exitAt: 'worktree-added' }, ['open', 'zoom-lens', '--no-install']);
   assert.equal(crashed.status, 75, crashed.out);
   const op = JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8'));
   assert.equal(op.phase, 'reserved');
@@ -152,16 +152,21 @@ test('a crash between worktree registration and its journal record resumes by ad
   assert.equal(JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8')).phase, 'ready');
 });
 
-test('a write that lands during removal restores the workspace and deletes nothing', () => {
+test('a write that lands during removal is retained with the workspace and nothing is deleted', () => {
   const fx = makeDonor();
   assert.equal(light(fx, ['open', 'zoom-lens', '--no-install']).status, 0);
   const tree = path.join(fx.root, 'trees/zoom-lens');
-  const r = light(fx, ['remove', 'zoom-lens'], { IMG2_LIGHT_TEST_WRITE_AFTER_MOVE: 'late.txt' });
-  assert.notEqual(r.status, 0, r.out);
-  assert.equal(readFileSync(path.join(tree, 'late.txt'), 'utf8'), 'late concurrent write\n', 'late write lost or workspace not restored');
-  assert.equal(JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8')).phase, 'ready');
-  // Positive control: once the late file is moved away, removal succeeds and keeps the branch.
-  sh('rm', [path.join(tree, 'late.txt')]);
+  const file = 'src/demos/zoom-lens/parts.ts';
+  // Deterministic barrier (test harness only): a handle opened before the move writes after it.
+  const r = lightHooked(fx, { holdOpen: [file], lateWrite: 'late concurrent write\n' }, ['remove', 'zoom-lens']);
+  assert.equal(r.status, 0, r.out);
+  const op = JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8'));
+  assert.ok(readFileSync(path.join(op.retirement.tree, file), 'utf8').endsWith('late concurrent write\n'), 'late write lost');
+  assert.equal(op.phase, 'retired');
+  // Positive control: the retained workspace is restored with the late bytes, then removal keeps the branch.
+  assert.equal(light(fx, ['restore', 'zoom-lens']).status, 0);
+  assert.ok(readFileSync(path.join(tree, file), 'utf8').endsWith('late concurrent write\n'));
+  must('git', ['checkout', '--', file], tree);
   const ok = light(fx, ['remove', 'zoom-lens']);
   assert.equal(ok.status, 0, ok.out);
   assert.ok(!existsSync(tree));
@@ -169,7 +174,7 @@ test('a write that lands during removal restores the workspace and deletes nothi
 
 test('resume revalidates the exact per-tree registration', () => {
   const fx = makeDonor();
-  const r = light(fx, ['open', 'zoom-lens', '--no-install'], { IMG2_LIGHT_STOP_AFTER: 'registered' });
+  const r = lightHooked(fx, { exitAfterPhase: 'registered' }, ['open', 'zoom-lens', '--no-install']);
   assert.equal(r.status, 75, r.out);
   const op = JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8'));
   const tampered = { ...op, gitdir: path.join(fx.root, 'store.git/worktrees/elsewhere') };

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFile
 import path from 'node:path';
 import test from 'node:test';
 import { createSourceArchive, filesBelow, sourceCatalog } from '../../scripts/source-archives.mjs';
-import { cli, env, foreignText, light, lightIn, makeDonor, repo } from './fixture.mjs';
+import { cli, env, foreignText, harness, light, lightIn, makeDonor, repo } from './fixture.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const fx = makeDonor();
@@ -41,6 +41,43 @@ test('build: selected modules only, typechecked, manifest with digests, ZIP equa
   const zip = readFileSync(path.join(out, 'source/zoom-lens.zip'));
   assert.equal(sha(zip), sha(fullZip), 'selected ZIP must equal the full-checkout archive byte for byte');
   assert.ok(existsSync(path.join(out, 'references/zoom-lens.webp')));
+});
+
+/** Rewrite the build so its manifest is self-consistent with a forged ZIP (only evidence can tell). */
+function forgeBuild() {
+  const genRoot = path.join(fx.root, 'gen/zoom-lens');
+  const { generation } = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8'));
+  const out = path.join(genRoot, 'dist', generation);
+  const manifestFile = path.join(out, 'light-manifest.json');
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  const forged = Buffer.concat([readFileSync(path.join(out, 'source/zoom-lens.zip')), Buffer.from('forged')]);
+  writeFileSync(path.join(out, 'source/zoom-lens.zip'), forged);
+  manifest.files['source/zoom-lens.zip'] = { sha256: sha(forged), bytes: forged.byteLength };
+  manifest.zip = { ...manifest.zip, sha256: sha(forged), bytes: forged.byteLength };
+  writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
+  return { out, forged };
+}
+
+test('build reuse is bound to separate evidence and the generation\'s own ZIP, not a self-consistent manifest', () => {
+  let r = lightIn(tree, ['build', ...deps]);
+  assert.equal(r.status, 0, r.out);
+  const { out } = forgeBuild();
+  r = lightIn(tree, ['build', ...deps]);
+  assert.equal(r.status, 0, r.out);
+  assert.doesNotMatch(r.out, /verified existing build reused/, 'forged build was reused');
+  assert.match(r.out, /quarantined at/);
+  assert.equal(sha(readFileSync(path.join(out, 'source/zoom-lens.zip'))), sha(fullZip));
+  // Positive control: the honest rebuild is reused on the next run.
+  assert.match(lightIn(tree, ['build', ...deps]).out, /verified existing build reused/);
+});
+
+test('preview never serves a forged build: it is quarantined and rebuilt first', async () => {
+  forgeBuild();
+  const server = await serve('preview');
+  try {
+    const zip = Buffer.from(await (await fetch(`${server.origin}/source/zoom-lens.zip`)).arrayBuffer());
+    assert.equal(sha(zip), sha(fullZip), 'preview served forged ZIP bytes');
+  } finally { await stop(server); }
 });
 
 test('build never reuses tampered or padded output; preview refuses it until rebuilt', () => {
@@ -107,9 +144,10 @@ test('sync never reuses a generation whose bytes no longer match its manifest', 
   assert.deepEqual(readFileSync(victim), good, 'tampered generation was reused');
 });
 
-function serve(command) {
+function serve(command, scenario = null) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cli, command, '--port', '0', ...deps], { cwd: tree, env });
+    const entry = scenario ? [harness, JSON.stringify(scenario)] : [cli];
+    const child = spawn(process.execPath, [...entry, command, '--port', '0', ...deps], { cwd: tree, env });
     let out = '';
     const onData = (d) => {
       out += d;
@@ -218,7 +256,63 @@ test('dev: an invalid edit is reported and the last good generation keeps being 
   } finally { writeFileSync(file, saved); await stop(server); }
 });
 
-test('remove refuses while edits exist and removes owned generated data once clean', () => {
+const currentToken = () => JSON.parse(readFileSync(path.join(fx.root, 'gen/zoom-lens/current.json'), 'utf8')).generation;
+async function snapshot(origin) {
+  const page = await fetch(`${origin}/demo/zoom-lens/`);
+  const zip = Buffer.from(await (await fetch(`${origin}/source/zoom-lens.zip`)).arrayBuffer());
+  const parts = await (await fetch(`${origin}/src/demos/zoom-lens/parts.ts`)).text();
+  return { status: page.status, html: await page.text(), zip: sha(zip), parts };
+}
+
+test('dev: a type-invalid edit fails a later gate; the same listener keeps the token, page and ZIP', async () => {
+  const server = await serve('dev');
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const saved = readFileSync(file);
+  try {
+    const good = currentToken();
+    const before = await snapshot(server.origin);
+    assert.equal(before.status, 200);
+    appendFileSync(file, "\nexport const typeProbe379: number = 'not a number';\n");
+    for (let i = 0; i < 150 && !/candidate rejected/.test(server.log()); i++) await new Promise((r) => setTimeout(r, 200));
+    assert.match(server.log(), /candidate rejected \(typecheck\)[\s\S]*TS2322[\s\S]*still serving last good generation/);
+    assert.equal(currentToken(), good, 'current token moved to a rejected candidate');
+    const after = await snapshot(server.origin);
+    assert.deepEqual({ ...after }, { ...before }, 'served page, module or ZIP changed after a rejected candidate');
+    assert.ok(!after.parts.includes('typeProbe379'));
+  } finally { writeFileSync(file, saved); await stop(server); }
+});
+
+test('dev: a candidate failing at startup/validation keeps the working listener; a valid one is handed over', async () => {
+  // Injected (harness only) failure at the candidate gate after the first adoption.
+  const server = await serve('dev', { failAt: { point: 'dev-candidate', skip: 1 } });
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const saved = readFileSync(file);
+  try {
+    const good = currentToken();
+    const before = await snapshot(server.origin);
+    appendFileSync(file, "\nexport const startupProbe379 = 'rejected candidate';\n");
+    for (let i = 0; i < 150 && !/candidate rejected/.test(server.log()); i++) await new Promise((r) => setTimeout(r, 200));
+    assert.match(server.log(), /candidate rejected \(injected\).*still serving last good generation/);
+    assert.equal(currentToken(), good);
+    assert.deepEqual(await snapshot(server.origin), before);
+  } finally { writeFileSync(file, saved); await stop(server); }
+  // Positive control: without the injected failure the same edit is handed over on one stable address.
+  const live = await serve('dev');
+  try {
+    const first = currentToken();
+    appendFileSync(file, "\nexport const handoverProbe379 = 'adopted';\n");
+    let body = '';
+    for (let i = 0; i < 150 && !body.includes('handoverProbe379'); i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      body = await (await fetch(`${live.origin}/src/demos/zoom-lens/parts.ts`)).text();
+    }
+    assert.ok(body.includes('handoverProbe379'), live.log());
+    assert.notEqual(currentToken(), first);
+    assert.equal((await fetch(`${live.origin}/demo/zoom-lens/`)).status, 200);
+  } finally { writeFileSync(file, saved); await stop(live); }
+});
+
+test('remove refuses while edits exist and retains the workspace and owned generated data once clean', () => {
   let r = light(fx, ['remove', 'zoom-lens']);
   assert.notEqual(r.status, 0);
   assert.match(r.out, /dirty/);
@@ -230,5 +324,7 @@ test('remove refuses while edits exist and removes owned generated data once cle
     assert.ok(!existsSync(tree));
     assert.ok(!existsSync(path.join(fx.root, 'gen/zoom-lens')));
     assert.match(r.out, /generated data retained at /);
+    const retained = /workspace +retained at (\S+)/.exec(r.out)[1];
+    assert.ok(existsSync(path.join(retained, 'src/demos/zoom-lens/parts.ts')), 'author tree not retained');
   });
 });

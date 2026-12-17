@@ -2,19 +2,10 @@ name: Light workspace
 
 # Independent PR-only check for the selected-demo light workspace. Read-only token, no secrets,
 # no cache writes, no build of the full gallery, no publishing or deploy.
+# No path filter: the executable bootstrap (CONTRIBUTING.md), pinned lens sources, tsconfig, host
+# and archive helpers all feed test:light, so every pull request runs it.
 on:
   pull_request:
-    paths:
-      - 'scripts/light/**'
-      - 'src/light/**'
-      - 'tests/light/**'
-      - 'scripts/source-archives.mjs'
-      - 'scripts/new-showcase.mjs'
-      - 'src/pages/demo.ts'
-      - 'src/demos/registry.ts'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/light-pr.yml'
 
 permissions:
   contents: read

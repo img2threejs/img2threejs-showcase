@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { adminDigest, cli, env, files, foreignText, light, lightIn, makeDonor, must, sh } from './fixture.mjs';
+import { adminDigest, cli, env, files, foreignText, light, lightHooked, lightIn, makeDonor, must, sh } from './fixture.mjs';
 
 const framework = JSON.parse(readFileSync(new URL('../../scripts/light/framework.json', import.meta.url), 'utf8'));
 
@@ -83,10 +83,13 @@ test('new runs the pinned scaffold; remove refuses user work and keeps the branc
   removed = light(fx, ['remove', 'nick-light-fixture']);
   assert.equal(removed.status, 0, removed.out);
   assert.ok(!existsSync(tree));
+  // Retained, not deleted: the author tree (with the committed scaffold) is a registered worktree.
+  const retained = /retained at (\S+) \(registered worktree/.exec(removed.out)?.[1];
+  assert.ok(retained && readFileSync(path.join(retained, 'src/demos/nick-light-fixture/createNickLightFixtureModel.ts'), 'utf8').includes('BoxGeometry'), removed.out);
   const branchTip = must('git', ['--git-dir', path.join(fx.root, 'store.git'), 'rev-parse', 'light/nick-light-fixture']).trim();
   assert.notEqual(branchTip, fx.base);
   assert.ok(must('git', ['--git-dir', path.join(fx.root, 'store.git'), 'merge-base', '--is-ancestor', tip, branchTip]) !== null);
-  assert.match(light(fx, ['list']).out, /nick-light-fixture\tremoved/);
+  assert.match(light(fx, ['list']).out, /nick-light-fixture\tretired/);
 });
 
 test('refuses invalid, colliding and pre-existing targets without side effects', () => {
@@ -132,7 +135,7 @@ for (const phase of ['reserved', 'registered', 'materialized', 'scaffolded']) {
   test(`interruption after ${phase} resumes only with the matching operation id`, () => {
     const fx = makeDonor();
     const args = ['new', 'resume-box', 'Resume Box', 'object', '--no-install'];
-    const crashed = light(fx, args, { IMG2_LIGHT_STOP_AFTER: phase });
+    const crashed = lightHooked(fx, { exitAfterPhase: phase }, args);
     assert.equal(crashed.status, 75, crashed.out);
     const op = JSON.parse(readFileSync(path.join(fx.root, 'ops/resume-box.json'), 'utf8'));
     assert.equal(op.phase, phase);
@@ -150,7 +153,7 @@ for (const phase of ['reserved', 'registered', 'materialized', 'scaffolded']) {
 test('registered-phase resume refuses unknown data and keeps it byte-for-byte', () => {
   const fx = makeDonor();
   const args = ['open', 'zoom-lens', '--no-install'];
-  assert.equal(light(fx, args, { IMG2_LIGHT_STOP_AFTER: 'registered' }).status, 75);
+  assert.equal(lightHooked(fx, { exitAfterPhase: 'registered' }, args).status, 75);
   const op = JSON.parse(readFileSync(path.join(fx.root, 'ops/zoom-lens.json'), 'utf8'));
   const stray = path.join(op.target, 'notes.txt');
   writeFileSync(stray, 'mine');

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, readdirSync, realpathSync, renameSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -95,7 +96,7 @@ function middleware(ctx, { zipBytes, previewAllowed, requestLog }) {
   };
 }
 
-function options(ctx, port, handlers, onModule) {
+function options(ctx, port, handlers, onModule, { clientPort } = {}) {
   const plugin = {
     name: 'light-selected-only', enforce: 'pre',
     configureServer(server) { server.middlewares.use(middleware(ctx, handlers)); },
@@ -120,7 +121,7 @@ function options(ctx, port, handlers, onModule) {
     logLevel: process.env.LIGHT_VITE_LOG ?? 'warn', clearScreen: false,
     plugins: [plugin],
     optimizeDeps: { entries: ['index.html'], include: [...ctx.allowedBare] },
-    server: { host: '127.0.0.1', port, strictPort: true, hmr: { host: '127.0.0.1' },
+    server: { host: '127.0.0.1', port, strictPort: true, hmr: { host: '127.0.0.1', ...(clientPort ? { clientPort } : {}) },
       fs: { strict: true, allow: [ctx.root, ctx.cache, path.join(ctx.tools.nm, 'vite/dist/client')] } },
     preview: { host: '127.0.0.1', port, strictPort: true },
     build: { outDir: ctx.out, emptyOutDir: false, manifest: true, target: 'es2020', assetsInlineLimit: 0,
@@ -139,11 +140,26 @@ function walk(root, prefix = '') {
   return result.sort();
 }
 
-/** Exact output set and digests against the manifest; returns a problem string or null. */
-export function verifyBuild(out, generation) {
-  let manifest;
-  try { manifest = JSON.parse(readFileSync(path.join(out, 'light-manifest.json'), 'utf8')); } catch { return 'light-manifest.json unreadable'; }
-  if (manifest.generation !== generation) return `built from generation ${manifest.generation}`;
+/** Build evidence lives beside (not inside) the output: the admitted token's manifest and ZIP digests. */
+const evidenceFile = (out) => `${out}.evidence.json`;
+
+/**
+ * Exact output set and digests against the manifest, the manifest against the separately written
+ * evidence for this token, its id/route against the generation, and the ZIP against an archive
+ * regenerated from the generation's authored inputs. Returns a problem string or null.
+ */
+export async function verifyBuild(ctx) {
+  const out = ctx.out;
+  let manifest; let raw; let evidence;
+  try { raw = readFileSync(path.join(out, 'light-manifest.json')); manifest = JSON.parse(raw.toString('utf8')); } catch { return 'light-manifest.json unreadable'; }
+  try { evidence = JSON.parse(readFileSync(evidenceFile(out), 'utf8')); } catch { return 'build evidence missing'; }
+  if (manifest.generation !== ctx.generation || evidence.generation !== ctx.generation) return `built from generation ${manifest.generation}`;
+  if (evidence.manifestSha256 !== sha256(raw)) return 'light-manifest.json differs from its build evidence';
+  if (manifest.id !== ctx.id || manifest.route !== ctx.route || manifest.zip?.route !== ctx.zipRoute) return 'manifest id/route differ from the generation';
+  const zipName = ctx.zipRoute.slice(1);
+  if (!manifest.files[zipName] || !manifest.files['index.html']) return 'manifest lacks the page or the ZIP';
+  const expectedZip = sha256(await createArchive(ctx));
+  if (manifest.zip.sha256 !== expectedZip || evidence.zipSha256 !== expectedZip || manifest.files[zipName].sha256 !== expectedZip) return 'ZIP differs from the archive of this generation';
   const present = walk(out).filter((name) => name !== 'light-manifest.json').sort();
   const expected = Object.keys(manifest.files).sort();
   if (JSON.stringify(present) !== JSON.stringify(expected)) return 'output file set differs from the manifest';
@@ -162,7 +178,8 @@ export function verifyBuild(out, generation) {
 export async function buildSelected(ctx) {
   let quarantined = null;
   if (existsSync(ctx.out)) {
-    const problem = verifyBuild(ctx.out, ctx.generation);
+    let problem;
+    try { problem = await verifyBuild(ctx); } catch (error) { problem = error.message; }
     if (!problem) return { ...JSON.parse(readFileSync(path.join(ctx.out, 'light-manifest.json'), 'utf8')), reused: true };
     quarantined = `${ctx.out}.quarantine-${randomUUID()}`;
     renameSync(ctx.out, quarantined);
@@ -194,8 +211,12 @@ export async function buildSelected(ctx) {
     : id.startsWith(ctx.tools.nm + path.sep) ? `dep:${slash(path.relative(ctx.tools.nm, id))}` : id)).sort();
   const manifest = { schemaVersion: 2, id: ctx.id, generation: ctx.generation, route: ctx.route, modules: moduleNames,
     public: [...ctx.assetMap.keys()], zip: { route: ctx.zipRoute, sha256: sha256(zip), bytes: zip.byteLength }, files };
-  writeFileSync(path.join(staging, 'light-manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
+  const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
+  writeFileSync(path.join(staging, 'light-manifest.json'), manifestBytes, { flag: 'wx' });
+  if (existsSync(evidenceFile(ctx.out))) renameSync(evidenceFile(ctx.out), `${evidenceFile(ctx.out)}.quarantine-${randomUUID()}`);
   renameSync(staging, ctx.out);
+  // Evidence last: an interrupted promotion has no evidence and is never reused.
+  writeFileSync(evidenceFile(ctx.out), JSON.stringify({ generation: ctx.generation, manifestSha256: sha256(manifestBytes), zipSha256: manifest.zip.sha256 }) + '\n', { flag: 'wx' });
   return { ...manifest, quarantined };
 }
 
@@ -209,21 +230,74 @@ export function freePort(port) {
   });
 }
 
-export async function startDev(ctx, { port: requested = 0, requestLog } = {}) {
+export async function startDev(ctx, { port: requested = 0, requestLog, clientPort } = {}) {
   const port = await freePort(requested);
   const zipBytes = await createArchive(ctx);
-  const config = options(ctx, port, { zipBytes, requestLog });
+  const config = options(ctx, port, { zipBytes, requestLog }, undefined, { clientPort });
   // Prewarm the exact optimizer graph before listening: no cache wildcard is ever needed.
   const metadata = await ctx.tools.vite.optimizeDeps(await ctx.tools.vite.resolveConfig(config, 'serve'));
   assert(Object.keys(metadata.optimized).every((spec) => ctx.allowedBare.has(spec)), 'optimizer discovered a foreign package specifier');
   const server = await ctx.tools.vite.createServer(config);
   try { await server.listen(); } catch (error) { await server.close(); throw error; }
-  return { origin: `http://127.0.0.1:${server.httpServer.address().port}`, server, close: () => server.close() };
+  return { origin: `http://127.0.0.1:${server.httpServer.address().port}`, port: server.httpServer.address().port, server, zipBytes, close: () => server.close() };
+}
+
+/**
+ * Candidate gate before a switch: the exact route answers with this demo, every selected module
+ * compiles through the candidate's own transform pipeline, and the local ZIP is the generation's.
+ */
+export async function probe(backend, ctx) {
+  const get = async (route) => {
+    const response = await fetch(`http://127.0.0.1:${backend.port}${route}`);
+    const body = Buffer.from(await response.arrayBuffer());
+    if (response.status !== 200) throw Object.assign(new Error(`candidate answered ${response.status} for ${route}: ${body.toString('utf8').slice(0, 300)}`), { code: 'candidate-invalid' });
+    return body;
+  };
+  if (!(await get(ctx.route)).toString('utf8').includes(`data-light-id="${ctx.id}"`)) throw Object.assign(new Error('candidate page is not this demo'), { code: 'candidate-invalid' });
+  for (const name of Object.keys(ctx.manifest.serve).filter((item) => /\.(?:ts|js|mjs)$/.test(item)).sort()) await get(`/${name}`);
+  if (!(await get(ctx.zipRoute)).equals(backend.zipBytes)) throw Object.assign(new Error('candidate ZIP differs'), { code: 'candidate-invalid' });
+}
+
+/**
+ * Stable public loopback listener. It forwards HTTP and WebSocket upgrades to the current backend;
+ * `switchTo` changes the backend atomically for new requests, so the public address never closes
+ * while a replacement is prepared, and a failed candidate never becomes reachable.
+ */
+export async function startFront(requested = 0) {
+  let target = null;
+  const server = http.createServer((request, response) => {
+    if (!target) { response.writeHead(503, { 'Content-Type': 'text/plain' }); response.end('starting'); return; }
+    const upstream = http.request({ host: '127.0.0.1', port: target.port, method: request.method, path: request.url, headers: request.headers }, (reply) => {
+      response.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(response);
+    });
+    upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); response.end(); });
+    request.pipe(upstream);
+  });
+  server.on('upgrade', (request, socket, head) => {
+    if (!target) { socket.destroy(); return; }
+    const upstream = net.connect(target.port, '127.0.0.1', () => {
+      const lines = [`${request.method} ${request.url} HTTP/${request.httpVersion}`];
+      for (let i = 0; i < request.rawHeaders.length; i += 2) lines.push(`${request.rawHeaders[i]}: ${request.rawHeaders[i + 1]}`);
+      upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
+      if (head?.length) upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    upstream.on('error', () => socket.destroy());
+    socket.on('error', () => upstream.destroy());
+  });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(requested, '127.0.0.1', resolve); });
+  const { port } = server.address();
+  return {
+    port, origin: `http://127.0.0.1:${port}`,
+    switchTo(backend) { target = backend; },
+    close: () => new Promise((resolve) => { server.close(() => resolve()); server.closeAllConnections?.(); }),
+  };
 }
 
 export async function startPreview(ctx, { port: requested = 0, requestLog } = {}) {
   const port = await freePort(requested);
-  const problem = verifyBuild(ctx.out, ctx.generation);
+  const problem = await verifyBuild(ctx);
   assert(!problem, `build output is not the verified build of generation ${ctx.generation}: ${problem}; rebuild`);
   const manifest = JSON.parse(readFileSync(path.join(ctx.out, 'light-manifest.json'), 'utf8'));
   for (const [name, record] of Object.entries(manifest.files)) {
