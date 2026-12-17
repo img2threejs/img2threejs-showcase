@@ -3,7 +3,7 @@
 // pinned project files are served; it is not a security sandbox for untrusted code.
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, readdirSync, realpathSync, renameSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -175,12 +175,15 @@ export async function verifyBuild(ctx) {
  * Existing output is reused only after full verification; otherwise it is quarantined (never
  * deleted) and rebuilt.
  */
-export async function buildSelected(ctx) {
+export async function buildSelected(ctx, { readers = () => [] } = {}) {
   let quarantined = null;
   if (existsSync(ctx.out)) {
     let problem;
     try { problem = await verifyBuild(ctx); } catch (error) { problem = error.message; }
     if (!problem) return { ...JSON.parse(readFileSync(path.join(ctx.out, 'light-manifest.json'), 'utf8')), reused: true };
+    // Never move output out from under a running preview that holds a reader lease on it.
+    const held = readers();
+    if (held.length) throw Object.assign(new Error(`build output ${ctx.out} no longer verifies (${problem}) but is being served by ${held.map((r) => `pid ${r.owner?.pid}`).join(', ')}; it is not replaced underneath it. Stop the preview, then build again.`), { code: 'build-live' });
     quarantined = `${ctx.out}.quarantine-${randomUUID()}`;
     renameSync(ctx.out, quarantined);
   }
@@ -242,20 +245,81 @@ export async function startDev(ctx, { port: requested = 0, requestLog, clientPor
   return { origin: `http://127.0.0.1:${server.httpServer.address().port}`, port: server.httpServer.address().port, server, zipBytes, close: () => server.close() };
 }
 
+const invalid = (message) => Object.assign(new Error(message), { code: 'candidate-invalid' });
+
+async function getFrom(base, route, headers = {}) {
+  const response = await fetch(`${base}${route}`, { headers });
+  const body = Buffer.from(await response.arrayBuffer());
+  if (response.status !== 200) throw invalid(`candidate answered ${response.status} for ${route}: ${body.toString('utf8').slice(0, 300)}`);
+  return { body, type: response.headers.get('content-type') ?? '' };
+}
+
 /**
- * Candidate gate before a switch: the exact route answers with this demo, every selected module
- * compiles through the candidate's own transform pipeline, and the local ZIP is the generation's.
+ * Fresh Vite HMR WebSocket on `port`: the upgrade must be accepted (101) and the server's first
+ * message must be `connected`. With `origin` the request carries the page's token like a browser.
+ */
+export function hmrHandshake(port, { origin = null, token = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1');
+    let buffer = Buffer.alloc(0);
+    const done = (error, value) => { clearTimeout(timer); socket.destroy(); if (error) reject(error); else resolve(value); };
+    const timer = setTimeout(() => done(invalid(`no HMR handshake on port ${port}`)), 15_000);
+    socket.on('connect', () => socket.write([`GET /${token ? `?token=${encodeURIComponent(token)}` : ''} HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'Upgrade: websocket', 'Connection: Upgrade',
+      `Sec-WebSocket-Key: ${randomBytes(16).toString('base64')}`, 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Protocol: vite-hmr', ...(origin ? [`Origin: ${origin}`] : []), '', ''].join('\r\n')));
+    socket.on('data', (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      const end = buffer.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      if (!/^HTTP\/1\.1 101/.test(buffer.subarray(0, end).toString('latin1'))) return done(invalid(`HMR upgrade refused: ${buffer.subarray(0, end).toString('latin1').split('\r\n')[0]}`));
+      const frame = buffer.subarray(end + 4);
+      if (frame.length < 2) return;
+      const length = frame[1] & 0x7f;
+      if (length > 125) return done(invalid('unexpected first HMR frame'));
+      if (frame.length < 2 + length) return;
+      let message;
+      try { message = JSON.parse(frame.subarray(2, 2 + length).toString('utf8')); } catch { return done(invalid('unreadable first HMR message')); }
+      return message.type === 'connected' ? done(null, message) : done(invalid(`first HMR message is ${message.type}`));
+    });
+    socket.on('error', (error) => done(invalid(`HMR connection failed: ${error.message}`)));
+  });
+}
+
+/**
+ * Candidate gate before a switch, as real requests against the candidate's own listener: the exact
+ * route answers with this demo; every selected module and stylesheet is served through its
+ * transform pipeline; every selected public asset answers with exactly the generation's bytes; the
+ * local ZIP is the generation's archive; and a fresh HMR WebSocket is accepted.
  */
 export async function probe(backend, ctx) {
-  const get = async (route) => {
-    const response = await fetch(`http://127.0.0.1:${backend.port}${route}`);
-    const body = Buffer.from(await response.arrayBuffer());
-    if (response.status !== 200) throw Object.assign(new Error(`candidate answered ${response.status} for ${route}: ${body.toString('utf8').slice(0, 300)}`), { code: 'candidate-invalid' });
-    return body;
-  };
-  if (!(await get(ctx.route)).toString('utf8').includes(`data-light-id="${ctx.id}"`)) throw Object.assign(new Error('candidate page is not this demo'), { code: 'candidate-invalid' });
-  for (const name of Object.keys(ctx.manifest.serve).filter((item) => /\.(?:ts|js|mjs)$/.test(item)).sort()) await get(`/${name}`);
-  if (!(await get(ctx.zipRoute)).equals(backend.zipBytes)) throw Object.assign(new Error('candidate ZIP differs'), { code: 'candidate-invalid' });
+  const base = `http://127.0.0.1:${backend.port}`;
+  if (!(await getFrom(base, ctx.route)).body.toString('utf8').includes(`data-light-id="${ctx.id}"`)) throw invalid('candidate page is not this demo');
+  const served = Object.keys(ctx.manifest.serve).sort();
+  for (const name of served.filter((item) => /\.(?:ts|js|mjs)$/.test(item))) await getFrom(base, `/${name}`);
+  for (const name of served.filter((item) => item.endsWith('.css'))) {
+    const { body, type } = await getFrom(base, `/${name}?direct`, { Accept: 'text/css' });
+    if (!type.startsWith('text/css') || !body.length) throw invalid(`stylesheet /${name} answered ${type || 'no type'} (${body.length} B)`);
+  }
+  for (const [route, digest] of Object.entries(ctx.manifest.assets)) {
+    if (sha256((await getFrom(base, route)).body) !== digest) throw invalid(`asset ${route} differs from the generation's bytes`);
+  }
+  if (!(await getFrom(base, ctx.zipRoute)).body.equals(backend.zipBytes)) throw invalid('candidate ZIP differs');
+  await hmrHandshake(backend.port);
+}
+
+/**
+ * After the public switch: the stable origin answers the route with this demo, serves the
+ * candidate's own transformed entry module and ZIP, and a fresh page-style HMR connection (the
+ * client module's token, the page's Origin) is accepted through the same public address.
+ */
+export async function probePublic(front, backend, ctx) {
+  const direct = `http://127.0.0.1:${backend.port}`;
+  if (!(await getFrom(front.origin, ctx.route)).body.toString('utf8').includes(`data-light-id="${ctx.id}"`)) throw invalid('public route is not this demo');
+  const entry = '/src/light/entry.ts';
+  if (!(await getFrom(front.origin, entry)).body.equals((await getFrom(direct, entry)).body)) throw invalid('public origin does not serve the adopted candidate');
+  if (!(await getFrom(front.origin, ctx.zipRoute)).body.equals(backend.zipBytes)) throw invalid('public ZIP is not the adopted generation\'s');
+  const client = (await getFrom(front.origin, '/@vite/client')).body.toString('utf8');
+  const token = /const wsToken = "([^"]*)"/.exec(client)?.[1] ?? null;
+  await hmrHandshake(front.port, { origin: front.origin, token });
 }
 
 /**

@@ -10,19 +10,19 @@
 // Options: --root <dir> --base <ref> --path <dir> --branch <name> --no-install --resume <operationId>
 //          --deps <dir> (use an existing node_modules parent instead of the private install) --port <n>
 // Built-in modules only until dependencies are installed. Never writes to the donor clone.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LightError, fail, here, readJson, sha256, sparsePaths, toolRoot,
 } from './selection.mjs';
 import {
-  acquire, assertPrivateLayout, assertRetirable, branchTip, canonicalPath, createWorktree, defaultRoot, dirtyEntries, donorIdentity,
-  donorOwnedPaths, ensureStore, git, hook, inside, journal, moveRetained, openRoot, readJsonFile, readOp, registrations, resolveBase,
-  resolveRoot, retainedTreePath, treeIO, validateBranch, validateSlug, validateTarget, verifyOwnedWorktree, verifyRetained,
-  writeJsonAtomic, gitEnv,
+  acquire, acquireReader, assertPrivateLayout, assertRetirable, assertSupportedDonor, branchTip, canonicalPath, createWorktree,
+  defaultRoot, dirtyEntries, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained, readersOf,
+  openRoot, readJsonFile, readOp, registrations, resolveBase, resolveRoot, retainedTreePath, treeIO, validateBranch, validateSlug,
+  validateTarget, verifyOwnedWorktree, verifyRetained, writeJsonAtomic, gitEnv,
 } from './git-store.mjs';
 
 const valueFlags = new Set(['--root', '--base', '--path', '--branch', '--resume', '--deps', '--port', '--out']);
@@ -70,7 +70,9 @@ export function installDeps(ctx, op) {
     return true;
   };
   if (ready()) return depsDir;
-  const release = acquire(ctx.root, `deps-${key}`, 'npm ci', { waitMs: 600_000 });
+  // Holders only write an unpublished .pending-* directory: a proven-gone holder is recoverable by
+  // anyone, and its pending directory is left in place for inspection, never adopted.
+  const release = acquire(ctx.root, `deps-${key}`, 'npm ci', { waitMs: 600_000, takeover: { any: true } });
   try {
     if (ready()) return depsDir;
     const temp = path.join(ctx.root, 'deps', `.pending-${key}-${randomUUID()}`);
@@ -109,6 +111,7 @@ function workspaceContext(args, { phases = ['ready'] } = {}) {
   if (path.basename(common) !== 'store.git' || !existsSync(path.join(root, 'namespace.json'))) {
     fail('not-light-workspace', `${target} is not a light workspace. Create one with: npm run light -- open <id>`);
   }
+  assertPrivateLayout(root);
   const identity = readJsonFile(path.join(root, 'namespace.json'));
   const ctx = { root, store: common, identity };
   const ops = readdirSync(path.join(root, 'ops'), { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
@@ -129,6 +132,7 @@ const selectedClosure = () => ['vite', 'typescript', '@types/three', 'esbuild', 
  * package of the selected closure has exactly the version the pinned base's lockfile records.
  */
 function requireDeps(depsDir, ctx, op) {
+  // ctx.store may be the donor's common dir during the read-only preflight (no store exists yet).
   if (!depsDir || !existsSync(path.join(depsDir, 'node_modules'))) fail('prerequisite-deps', 'dependencies are not installed: run `npm run light -- install` in this workspace');
   const nm = path.join(depsDir, 'node_modules');
   const real = realpathSync(nm);
@@ -218,14 +222,21 @@ function planSelection(kind, slug, donor, base, args) {
 
 const terminal = new Set(['removed', 'retired']);
 
-/** Exact branch or one that differs only by case (refs on case-insensitive volumes alias). */
+/**
+ * Exact branch, one that differs only by case (refs on case-insensitive volumes alias), or a ref
+ * hierarchy conflict (`a/b` cannot coexist with `a` or `a/b/c`). Read-only; repeated under the
+ * reservations before any ref is written.
+ */
 function assertBranchFree(ctx, branch) {
   if (!existsSync(ctx.store)) return;
   const want = `refs/heads/${branch}`.toLowerCase();
   const refs = git(['--git-dir', ctx.store, 'for-each-ref', '--format=%(refname)', 'refs/heads/']).toString().split('\n').filter(Boolean);
-  const clash = refs.find((ref) => ref.toLowerCase() === want);
-  if (clash) fail('branch-exists', `branch ${clash.slice('refs/heads/'.length)} already exists in the private store ${ctx.store}; choose --branch or restore/inspect its workspace (nothing was changed)`);
+  const clash = refs.find((ref) => { const have = ref.toLowerCase(); return have === want || have.startsWith(`${want}/`) || want.startsWith(`${have}/`); });
+  if (clash) fail('branch-exists', `branch ${clash.slice('refs/heads/'.length)} already exists in the private store ${ctx.store} and conflicts with ${branch}; choose --branch or restore/inspect its workspace (nothing was changed)`);
 }
+
+/** Canonical reservation keys of a target path and a branch (case-folded), in fixed order. */
+const reservationKeys = (target, branch) => [`target-${sha256(String(target).toLowerCase()).slice(0, 16)}`, `branch-${sha256(branch.toLowerCase()).slice(0, 16)}`].sort();
 
 /** Index entries of the selection still carry the recorded pinned OIDs; pre-ready trees are pristine. */
 function verifyExpected(ctx, op) {
@@ -234,11 +245,18 @@ function verifyExpected(ctx, op) {
   for (const [name, oid] of Object.entries(op.expected ?? {})) {
     if (index.get(name) !== oid) fail('resume-unsafe', `${name} is ${index.get(name) ?? 'missing'} in the index, not the recorded ${oid}; nothing was changed. Inspect ${op.target}.`);
   }
+  // Ready identity: registration and selected index entries. Later author edits are legitimate.
   if (op.phase === 'ready') return;
+  // Pre-ready: the tree is pristine except exactly the scaffold's own output, byte for byte.
   const allowed = op.kind === 'new' && op.phase === 'scaffolded'
     ? new Set([`?? src/demos/${op.slug}/create${pascalCase(op.slug)}Model.ts`, ' M src/demos/registry.ts']) : new Set();
   const unexpected = dirtyEntries(op.target).filter((line) => !allowed.has(line));
   if (unexpected.length) fail('resume-unsafe', `${op.target} changed while ${op.slug} was ${op.phase} (${JSON.stringify(unexpected[0])}); nothing was changed. Inspect it, then resume with --resume ${op.operation}.`);
+  for (const [name, digest] of Object.entries(op.phase === 'scaffolded' ? op.scaffoldDigests ?? {} : {})) {
+    const full = path.join(op.target, name);
+    const bytes = lstatSync(full, { throwIfNoEntry: false })?.isFile() ? readFileSync(full) : null;
+    if (!bytes || sha256(bytes) !== digest) fail('resume-unsafe', `${name} is not the scaffold's recorded output (${digest.slice(0, 12)}); nothing was changed. Inspect ${op.target}, then resume with --resume ${op.operation}.`);
+  }
 }
 
 /** Keep the record of a finished (retired) operation when its slug is reused: never overwrite it. */
@@ -266,10 +284,15 @@ async function create(kind, args) {
   const slug = validateSlug(rawSlug);
   if (kind === 'new' && subjectClass && !['object', 'character'].includes(subjectClass)) fail('usage', 'subject class must be object or character');
   const donor = donorIdentity(process.cwd());
-  // 1. Complete read-only preflight: root, private layout, base, branch, target, selection and any
-  //    existing operation. Nothing is created unless every check passes.
+  // 1. Complete read-only preflight: donor support, root, private layout, root device, base, branch,
+  //    target, explicit dependency root, selection and any existing operation. Nothing is created
+  //    unless every check that can be known before writing passes.
+  const objects = assertSupportedDonor(donor);
   const resolved = resolveRoot(rootArg(args, donor), donor);
   if (resolved.exists) assertPrivateLayout(resolved.root);
+  if (statSync(objects).dev !== statSync(canonicalPath(resolved.root).existing).dev) {
+    fail('cross-device', `donor objects (${objects}) and light root (${resolved.root}) are on different filesystems; use --root on the same volume. Nothing was changed.`);
+  }
   const pre = { root: resolved.root, store: resolved.store, identity: resolved.identity };
   const base = resolveBase(donor, args.base ?? 'HEAD');
   const branch = validateBranch(null, args.branch ?? `light/${slug}`);
@@ -280,42 +303,61 @@ async function create(kind, args) {
     path: args.path ? requested : null, install: args.install, deps: args.deps ? canonicalPath(args.deps).canonical : null,
   };
   const fingerprint = sha256(JSON.stringify(options));
+  // An explicit dependency root is validated against the pinned lockfile read from the donor's
+  // immutable objects (no store exists yet), before anything is created.
+  if (args.install && options.deps) requireDeps(options.deps, { store: donor.commonDir }, { base });
+  const prior = resolved.exists ? readOp(pre, slug) : null;
+  // A resume continues either the journaled operation, or one interrupted before its first journal
+  // record: then only its slug lease, carrying the same operation and request fingerprint, exists.
+  let resumeFrom = null;
   if (args.resume) {
-    const prior = resolved.exists ? readOp(pre, slug) : null;
-    if (!prior || prior.operation !== args.resume) fail('resume-mismatch', `no operation ${args.resume} for ${slug}`);
-    if (prior.fingerprint !== fingerprint) fail('resume-mismatch', 'resume inputs differ from the interrupted operation (npm run light -- list prints the exact command)');
+    if (prior?.operation === args.resume) {
+      if (prior.fingerprint !== fingerprint) fail('resume-mismatch', 'resume inputs differ from the interrupted operation (npm run light -- list prints the exact command)');
+      resumeFrom = 'journal';
+    } else {
+      const intent = resolved.exists ? leaseOwner(resolved.root, `slug-${slug}`) : null;
+      if (intent?.operation !== args.resume) fail('resume-mismatch', `no operation ${args.resume} for ${slug}`);
+      if (intent.intent?.fingerprint !== fingerprint) fail('resume-mismatch', 'resume inputs differ from the interrupted operation (npm run light -- list prints the exact command)');
+      if (prior && !terminal.has(prior.phase)) fail('resume-mismatch', `${slug} is journaled for operation ${prior.operation}, not ${args.resume}`);
+      resumeFrom = 'intent';
+    }
   }
-  const plan = args.resume ? null : planSelection(kind, slug, donor, base, args);
-  if (!args.resume) {
-    const prior = resolved.exists ? readOp(pre, slug) : null;
+  const plan = resumeFrom === 'journal' ? null : planSelection(kind, slug, donor, base, args);
+  if (resumeFrom !== 'journal') {
     if (prior && !terminal.has(prior.phase)) fail('slug-in-use', `${slug} already has operation ${prior.operation} in phase ${prior.phase} at ${prior.target}. Use --resume ${prior.operation}, npm run light -- remove ${slug}, or npm run light -- list.`);
     validateTarget(pre, donor, requested);
     assertBranchFree(pre, branch);
   }
   const operation = args.resume ?? randomUUID();
-  // 2. Only now publish the namespace and take the operation-bound reservations.
+  // 2. Only now publish the namespace and take the operation-bound reservations. The slug lease
+  //    carries the request (intent), so an interruption before the first journal record is listed.
   const ctx = openRoot(rootArg(args, donor), donor);
   const takeover = args.resume ? { operation } : null;
-  const release = acquire(ctx.root, `slug-${slug}`, operation, { takeover });
+  const release = acquire(ctx.root, `slug-${slug}`, operation, { takeover, intent: { slug, fingerprint, options } });
   const held = [];
   try {
+    hook('slug-leased', { slug, operation });
     let op = readOp(ctx, slug);
-    const target = args.resume ? op?.target : requested;
+    const target = resumeFrom === 'journal' ? op?.target : requested;
     // Canonical target and branch reservations: the same keys for default and explicit values,
     // case-folded, taken in a fixed order by every contender and by recovery.
-    for (const key of [`target-${sha256(String(target).toLowerCase()).slice(0, 16)}`, `branch-${sha256(branch.toLowerCase()).slice(0, 16)}`].sort()) {
-      held.push(acquire(ctx.root, key, operation, { takeover }));
-    }
-    if (args.resume) {
+    for (const key of reservationKeys(target, branch)) held.push(acquire(ctx.root, key, operation, { takeover }));
+    if (resumeFrom === 'journal') {
       if (!op || op.operation !== args.resume || op.fingerprint !== fingerprint) fail('resume-mismatch', 'operation changed while waiting for its lock');
       if (op.base !== base || op.branch !== branch || op.target !== target) fail('resume-mismatch', 'recorded base/branch/target differ from this invocation');
       if (op.phase === 'ready') {
         verifyOwnedWorktree(ctx, op);
+        verifyExpected(ctx, op);
         log(`light: ${slug} is already ready at ${op.target}`);
         return op;
       }
       if (!['reserved', 'registered', 'materialized', 'scaffolded'].includes(op.phase)) fail('resume-mismatch', `${slug} is in phase ${op.phase}; npm run light -- list prints its recovery`);
-      if (op.phase !== 'reserved') {
+      if (op.phase === 'reserved') {
+        // Nothing was registered yet: the absent target is validated again before anything is
+        // created there, and the store snapshot (idempotent) is completed.
+        if (!lstatSync(op.target, { throwIfNoEntry: false })) validateTarget(ctx, donor, op.target);
+        op.storeStats = ensureStore(ctx, donor, base);
+      } else {
         verifyOwnedWorktree(ctx, op);
         const tip = branchTip(ctx, op.branch);
         if (tip !== op.base) fail('resume-unsafe', `branch ${op.branch} is at ${tip}, not the recorded base ${op.base}; inspect ${op.target}`);
@@ -326,27 +368,36 @@ async function create(kind, args) {
       if (op && !terminal.has(op.phase)) fail('slug-in-use', `${slug} already has operation ${op.operation} in phase ${op.phase} at ${op.target}. Use --resume ${op.operation} or npm run light -- remove ${slug}.`);
       validateTarget(ctx, donor, target);
       assertBranchFree(ctx, branch);
-      const store = ensureStore(ctx, donor, base);
-      assertBranchFree(ctx, branch);
       if (op) archiveOp(ctx, op);
+      // Journal before the (possibly long) snapshot: from here on list prints the resume command.
       op = {
         schemaVersion: 3, operation, kind, slug, id: slug, title: title ?? null, subjectClass: options.subjectClass ?? 'object', options,
         base, branch, target, paths: plan.paths, extraFiles: plan.extraFiles, descriptorSource: plan.descriptorSource,
-        fingerprint, store: ctx.store, storeStats: store, expected: plan.expected, createdAt: new Date().toISOString(),
+        fingerprint, store: ctx.store, expected: plan.expected, createdAt: new Date().toISOString(),
       };
       journal(ctx, op, 'reserved');
+      op.storeStats = ensureStore(ctx, donor, base);
+      assertBranchFree(ctx, branch);
     }
     createWorktree(ctx, op);
     if (op.phase === 'materialized') {
       verifyExpected(ctx, op);
+      const scaffoldDigests = {};
       if (kind === 'new') {
         const result = spawnSync(process.execPath, ['scripts/new-showcase.mjs', slug, ...(title ? [title] : []), op.subjectClass], { cwd: op.target, env: gitEnv(), encoding: 'utf8' });
         if (result.status !== 0) fail('scaffold-failed', `pinned scaffold failed: ${result.stderr || result.stdout}`);
+        // The exact scaffold output is pinned now: a resume verifies these bytes, not status spelling.
+        for (const name of [`src/demos/${slug}/create${pascalCase(slug)}Model.ts`, 'src/demos/registry.ts']) {
+          const full = path.join(op.target, name);
+          if (!lstatSync(full, { throwIfNoEntry: false })?.isFile()) fail('scaffold-unexpected', `scaffold did not write ${name}`);
+          scaffoldDigests[name] = sha256(readFileSync(full));
+        }
       }
-      journal(ctx, op, 'scaffolded');
+      journal(ctx, op, 'scaffolded', { scaffoldDigests });
     }
     if (op.phase === 'scaffolded') {
       if (kind === 'new') {
+        verifyExpected(ctx, op);
         const changed = dirtyEntries(op.target).sort();
         const expected = [`?? src/demos/${slug}/create${pascalCase(slug)}Model.ts`, ' M src/demos/registry.ts'].sort();
         if (JSON.stringify(changed) !== JSON.stringify(expected)) fail('scaffold-unexpected', `scaffold changed ${JSON.stringify(changed)}, expected ${JSON.stringify(expected)}`);
@@ -385,16 +436,20 @@ function list(args) {
   for (const dir of [path.join(ctx.root, 'ops'), path.join(ctx.root, 'ops', 'history')]) {
     if (!existsSync(dir)) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true }).filter((item) => item.isFile() && item.name.endsWith('.json')).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      records.push(readJsonFile(path.join(dir, entry.name)));
+      records.push({ ...readJsonFile(path.join(dir, entry.name)), archived: dir.endsWith('history') });
     }
   }
-  if (!records.length) log(`light: no workspaces under ${ctx.root}`);
+  const held = leases(ctx.root);
+  if (!records.length && !held.length) log(`light: no workspaces under ${ctx.root}`);
   const q = JSON.stringify;
   for (const op of records) {
     const tip = existsSync(ctx.store) ? branchTip(ctx, op.branch) : null;
     const r = op.retirement;
     let hint;
-    if (op.phase === 'ready') hint = `cd ${q(op.target)}`;
+    // An archived record belongs to an earlier operation whose slug was reused: restore <slug>
+    // addresses only the current record, so no slug command is printed for it.
+    if (op.archived) hint = `archived operation (slug reused)${r?.tree ? `; its workspace is retained at ${q(r.tree)} (registered worktree, branch ${op.branch})` : ''}; inspect: git --git-dir ${q(ctx.store)} worktree list. Not restorable by slug; nothing was deleted.`;
+    else if (op.phase === 'ready') hint = `cd ${q(op.target)}`;
     else if (op.phase === 'retiring') {
       const where = lstatSync(r.tree, { throwIfNoEntry: false }) ? `tree already retained at ${r.tree}` : `tree still at ${r.from}, destination ${r.tree} recorded`;
       hint = `retirement paused (${where}; nothing deleted). Continue: npm run light -- remove ${op.slug} --root ${q(ctx.root)}`;
@@ -404,6 +459,16 @@ function list(args) {
     else if (op.phase === 'removed') hint = `branch kept: git --git-dir ${q(ctx.store)} log ${op.branch}${op.retired ? `; generated data retained at ${op.retired}` : ''}`;
     else hint = `interrupted: ${resumeCommand(ctx, op)}`;
     log(`${op.slug}\t${op.phase}\t${op.target}\tgitdir ${op.gitdir ?? '-'}\t${op.branch}@${tip?.slice(0, 12) ?? '-'}\tbase ${op.base}\toperation ${op.operation}\t${hint}`);
+  }
+  // Leases: who holds what, and whether the owner is provably gone. A slug lease whose operation
+  // never reached its journal carries the request, so its exact resume command is printed.
+  for (const lease of held) {
+    const o = lease.owner;
+    const journaled = records.some((op) => !op.archived && op.operation === o?.operation);
+    let hint = lease.state === 'gone' ? 'owner proven gone; recovered by the next command of the same operation'
+      : lease.state === 'live' ? 'owner running' : 'owner state cannot be proven; it is never taken over automatically. If no light process is running on this host, inspect the owner record';
+    if (o?.intent?.options && !journaled && lease.state !== 'live') hint = `interrupted before its journal: ${resumeCommand(ctx, { ...o.intent.options, kind: o.intent.options.kind, options: o.intent.options, operation: o.operation, target: o.intent.options.path ?? path.join(ctx.root, 'trees', o.intent.slug) })}`;
+    log(`lease\t${lease.name}\t${lease.state}${lease.recovering ? ' (recovery in progress)' : ''}\toperation ${o?.operation ?? '-'}\tpid ${o?.pid ?? '-'} on ${o?.host ?? '-'} since ${o?.startedAt ?? '-'}\t${hint}`);
   }
   return records.length;
 }
@@ -482,7 +547,14 @@ async function remove(args) {
   } finally { for (const free of held.reverse()) free(); release(); }
 }
 
-/** Reverse of retirement: move the retained registered tree back to its original path. */
+/**
+ * Reverse of retirement: move the retained registered tree back to its original path. Every pass —
+ * first run or re-entry after an interruption — holds the slug lease and the original path's
+ * canonical target reservation (the same key creators take), and inspects both endpoints before
+ * any mutation: the retained registration (per-tree gitdir, back-pointer, branch, registered) and
+ * the destination (absent, real parent, no overlap). A pass that finds the tree already moved
+ * verifies it in place and never moves it again; any other combination changes nothing.
+ */
 async function restore(args) {
   const slug = validateSlug(args._[1]);
   const donor = donorIdentity(process.cwd());
@@ -491,25 +563,34 @@ async function restore(args) {
   if (!first) fail('unknown-workspace', `no light workspace named ${slug}`);
   const takeover = { operation: first.operation };
   const release = acquire(ctx.root, `slug-${slug}`, first.operation, { takeover });
+  const held = [];
   try {
     const op = readOp(ctx, slug);
     if (!op || op.operation !== first.operation) fail('operation-changed', `${slug} changed while waiting; nothing was changed`);
     if (!['retired', 'restoring'].includes(op.phase)) fail('not-retired', `${slug} is in phase ${op.phase}; only a retired workspace can be restored`);
     const { from, tree, generated } = op.retirement;
-    if (op.phase === 'retired') {
-      verifyRetained(ctx, op, tree);
-      validateTarget(ctx, donor, from);
-      journal(ctx, op, 'restoring');
-    }
+    held.push(acquire(ctx.root, reservationKeys(from, op.branch).find((key) => key.startsWith('target-')), op.operation, { takeover }));
+    hook('restore-leased', { op });
     const fromThere = Boolean(lstatSync(from, { throwIfNoEntry: false }));
     const treeThere = Boolean(lstatSync(tree, { throwIfNoEntry: false }));
-    if (treeThere && !fromThere) git(['--git-dir', ctx.store, 'worktree', 'move', tree, from]);
-    else if (!(fromThere && !treeThere)) fail('restore-ambiguous', `${slug}: ${fromThere ? 'both' : 'neither'} ${from} and ${tree} exist; nothing was changed`);
-    verifyOwnedWorktree(ctx, { ...op, target: from });
+    if (treeThere && !fromThere) {
+      verifyRetained(ctx, op, tree);
+      validateTarget(ctx, donor, from);
+      if (op.phase === 'retired') journal(ctx, op, 'restoring');
+      hook('restore-before-move', { op });
+      git(['--git-dir', ctx.store, 'worktree', 'move', tree, from]);
+      hook('restore-moved', { op });
+    } else if (fromThere && !treeThere && op.phase === 'restoring') {
+      // Moved by an interrupted pass: verify the moved state below, never move it again.
+    } else {
+      const seen = fromThere && treeThere ? `both ${from} and ${tree} exist` : fromThere ? `${from} is occupied and ${tree} is absent` : `neither ${from} nor ${tree} exists`;
+      fail('restore-ambiguous', `${slug} (${op.phase}): ${seen}; nothing was changed. Inspect them (git --git-dir ${ctx.store} worktree list); the journal at ${path.join(ctx.root, 'ops', `${slug}.json`)} is kept.`);
+    }
+    verifyRetained(ctx, op, from);
     journal(ctx, op, 'ready', { target: from, retirement: null, restoredFrom: tree });
     log(`light: restored ${slug} at ${from} (branch ${op.branch} at ${branchTip(ctx, op.branch)})${generated ? `; generated data stays retained at ${generated}` : ''}`);
     return op;
-  } finally { release(); }
+  } finally { for (const free of held.reverse()) free(); release(); }
 }
 
 // ---------------------------------------------------------------- in-workspace commands
@@ -525,10 +606,10 @@ function currentOp(ctx, seen) {
 }
 
 /** Candidate generation for one command; the caller holds the gen lease. Nothing is published. */
-async function prepare(ctx, op, deps, tools, { live = [] } = {}) {
+async function prepare(ctx, op, deps, tools) {
   const projection = await import('./projection.mjs');
   const tsconfig = pinnedTsconfig(ctx, op);
-  const synced = projection.sync(ctx, op, tools.ts, deps, { identity: { tsconfig: tsconfig.sha256 }, live });
+  const synced = projection.sync(ctx, op, tools.ts, deps, { identity: { tsconfig: tsconfig.sha256 } });
   // Hold the returned token: never re-read the shared current pointer.
   const raw = projection.loadGeneration(ctx, op.slug, synced.generation);
   const { context } = await import('./vite.mjs');
@@ -541,14 +622,17 @@ function reportSync(synced) {
 }
 
 /**
- * Export destinations are planned before any write: never inside the donor, any of its
- * registered worktrees or admin dirs, any registration of the private store, this workspace,
- * or the private light root. Unresolvable ownership is a refusal.
+ * Export destinations are planned before any write and checked again at the write: never inside
+ * the donor, any of its registered worktrees or admin dirs, any registration of the private store,
+ * this workspace, or the private light root. The donor must still be the recorded clone (same
+ * device and inode); unresolvable ownership is a refusal.
  */
 export function validateOutput(ctx, op, outArg) {
   const { canonical } = canonicalPath(outArg);
   const donorCommonDir = ctx.identity.donorCommonDir;
-  if (!donorCommonDir || !existsSync(donorCommonDir)) fail('output-ownership', `cannot inventory the donor clone (${donorCommonDir}); refusing to write ${canonical}`);
+  const info = donorCommonDir ? statSync(donorCommonDir, { throwIfNoEntry: false }) : null;
+  if (!info) fail('output-ownership', `cannot inventory the donor clone (${donorCommonDir}); refusing to write ${canonical}`);
+  if (info.dev !== ctx.identity.dev || info.ino !== ctx.identity.ino) fail('output-ownership', `${donorCommonDir} is no longer the recorded clone (device/inode changed); refusing to write ${canonical}`);
   const top = path.basename(donorCommonDir) === '.git' ? path.dirname(donorCommonDir) : donorCommonDir;
   const owned = [ctx.root, op.target, ...donorOwnedPaths({ commonDir: donorCommonDir, mainTop: top }), ...registrations(null, ctx.store)];
   for (const item of owned) {
@@ -579,10 +663,18 @@ async function inWorkspace(command, args) {
   const tools = await vite.loadTools(deps.dir);
   if (command === 'dev') return serveDev(ctx, seen, deps, tools, args);
   const { typecheck } = await import('./typecheck.mjs');
-  let lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true });
+  // Generation holders only write unpublished temporary paths: a proven-gone holder is recoverable.
+  let lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true, takeover: { any: true } });
   try {
     const op = currentOp(ctx, seen);
     const { synced, gen, tsconfig, publish } = await prepare(ctx, op, deps, tools);
+    if (command === '__candidate') {
+      // Dev candidate preparation, run by the dev server in this separate process so its own event
+      // loop keeps forwarding the last good generation meanwhile. Nothing is published here.
+      typecheck(gen, tsconfig.config);
+      process.stdout.write(`${JSON.stringify({ generation: synced.generation })}\n`);
+      return;
+    }
     reportSync(synced);
     if (command === 'sync') { publish(); return; }
     if (['typecheck', 'build', 'preview'].includes(command)) {
@@ -591,23 +683,31 @@ async function inWorkspace(command, args) {
       if (command === 'typecheck') return;
     }
     if (command === 'build' || command === 'preview') {
-      const manifest = await vite.buildSelected(gen);
+      const manifest = await vite.buildSelected(gen, { readers: () => readersOf(ctx.root, op.slug, gen.generation, 'preview') });
       if (manifest.quarantined) log(`light: previous build output did not verify; quarantined at ${manifest.quarantined}`);
       log(`light: built ${gen.out} (${Object.keys(manifest.files).length} files, ${manifest.modules.length} modules, zip ${manifest.zip.sha256.slice(0, 16)} ${manifest.zip.bytes} B)${manifest.reused ? ' (verified existing build reused)' : ''}`);
       if (command === 'build') { publish(); return; }
       const serveLease = acquire(ctx.root, `serve-${op.slug}`, op.operation, { takeover: { operation: op.operation }, releaseOnExit: true });
+      // Reader lease on this exact built output before it is verified and served: no build can
+      // quarantine or replace it while the preview runs.
+      const reader = acquireReader(ctx.root, op.slug, gen.generation, op.operation, 'preview');
       let server;
-      try { server = await vite.startPreview(gen, { port: await vite.freePort(Number(args.port ?? 0)) }); } catch (error) { serveLease(); throw error; }
+      try {
+        server = await vite.startPreview(gen, { port: await vite.freePort(Number(args.port ?? 0)) });
+        commitServing(ctx, op, { generation: gen.generation, role: 'preview', serveToken: serveLease.token, origin: server.origin });
+      } catch (error) { if (server) await server.close(); reader(); serveLease(); throw error; }
       publish();
-      lease(); lease = null; // the serve lease keeps removal away while the immutable build is served
+      lease(); lease = null; // the serve and reader leases keep removal and rebuilds away while it is served
       log(`light: preview ${server.origin}/demo/${op.id}/  generation ${gen.generation}  (Ctrl+C to stop)`);
-      const stop = async () => { try { await server.close(); } finally { serveLease(); process.exit(0); } };
+      const stop = async () => { try { await server.close(); } finally { reader(); serveLease(); process.exit(0); } };
       process.on('SIGINT', stop); process.on('SIGTERM', stop);
       return;
     }
     if (command === 'export') {
       const { exportZip } = await import('./export.mjs');
-      const result = await exportZip(gen, outDir ?? path.join(path.dirname(path.dirname(gen.dir)), 'export', gen.generation), { reuseIdentical: !outDir });
+      // The destination is checked again at the write (it may have changed since planning).
+      const target = outDir ? validateOutput(ctx, op, outDir) : path.join(path.dirname(path.dirname(gen.dir)), 'export', gen.generation);
+      const result = await exportZip(gen, target, { reuseIdentical: !outDir });
       publish();
       log(`light: exported ${result.file} sha256 ${result.sha256} ${result.bytes} B${result.reused ? ' (identical existing file verified)' : ''}`);
       return;
@@ -617,40 +717,105 @@ async function inWorkspace(command, args) {
 }
 
 /**
+ * The serving process's committed token, separate from `current.json` (last prepared by
+ * sync/build/export): `gen/<slug>/serving.json`, written only by the holder of the slug's serve
+ * lease and valid only while that lease (same token) is held. Written atomically; it throws on
+ * failure, so callers write it before the public switch.
+ */
+function commitServing(ctx, op, record) {
+  writeJsonAtomic(path.join(ctx.root, 'gen', op.slug, 'serving.json'), { ...record, operation: op.operation, pid: process.pid, at: new Date().toISOString() });
+}
+
+/** Run one candidate preparation (sync + pinned typecheck) in a child process; resolves its token. */
+function prepareCandidate(seen, deps) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '__candidate', '--deps', deps.dir], { cwd: seen.target, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; let err = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      let message = null;
+      try { message = JSON.parse(out.trim().split('\n').pop()); } catch { /* reported below */ }
+      if (code === 0 && /^[0-9a-f]{16}$/.test(message?.generation ?? '')) return resolve(message.generation);
+      const reported = /^light: ([\w-]+): ([\s\S]*)$/m.exec(err);
+      return reject(Object.assign(new Error(reported ? reported[2].trim() : `candidate preparation exited ${code}: ${err.trim()}`), { code: reported ? reported[1] : 'candidate-failed' }));
+    });
+  });
+}
+
+/**
  * Dev serving transaction. One stable public loopback listener (the front) forwards to the live
- * backend. For every change: under the gen lease re-read the operation and materialize a candidate
- * generation; then gate it (pinned-config typecheck, a fresh backend that prewarms the verified
- * optimizer graph and listens on its own loopback port, the exact route, every selected module
- * compiled, the generation's ZIP). Only then switch the front, publish current.json and close the
- * old backend. Any failure closes the candidate and keeps the old backend, pointer and ZIP live.
+ * backend. For every change:
+ *   1. prepare a candidate generation in a child process (gen lease, operation re-read, single
+ *      snapshot, pinned typecheck), so this event loop keeps forwarding the last good generation;
+ *   2. take a reader lease on the candidate token, verify its bytes, start its own backend and gate
+ *      it with real requests (route, every selected module and stylesheet, public asset bytes, ZIP,
+ *      fresh HMR WebSocket);
+ *   3. commit: write this server's token (serving.json) — every fallible step happens before the
+ *      switch, and a failure closes only the candidate;
+ *   4. switch the front (cannot throw), then check the public origin; if that fails, switch back,
+ *      restore the record and close the candidate;
+ *   5. retire the previous backend after a short drain. Its open HMR sockets close; a Vite page
+ *      then pings the same origin and reloads into the new generation (supported reconnect).
  */
 async function serveDev(ctx, seen, deps, tools, args) {
   const vite = await import('./vite.mjs');
-  const { typecheck } = await import('./typecheck.mjs');
+  const projection = await import('./projection.mjs');
   const serveLease = acquire(ctx.root, `serve-${seen.slug}`, seen.operation, { takeover: { operation: seen.operation }, releaseOnExit: true });
   let front;
   let live = null;
   const candidate = async () => {
-    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true });
-    let prepared;
+    const generation = await prepareCandidate(seen, deps);
+    if (live && generation === live.generation) return null;
+    const reader = acquireReader(ctx.root, seen.slug, generation, seen.operation, 'dev');
+    let backend = null;
     try {
-      currentOp(ctx, seen);
-      prepared = await prepare(ctx, readOp(ctx, seen.slug), deps, tools, { live: live ? [live.generation] : [] });
-    } finally { lease(); }
-    if (live && prepared.synced.generation === live.generation) return null;
-    typecheck(prepared.gen, prepared.tsconfig.config);
-    hook('dev-candidate', { generation: prepared.synced.generation, live: live?.generation ?? null });
-    const backend = await vite.startDev(prepared.gen, { port: 0, clientPort: front.port });
-    try { await vite.probe(backend, prepared.gen); } catch (error) { await backend.close(); throw error; }
-    return { generation: prepared.synced.generation, gen: prepared.gen, backend, publish: prepared.publish };
+      const raw = projection.loadGeneration(ctx, seen.slug, generation);
+      const problem = projection.verifyGeneration(raw.dir, raw.manifest, deps.dir);
+      if (problem) fail('candidate-invalid', `candidate generation ${generation} changed after preparation: ${problem}`);
+      const gen = vite.context(raw, tools);
+      hook('dev-candidate', { generation, live: live?.generation ?? null, dir: raw.dir });
+      backend = await vite.startDev(gen, { port: 0, clientPort: front.port });
+      hook('dev-candidate-started', { generation, dir: raw.dir });
+      await vite.probe(backend, gen);
+      return { generation, gen, backend, reader };
+    } catch (error) {
+      if (backend) await backend.close();
+      reader();
+      throw error;
+    }
   };
-  const adopt = (next) => {
-    front.switchTo(next.backend);
+  const adopt = async (next) => {
+    try {
+      hook('dev-commit', { generation: next.generation });
+      commitServing(ctx, seen, { generation: next.generation, role: 'dev', serveToken: serveLease.token, origin: front.origin });
+    } catch (error) {
+      await next.backend.close();
+      next.reader();
+      throw error;
+    }
     const previous = live;
+    front.switchTo(next.backend);
     live = next;
-    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true });
-    try { next.publish(); } finally { lease(); }
-    return previous ? previous.backend.close() : undefined;
+    try {
+      hook('dev-public', { generation: next.generation });
+      await vite.probePublic(front, next.backend, next.gen);
+    } catch (error) {
+      front.switchTo(previous ? previous.backend : null);
+      live = previous;
+      if (previous) {
+        try { commitServing(ctx, seen, { generation: previous.generation, role: 'dev', serveToken: serveLease.token, origin: front.origin }); } catch (restoreError) {
+          console.error(`light: could not restore ${path.join(ctx.root, 'gen', seen.slug, 'serving.json')} (${restoreError.message}); the server still serves ${previous.generation}`);
+        }
+      }
+      await next.backend.close();
+      next.reader();
+      throw error;
+    }
+    if (previous) {
+      setTimeout(() => { previous.backend.close().catch(() => {}).finally(() => previous.reader()); }, 2000).unref();
+    }
   };
   try {
     front = await vite.startFront(Number(args.port ?? 0));
@@ -697,7 +862,7 @@ async function serveDev(ctx, seen, deps, tools, args) {
   schedule();
   log(`light: dev ${front.origin}/demo/${seen.id}/  generation ${live.generation}  (Ctrl+C to stop)`);
   const stop = async () => {
-    try { await live.backend.close(); await front.close(); } finally { serveLease(); process.exit(0); }
+    try { await live.backend.close(); await front.close(); } finally { live.reader(); serveLease(); process.exit(0); }
   };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
@@ -711,7 +876,7 @@ export async function main(argv) {
     case 'list': return list(args);
     case 'remove': return remove(args);
     case 'restore': return restore(args);
-    case 'install': case 'sync': case 'dev': case 'build': case 'preview': case 'export': case 'typecheck':
+    case 'install': case 'sync': case 'dev': case 'build': case 'preview': case 'export': case 'typecheck': case '__candidate':
       return inWorkspace(command, args);
     default:
       fail('usage', 'usage: npm run light -- new <slug> "<Title>" [object|character] | open <id> | list | remove <slug> | restore <slug> | install | sync | dev | build | preview | export | typecheck');

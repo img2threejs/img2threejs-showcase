@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync, appendFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { createSourceArchive, filesBelow, sourceCatalog } from '../../scripts/source-archives.mjs';
@@ -144,6 +144,10 @@ test('sync never reuses a generation whose bytes no longer match its manifest', 
   assert.deepEqual(readFileSync(victim), good, 'tampered generation was reused');
 });
 
+const currentToken = () => JSON.parse(readFileSync(path.join(fx.root, 'gen/zoom-lens/current.json'), 'utf8')).generation;
+/** The running server's committed token (written before every public switch). */
+const servingToken = () => JSON.parse(readFileSync(path.join(fx.root, 'gen/zoom-lens/serving.json'), 'utf8')).generation;
+
 function serve(command, scenario = null) {
   return new Promise((resolve, reject) => {
     const entry = scenario ? [harness, JSON.stringify(scenario)] : [cli];
@@ -233,7 +237,9 @@ test('dev: an edit publishes a new validated generation; the served one is never
   const genRoot = path.join(fx.root, 'gen/zoom-lens');
   const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
   try {
-    const first = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
+    // The dev server's committed token (serving.json), not the last prepared pointer (current.json).
+    const first = servingToken();
+    const prepared = currentToken();
     const served = path.join(genRoot, 'generations', first, 'serve/src/demos/zoom-lens/parts.ts');
     const before = readFileSync(served);
     // A real export (a comment would be stripped by the TS transform and never be observable).
@@ -245,7 +251,8 @@ test('dev: an edit publishes a new validated generation; the served one is never
     }
     assert.ok(body.includes('hmr edit 379'), `edit not adopted: ${server.log()}`);
     assert.deepEqual(readFileSync(served), before, 'previous generation bytes changed in place');
-    assert.notEqual(JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation, first);
+    assert.notEqual(servingToken(), first, 'the adopted generation was not committed as the served token');
+    assert.equal(currentToken(), prepared, 'dev relabelled the last prepared pointer (current.json)');
   } finally { await stop(server); }
 });
 
@@ -266,7 +273,6 @@ test('dev: an invalid edit is reported and the last good generation keeps being 
   } finally { writeFileSync(file, saved); await stop(server); }
 });
 
-const currentToken = () => JSON.parse(readFileSync(path.join(fx.root, 'gen/zoom-lens/current.json'), 'utf8')).generation;
 async function snapshot(origin) {
   const page = await fetch(`${origin}/demo/zoom-lens/`);
   const zip = Buffer.from(await (await fetch(`${origin}/source/zoom-lens.zip`)).arrayBuffer());
@@ -280,12 +286,14 @@ test('dev: a type-invalid edit fails a later gate; the same listener keeps the t
   const saved = readFileSync(file);
   try {
     const good = currentToken();
+    const served = servingToken();
     const before = await snapshot(server.origin);
     assert.equal(before.status, 200);
     appendFileSync(file, "\nexport const typeProbe379: number = 'not a number';\n");
     for (let i = 0; i < 150 && !/candidate rejected/.test(server.log()); i++) await new Promise((r) => setTimeout(r, 200));
     assert.match(server.log(), /candidate rejected \(typecheck\)[\s\S]*TS2322[\s\S]*still serving last good generation/);
     assert.equal(currentToken(), good, 'current token moved to a rejected candidate');
+    assert.equal(servingToken(), served, 'served token moved to a rejected candidate');
     const after = await snapshot(server.origin);
     assert.deepEqual({ ...after }, { ...before }, 'served page, module or ZIP changed after a rejected candidate');
     assert.ok(!after.parts.includes('typeProbe379'));
@@ -299,27 +307,143 @@ test('dev: a candidate failing at startup/validation keeps the working listener;
   const saved = readFileSync(file);
   try {
     const good = currentToken();
+    const served = servingToken();
     const before = await snapshot(server.origin);
     appendFileSync(file, "\nexport const startupProbe379 = 'rejected candidate';\n");
     for (let i = 0; i < 150 && !/candidate rejected/.test(server.log()); i++) await new Promise((r) => setTimeout(r, 200));
     assert.match(server.log(), /candidate rejected \(injected\).*still serving last good generation/);
     assert.equal(currentToken(), good);
+    assert.equal(servingToken(), served);
     assert.deepEqual(await snapshot(server.origin), before);
   } finally { writeFileSync(file, saved); await stop(server); }
   // Positive control: without the injected failure the same edit is handed over on one stable address.
   const live = await serve('dev');
   try {
-    const first = currentToken();
+    const first = servingToken();
+    // While the candidate is prepared and adopted, the established origin keeps answering 200.
+    const statuses = [];
+    let polling = true;
+    const poller = (async () => {
+      while (polling) {
+        try { statuses.push((await fetch(`${live.origin}/demo/zoom-lens/`)).status); } catch (error) { statuses.push(error.message); }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    })();
     appendFileSync(file, "\nexport const handoverProbe379 = 'adopted';\n");
     let body = '';
     for (let i = 0; i < 150 && !body.includes('handoverProbe379'); i++) {
       await new Promise((r) => setTimeout(r, 200));
       body = await (await fetch(`${live.origin}/src/demos/zoom-lens/parts.ts`)).text();
     }
+    polling = false;
+    await poller;
     assert.ok(body.includes('handoverProbe379'), live.log());
-    assert.notEqual(currentToken(), first);
+    assert.notEqual(servingToken(), first);
+    assert.ok(statuses.length > 10 && statuses.every((status) => status === 200), `origin not continuously 200 during adoption: ${[...new Set(statuses)].join(', ')}`);
     assert.equal((await fetch(`${live.origin}/demo/zoom-lens/`)).status, 200);
   } finally { writeFileSync(file, saved); await stop(live); }
+});
+
+const waitFor = async (predicate, tries = 150) => { for (let i = 0; i < tries && !(await predicate()); i++) await new Promise((r) => setTimeout(r, 200)); };
+const leaseDirs = () => readdirSync(path.join(fx.root, 'locks')).filter((name) => name.endsWith('.lock'));
+
+test('dev: a commit failure after every candidate gate (serving record not writable) keeps the established token, page, module and ZIP', async () => {
+  // Real fault, no hook: the generation metadata directory is made read-only after the server is up.
+  const server = await serve('dev');
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const saved = readFileSync(file);
+  const genDir = path.join(fx.root, 'gen/zoom-lens');
+  try {
+    const served = servingToken();
+    const prepared = currentToken();
+    const before = await snapshot(server.origin);
+    assert.equal(before.status, 200);
+    chmodSync(genDir, 0o500);
+    appendFileSync(file, "\nexport const commitProbe379 = 'validated but not committed';\n");
+    await waitFor(() => /candidate rejected/.test(server.log()));
+    assert.match(server.log(), /candidate rejected \(EACCES\)[\s\S]*still serving last good generation/);
+    chmodSync(genDir, 0o700);
+    assert.equal(servingToken(), served, 'served token moved');
+    assert.equal(currentToken(), prepared, 'prepared pointer moved');
+    const after = await snapshot(server.origin);
+    assert.deepEqual(after, before, 'public origin serves a generation that was never committed');
+    assert.ok(!after.parts.includes('commitProbe379'));
+    // Positive control: with the record writable again the next edit is committed and served.
+    appendFileSync(file, "\nexport const commitProbe379b = 'committed';\n");
+    await waitFor(async () => (await (await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).text()).includes('commitProbe379b'));
+    assert.ok((await (await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).text()).includes('commitProbe379b'), server.log());
+    assert.notEqual(servingToken(), served);
+  } finally { chmodSync(genDir, 0o700); writeFileSync(file, saved); await stop(server); }
+  assert.deepEqual(leaseDirs(), [], 'leases left after a clean stop');
+});
+
+test('dev: a candidate whose public asset bytes differ from its generation is rejected; the old origin keeps serving', async () => {
+  // Harness only: corrupt the candidate generation's asset after its backend started (second candidate).
+  const server = await serve('dev', { corruptAt: { point: 'dev-candidate-started', file: 'assets/references/zoom-lens.webp', skip: 1 } });
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const saved = readFileSync(file);
+  try {
+    const served = servingToken();
+    const before = await snapshot(server.origin);
+    const asset = sha(Buffer.from(await (await fetch(`${server.origin}/references/zoom-lens.webp`)).arrayBuffer()));
+    assert.equal(asset, sha(readFileSync(path.join(tree, 'public/references/zoom-lens.webp'))));
+    appendFileSync(file, "\nexport const assetProbe379 = 'rejected';\n");
+    await waitFor(() => /candidate rejected/.test(server.log()));
+    assert.match(server.log(), /candidate rejected \(candidate-invalid\): asset \/references\/zoom-lens.webp differs/);
+    assert.equal(servingToken(), served);
+    assert.deepEqual(await snapshot(server.origin), before);
+    assert.equal(sha(Buffer.from(await (await fetch(`${server.origin}/references/zoom-lens.webp`)).arrayBuffer())), asset);
+  } finally { writeFileSync(file, saved); await stop(server); }
+});
+
+test('dev: a failure after the public switch is rolled back to the established backend and token', async () => {
+  const server = await serve('dev', { failAt: { point: 'dev-public', skip: 1 } });
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const saved = readFileSync(file);
+  try {
+    const served = servingToken();
+    const before = await snapshot(server.origin);
+    appendFileSync(file, "\nexport const rollbackProbe379 = 'rolled back';\n");
+    await waitFor(() => /candidate rejected/.test(server.log()));
+    assert.match(server.log(), /candidate rejected \(injected\).*still serving last good generation/);
+    assert.equal(servingToken(), served, 'served token not restored');
+    assert.deepEqual(await snapshot(server.origin), before);
+  } finally { writeFileSync(file, saved); await stop(server); }
+});
+
+test('candidate probe requests every selected stylesheet and public asset and opens a fresh HMR socket', async () => {
+  const projection = await import('../../scripts/light/projection.mjs');
+  const vite = await import('../../scripts/light/vite.mjs');
+  const tools = await vite.loadTools(repo);
+  const gen = vite.context(projection.loadGeneration({ root: fx.root }, 'zoom-lens', currentToken()), tools);
+  const requestLog = [];
+  const backend = await vite.startDev(gen, { port: 0, requestLog });
+  let upgrades = 0;
+  backend.server.httpServer.on('upgrade', () => { upgrades += 1; });
+  try { await vite.probe(backend, gen); } finally { await backend.close(); }
+  for (const css of Object.keys(gen.manifest.serve).filter((name) => name.endsWith('.css'))) {
+    assert.ok(requestLog.some((line) => line.startsWith(`GET /${css}`)), `stylesheet ${css} not requested: ${requestLog.join(' ')}`);
+  }
+  assert.ok(Object.keys(gen.manifest.serve).some((name) => name.endsWith('.css')), 'fixture has no stylesheet');
+  for (const route of Object.keys(gen.manifest.assets)) assert.ok(requestLog.includes(`GET ${route}`), `asset ${route} not requested`);
+  assert.ok(Object.keys(gen.manifest.assets).length > 0, 'fixture has no public asset');
+  assert.ok(upgrades >= 1, 'no HMR WebSocket was opened');
+});
+
+test('sync never adopts or writes into an unmarked generated directory', () => {
+  const own = makeDonor();
+  assert.equal(light(own, ['open', 'zoom-lens', '--no-install']).status, 0);
+  const ownTree = path.join(own.root, 'trees/zoom-lens');
+  const unmarked = path.join(own.root, 'gen/zoom-lens');
+  mkdirSync(unmarked);
+  const r = lightIn(ownTree, ['sync', ...deps]);
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /gen-foreign/);
+  assert.deepEqual(readdirSync(unmarked), [], 'a marker or child was written into an unmarked directory');
+  // Positive control: once it is moved aside, sync creates its own marked tree.
+  renameSync(unmarked, path.join(own.parent, 'unmarked-moved'));
+  assert.equal(lightIn(ownTree, ['sync', ...deps]).status, 0);
+  assert.ok(existsSync(path.join(unmarked, 'owner.json')));
 });
 
 test('remove refuses while edits exist and retains the workspace and owned generated data once clean', () => {
