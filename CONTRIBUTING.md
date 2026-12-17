@@ -180,34 +180,46 @@ and safety-scanner changes require the existing owner's review.
 
 The full checkout carries every exhibit (hundreds of MB). A light workspace materializes only the
 demo you are editing plus the small viewer framework, from the first byte, in a private sparse
-worktree next to your clone. Your clone, its branches, config, index and other worktrees are never
-written.
+worktree under one private root in your account home. Your clone, its branches, config, index and
+other worktrees are never written.
 
 ```bash
 # from your existing, complete clone (any checkout of it)
 npm run light -- new rubber-duck "Rubber Duck" object   # scaffold a new demo (runs the normal scaffold)
 npm run light -- open zoom-lens                         # or edit one existing demo
 npm run light -- list                                   # workspaces, branches, recovery hints
-cd ../img2threejs-showcase.light/trees/rubber-duck      # path printed by the command
-npm run light:dev                                       # selected demo only, http://127.0.0.1:<port>/demo/<id>/
-npm run light:build && npm run light:preview            # production build of the same demo
+cd ~/.img2threejs-light-<n>/trees/rubber-duck          # path printed by the command
+npm run light:dev                                       # builds, then serves that snapshot: http://127.0.0.1:<port>/demo/<id>/
+#   after edits: Ctrl+C, run npm run light:dev again, reload the printed URL
+npm run light:build && npm run light:preview            # serve an existing verified build of the current files
 npm run light:export -- --out ~/Desktop                 # the same portable source ZIP as the gallery's
-npm run light:sync                                      # re-project after edits outside dev
+npm run light:sync                                      # optional preparation; never changes a running server
 cd -                                                    # back to your clone (remove/list run there)
 npm run light -- remove rubber-duck                     # refuses if anything is unsaved; retains, never deletes
 ```
 
-- **Where things live.** `<clone>.light/` (override with `--root <dir>` on the same volume):
-  `store.git` (private Git admin whose object files are hardlinks of your clone's — no copy, no
-  alternates, no fetch), `trees/<slug>` (your worktree, branch `light/<slug>`), `deps/` (one
-  `npm ci` per lockfile), `gen/` (served generations, build output, caches). Nothing is written in
-  your clone, `public/`, `dist/` or `.release/`.
+- **Where things live.** One private root per clone, derived and never configurable:
+  `<account home>/.img2threejs-light-<inode of the clone's .git>` (the home comes from the OS user
+  record, not `$HOME`). `--root`, `--path` and `IMG2_LIGHT_ROOT` are refused, even when they name
+  that location. Its schema-2 `namespace.json` records the clone's path, device, inode, birth time
+  and owner, so a linked worktree of the same clone finds the same root, a different clone never
+  inherits it, and a clone moved on the same volume is refused ("move the clone back"; there is no
+  automatic rebind). Inside: `store.git` (private Git admin whose object files are hardlinks of your
+  clone's — no copy, no alternates, no fetch), `trees/<slug>` (the only workspace location, branch
+  `light/<slug>`), `deps/` (one `npm ci` per lockfile), `gen/` (generations, build output, caches).
+  Nothing is written in your clone, `public/`, `dist/` or `.release/`. A `<clone>.light` sibling made
+  by the earlier tool is reported and left alone; that tool's roots are not opened by this one.
+- **Your commits live in that root.** Workspace branches exist only in the private store: deleting
+  the root deletes them. Hardlinked objects keep their disk space after your clone repacks, and
+  generations/builds accumulate per edit and restart until you delete them yourself.
 - **Committing.** Commit in the workspace as usual. New files outside the selected paths need
   `git add --sparse <path>`. Branches stay in the private store after `remove`; to publish one,
   add a remote to the store explicitly (`git --git-dir <root>/store.git remote add ...`) — nothing
   is inherited from your clone.
 - **Prerequisites (clean refusals, no fallbacks).** A complete local clone (not shallow, partial
-  or `--shared`/alternates), SHA-1 objects, and the light root on the same filesystem as the clone.
+  or `--shared`/alternates, including a leftover `.promisor` pack or `shallow` file), SHA-1 objects,
+  owned by you, and your account home on the same volume as the clone. The base and every object it
+  needs are proven present in the clone before anything is created.
   `--no-install` skips dependencies and works in a clean clone with no `node_modules`: `open`
   then uses the finite pre-install selection pinned in `eligibility.json` and verifies every
   selected byte against its recorded SHA-256 (no TypeScript needed). Run `npm run light -- install`
@@ -252,14 +264,14 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   eligible. Other families — shared-helper, generated/public-data, robot, PixiJS, lens studio,
   standalone HTML and npm-workspace interiors — are refused with a reason code until their adapter
   is proven; use the full checkout for those.
-- **Reservations.** The root is validated before anything is created (it may not overlap your
-  clone, its `.git`, any registered worktree or their admin directories), and `list` never writes.
+- **Reservations.** The root is validated before anything is created (the home may not be inside
+  your clone, its `.git`, any registered worktree or their admin directories), and `list` never writes.
   Each operation reserves its canonical workspace path and its branch (default or `--branch`) under
   locks shared by every contender; a loser leaves no record, branch or directory.
 - **Interruptions.** Every step is journaled; the first journal record is written before the
   store snapshot, and the slug lease itself records the request, so even an interruption before
   the first record is listed. After a crash `npm run light -- list` prints the exact
-  `--resume <operationId>` command (with `--root/--base/--branch/--path`); resume only continues an
+  `--resume <operationId>` command (with `--base/--branch`); resume only continues an
   identical request after re-checking the exact per-tree registration, branch tip, base and (for
   `new`) the scaffold's recorded output bytes, and never adopts a path containing unknown files.
 - **Leases.** `list` also prints every lease (`locks/<name>.lock`) with its owner and state.
@@ -284,28 +296,31 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   record.
   Delete retained trees yourself when you no longer need them. A running
   `light:dev`/`light:preview`, a build or `light:sync` for that workspace blocks removal.
-- **Generations.** `light:sync` publishes an immutable, content-addressed generation from one
-  snapshot of the selected inputs (each file read once; the served view and the ZIP come from the
-  same bytes, and the inputs are compared with the disk again before the generation is admitted).
-  The archiver and its templates come from the pinned base. `gen/<slug>/current.json` names the
-  generation last prepared by sync/build/export; a running server's committed token is
-  `gen/<slug>/serving.json`, and each server holds a reader lease on its exact generation (preview:
-  its exact build output), so no sync or build quarantines or replaces data it is serving. An
-  existing generation is reused only if every byte still matches its manifest (otherwise it is
-  quarantined and rebuilt). In `light:dev` the address stays the same: an edit builds a candidate
-  generation in a separate process (the server keeps answering meanwhile) that must typecheck,
-  start, and answer real requests for its route, every selected module and stylesheet, the exact
-  bytes of its public assets, its ZIP and a fresh HMR WebSocket. Only then is its token committed
-  (`serving.json`) and the address switched; the public origin is checked again and switched back if
-  that fails. Any failure keeps the last good generation, its token, page, modules and ZIP, and
-  prints the error. Open pages keep their old HMR socket until the previous backend closes (about
-  two seconds after the switch); the Vite client then reconnects to the same address and reloads
-  into the new generation — reload by hand if a page does not.
+- **Generations.** Every command plans generation `G` from one snapshot of the selected inputs
+  (each file read once; working bytes win, staged and unstaged; a deleted selected file is an
+  error), so the served view and the ZIP come from the same bytes. There is no shared "current"
+  pointer: each command reports the `G` it used. An existing generation or build is reused only if
+  every byte still matches (otherwise it is quarantined, never deleted, and rebuilt).
+- **Manual restart (dev and preview).** `light:dev` syncs, typechecks and builds `G`, verifies the
+  build (module graph, both stylesheets, selected WebP and `NOTICE.txt` by their actual hashed
+  URLs, ZIP regenerated from `G`), reads every response once into memory, and only then binds
+  `127.0.0.1` (`--port 0` or one exact port, no retry). It answers 503 until a self-check through
+  the same handler passes, then prints
+  `light: dev http://127.0.0.1:<port>/demo/<id>/ generation <G> run <R> zip <sha256>`.
+  `GET /__light/ready` returns `{id, role, generation, run, manifestSha256, zipSha256}` and every
+  response carries `X-Light-Generation`/`X-Light-Run`. The server never reads the disk again: there
+  is no watcher, hot reload or WebSocket, and later `sync`/`build`/`export` runs (even of the same
+  workspace) cannot change what it serves. After edits stop it (Ctrl+C; INT, TERM and HUP close it
+  and release its claim), run it again — a new run id `R` — and reload. A failed start (type error,
+  missing file, occupied port, failed check) prints the reason and serves nothing.
+  `light:preview` serves the existing verified build of the current files the same way, or refuses
+  with "run npm run light:build". Only one server per workspace runs at a time.
 - **Export.** `light:export -- --out <dir>` refuses destinations inside your clone, its
   worktrees, the workspace or the light root (checked when planned and again at the write, and
   only while the clone is still the recorded one), and never overwrites an existing ZIP.
-- **Scope.** The dev/preview servers bind to loopback and serve exactly the selected files; every
-  other path is a 404. This controls what trusted project code is served — it is not a sandbox for
+- **Scope.** The dev/preview servers bind to loopback and serve exactly the selected build's files
+  for GET/HEAD on exact paths (no query, encoding or directory listing, `Host` 127.0.0.1 or
+  localhost); every other path is a 404. This controls what trusted project code is served — it is not a sandbox for
   untrusted packages.
 
 ## What gets a submission approved

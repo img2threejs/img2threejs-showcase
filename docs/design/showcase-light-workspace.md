@@ -11,8 +11,9 @@ does and what it does not yet prove.
 | CLI | `scripts/light/workspace.mjs` | `new/open/list/remove` from a clone; `install/sync/dev/build/preview/export/typecheck` inside a workspace. Built-in modules until deps exist. |
 | Private Git | `scripts/light/git-store.mjs` | Sandboxed Git env, clone identity (common-dir device+inode), hardlink-only object snapshot, locks, fsynced journal, no-checkout worktree + literal per-worktree sparse patterns, guarded removal. |
 | Selection | `scripts/light/selection.mjs`, `framework.json`, `eligibility.json` | Literal catalog AST, finite import/URL graph, typed descriptor per id, host/registry projection by exact AST anchors. |
-| Generations | `scripts/light/projection.mjs` | Content-addressed serve/authored/asset copies from one input snapshot; `current.json` = last prepared; servers commit `serving.json` and hold reader leases; previous good generation kept. |
-| Serving | `scripts/light/vite.mjs` | `configFile:false`, `publicDir:false`, private cache, prewarmed optimizer, exact dev allow gate, emitted preview allow-set, load/resolve guards. |
+| Generations | `scripts/light/projection.mjs` | Content-addressed serve/authored/asset copies from one input snapshot; no shared pointer file, each command uses the G it planned; previous generations kept. |
+| Build | `scripts/light/vite.mjs` | Build only: `configFile:false`, `envFile:false`, `publicDir:false`, private cache, no source maps, load/resolve guards; verifies WebP, URL assets (NOTICE) by digest and hashed name, both stylesheets, ZIP. No Vite dev server or optimizer. |
+| Serving | `scripts/light/static.mjs` | One verified build sealed in memory; loopback listener, 503 until a nonce self-check passes, exact GET/HEAD routes, readiness tuple. Dev and preview share it. |
 | Export | `scripts/light/export.mjs` | Unchanged `createSourceArchive` over the generation's authored inputs. |
 | Browser | `src/light/*` | Entry reading `data-light-id`, local `/source/<id>.zip` provider, typed contract. |
 | Tests | `tests/light/*` | Synthetic remote-less donors; git lifecycle, selection, delivery. |
@@ -96,11 +97,8 @@ store (real path, selected closure versions, lock digest) and the base's `tsconf
 compiler reads that pinned config, not the live file). A different store or tool is therefore a
 different token, never a replacement at the same path; a corrupt token that may be live is
 refused rather than quarantined underneath its server. Commands hold the token returned by their
-own sync and publish `current.json` (the generation *last prepared*) only after their own gates
-pass (sync; typecheck + build; export; preview listening). A server's committed token is separate:
-`gen/<slug>/serving.json`, written only by the serve-lease holder, plus a reader lease
-(`read-<slug>-<token>-*`) on its exact generation (preview: its exact build output). Sync never
-quarantines a generation and build never quarantines an output while a reader lease holds it.
+own sync; there is no `current.json`, `serving.json` or reader lease (superseded by e9273: a
+server holds its sealed bytes in memory, so moving a generation or build aside cannot change it).
 Each generation is planned from one snapshot of its inputs (every file read once; descriptor,
 served view and authored archive inputs derive from the same bytes), compared with the disk again
 before materialization (retried, then refused). The archiver, its templates and package metadata
@@ -113,22 +111,35 @@ the staging tree equals that set, rename into place, then write separate evidenc
 (`<out>.evidence.json`: manifest and ZIP digests for the token). Reuse requires that evidence, the
 manifest's id/route, and a ZIP equal to one regenerated from the generation's authored inputs.
 
-**Dev serving transaction.** One stable public loopback listener forwards HTTP and WebSocket
-upgrades to the live backend. For each change a candidate generation is prepared in a child
-process (gen lease, operation re-read, snapshot, pinned-config typecheck), so the serving event
-loop never blocks. The server then takes a reader lease on the candidate token, re-verifies its
-bytes, starts a fresh Vite backend on its own loopback port with the verified optimizer graph
-prewarmed, and gates it with real requests: the exact route, every selected module and stylesheet
-through the candidate's transform pipeline, every selected public asset compared with the
-generation's digest, the generation's ZIP, and a fresh HMR WebSocket (`connected`). Commit: the
-token is written to `serving.json` *before* the switch (any failure closes only the candidate);
-the switch itself cannot throw; the public origin is then checked (route, the candidate's own
-transformed entry and ZIP, a page-style HMR connection with the client's token and Origin) and
-switched back with the record restored if that fails. The previous backend is closed after a
-two-second drain; its open HMR sockets then close and the Vite client pings the same origin and
-reloads into the new generation (supported reconnect; not a transparent socket migration). The
-watch set is refreshed from the adopted descriptor. Any failure keeps the old backend, token,
-page, modules and ZIP live.
+**Manual-restart serving (e9273; supersedes the live dev transaction).** `light:dev` takes the
+slug's serve claim (tried once), then the generation guard; plans G from the current author bytes,
+typechecks, builds or reuses a verified build of G, reads each emitted response once and checks
+those buffers against the manifest, then releases the guard. Preview does the same but only
+accepts an existing verified build of the current G (otherwise "run light:build"). The listener
+binds `127.0.0.1` directly (port 0 or one exact port, no retry), answers 503 until a self-check
+with a startup-only nonce has fetched every route through the same handler (bytes, MIME, G/R
+headers, readiness tuple, denials), then exposes the map and prints
+`light: <role> <origin>/demo/<id>/ generation <G> run <R> zip <sha256>`. `GET /__light/ready`
+returns `{id, role, generation, run, manifestSha256, zipSha256}`; the run id is fresh per start
+and is not a credential. Exact GET/HEAD paths only (no query, percent-encoding, dot or empty
+segments), Host `127.0.0.1:<port>` or `localhost:<port>` (else 421), `/demo/<id>` without slash is
+404, upgrades and CONNECT are dropped, every response is `no-store`. INT, TERM and HUP close the
+listener (all connections) before releasing the claim. Nothing reads the disk after sealing, so a
+B′ sync/build/export while A runs cannot change A; after edits the author stops and restarts.
+The watcher, candidate child, front proxy, switch/rollback/drain, HMR probes, optimizer,
+`serving.json`, `current.json` and reader leases are removed.
+
+**Placement (e9273 S2).** One private root per clone: `<OS-record account home>/.img2threejs-light-<inode
+of the common dir>`, same volume as the clone. Schema-2 `namespace.json` binds the common-dir path,
+device, inode, birth time (ns), owner uid, root path and a namespace UUID. A moved clone is refused
+(no rebind); schema-1 roots are legacy and refused; another exact-name slot (`^\.img2threejs-light-[0-9]+$`)
+recording this clone's path, or an unreadable one, blocks allocation. `--root`, `--path` and
+`IMG2_LIGHT_ROOT` are refused even when equal; `trees/<slug>` is the only destination. The donor
+preflight (promisor pack marker, shallow file, grafts, owner, object volume, base connectivity
+against the donor itself) completes before the root is opened. Tests inject a disposable home
+through `tests/light/harness.mjs` only. The benchmark's light side is a documented boundary (exit
+4, nothing written) until its dedicated gate.
+
 Export destinations are validated before any write and again at the write, against the donor's
 and the private store's registrations as well as the root and workspace; a donor that is no
 longer the recorded clone (device/inode) or whose ownership cannot be resolved is a refusal.
