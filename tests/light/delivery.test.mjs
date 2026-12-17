@@ -166,6 +166,23 @@ test('dev: an edit publishes a new validated generation; the served one is never
   } finally { await stop(server); }
 });
 
+test('dev: an invalid edit is reported and the last good generation keeps being served', async () => {
+  const server = await serve('dev');
+  const genRoot = path.join(fx.root, 'gen/zoom-lens');
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const saved = readFileSync(file);
+  try {
+    const good = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
+    // Positive control: the selected module is served now.
+    assert.equal((await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).status, 200);
+    unlinkSync(file);
+    for (let i = 0; i < 100 && !/still serving last good generation/.test(server.log()); i++) await new Promise((r) => setTimeout(r, 200));
+    assert.match(server.log(), /selected-file-missing.*still serving last good generation/);
+    assert.equal((await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).status, 200, 'last good generation no longer served');
+    assert.equal(JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation, good);
+  } finally { writeFileSync(file, saved); await stop(server); }
+});
+
 test('remove refuses while edits exist and removes owned generated data once clean', () => {
   let r = light(fx, ['remove', 'zoom-lens']);
   assert.notEqual(r.status, 0);

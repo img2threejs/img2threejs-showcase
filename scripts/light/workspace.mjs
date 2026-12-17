@@ -401,14 +401,15 @@ async function inWorkspace(command, args) {
     if (command === 'preview') await vite.buildSelected(gen);
     const port = await vite.freePort(Number(args.port ?? 0));
     let server = command === 'dev' ? await vite.startDev(gen, { port }) : await vite.startPreview(gen, { port });
-    log(`light: ${command} ${server.origin}/demo/${op.id}/  generation ${gen.generation}  (Ctrl+C to stop)`);
     if (command === 'dev') {
+      // Watch before announcing the URL, so no edit made after the announcement can be missed.
       watchGenerations(op, gen, async (next) => {
         await server.close();
         server = await vite.startDev(next, { port });
         return server;
       }, { ctx, depsDir, tools, context });
     }
+    log(`light: ${command} ${server.origin}/demo/${op.id}/  generation ${gen.generation}  (Ctrl+C to stop)`);
     const stop = async () => { try { await server.close(); } finally { serveLock(); process.exit(0); } };
     process.on('SIGINT', stop); process.on('SIGTERM', stop);
   } else fail('usage', `unknown command ${command}`);
@@ -424,10 +425,7 @@ function watchGenerations(op, initial, swap, { ctx, depsDir, tools, context }) {
   const watched = new Set([...op.paths, ...(op.extraFiles ?? []), ...initial.manifest.descriptor.editableInputs]);
   let current = initial.generation;
   let timer = null; let running = Promise.resolve();
-  watch(op.target, { recursive: true }, (_event, name) => {
-    if (!name) return;
-    const rel = name.split(path.sep).join('/');
-    if (!watched.has(rel) && !rel.startsWith(`src/demos/${op.id}/`) && !rel.startsWith('public/')) return;
+  const schedule = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       running = running.then(async () => {
@@ -442,7 +440,15 @@ function watchGenerations(op, initial, swap, { ctx, depsDir, tools, context }) {
         }
       });
     }, 150);
+  };
+  watch(op.target, { recursive: true }, (_event, name) => {
+    if (!name) return;
+    const rel = name.split(path.sep).join('/');
+    if (!watched.has(rel) && !rel.startsWith(`src/demos/${op.id}/`) && !rel.startsWith('public/')) return;
+    schedule();
   });
+  // One reconcile pass after the watcher exists: catches edits between the initial sync and now.
+  schedule();
 }
 
 export async function main(argv) {
