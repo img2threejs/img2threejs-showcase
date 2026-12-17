@@ -6,7 +6,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, symlinkSync
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { light, lightHooked, lightIn, makeDonor, must, repo } from './fixture.mjs';
+import { light, lightHooked, lightIn, makeDonor, must, repo, sh } from './fixture.mjs';
 
 const opPath = (fx, slug) => path.join(fx.root, 'ops', `${slug}.json`);
 const readOp = (fx, slug) => JSON.parse(readFileSync(opPath(fx, slug), 'utf8'));
@@ -237,4 +237,15 @@ test('install is serialized with retirement and re-reads the record under its le
   const ok = lightIn(tree, ['install', '--deps', repo]);
   assert.equal(ok.status, 0, ok.out);
   assert.equal(readOp(fx, 'zoom-lens').depsDir, repo);
+});
+
+test('benchmark evidence is written only to an owned external path', () => {
+  const fx = makeDonor();
+  const bench = path.join(repo, 'scripts/light/benchmark.mjs');
+  for (const out of [path.join(fx.donor, 'bench-out'), path.join(repo, '.light-bench-out')]) {
+    const r = sh(process.execPath, [bench, '--donor', fx.donor, '--sha', fx.base, '--runs', '1', '--out', out], fx.donor);
+    assert.equal(r.status, 64, r.out);
+    assert.match(r.out, /overlaps/);
+    assert.ok(!existsSync(out), `${out} was created`);
+  }
 });

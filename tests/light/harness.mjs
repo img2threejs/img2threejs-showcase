@@ -8,7 +8,7 @@
 //   lateWrite: "<text>"              ... and append <text> through those old handles at retire-after-move
 //   runAt: { point, args, cwd, log } run the CLI to completion in a child at that point (a barrier)
 //   failAt: { point, skip }          throw an injected failure at that point after <skip> passes
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, fstatSync, openSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,4 +41,8 @@ if (store.testHooks) {
 const { run } = await import('../../scripts/light/workspace.mjs');
 // Older code without run(): fall back to its main so red runs exercise the same CLI contract.
 if (run) await run(argv);
-else process.exit(spawnSync(process.execPath, [cli, ...argv], { stdio: 'inherit' }).status ?? 1);
+else {
+  const child = spawn(process.execPath, [cli, ...argv], { stdio: 'inherit' });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
+  child.on('exit', (code) => process.exit(code ?? 1));
+}

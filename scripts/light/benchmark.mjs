@@ -14,7 +14,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gitEnv } from './git-store.mjs';
+import { canonicalPath, donorIdentity, donorOwnedPaths, gitEnv, inside } from './git-store.mjs';
+import { toolRoot } from './selection.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -60,8 +61,13 @@ function main() {
   if (!sha || !outArg) die(64, '--sha and --out are required');
   if (!/^[0-9a-f]{40}$/.test(sha)) die(2, `--sha must be a full commit id, got ${sha}`);
   if (!(runs >= 1) || !(maxBytes > 0)) die(64, '--runs and --max-bytes must be positive');
-  const out = path.resolve(outArg);
+  const out = canonicalPath(outArg).canonical;
   if (existsSync(out)) die(64, `${out} exists; choose a fresh directory`);
+  // Evidence goes only to an owned external path: never inside the donor, its registered
+  // worktrees/admin dirs, or the tool checkout.
+  for (const owned of [...donorOwnedPaths(donorIdentity(donor)), toolRoot]) {
+    if (inside(out, owned) || inside(owned, out)) die(64, `--out ${out} overlaps ${owned}; choose a directory outside the clone and its worktrees`);
+  }
   // Exact SHA must exist in the donor as a commit; no fetch.
   const resolved = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`], { cwd: donor, env: gitEnv(), encoding: 'utf8' });
   if (resolved.status !== 0 || resolved.stdout.trim() !== sha) die(2, `sha mismatch: ${sha} is not a commit in ${donor}`);

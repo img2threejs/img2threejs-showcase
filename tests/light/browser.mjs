@@ -17,6 +17,11 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const workspace = path.resolve(arg('--workspace'));
 const out = path.resolve(arg('--out'));
 const mode = arg('--mode', 'dev');
+// Evidence goes only to an owned external path: never inside the workspace or the tool checkout.
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+for (const owned of [workspace, repoRoot]) {
+  if (out === owned || out.startsWith(owned + path.sep) || owned.startsWith(out + path.sep)) throw new Error(`--out ${out} overlaps ${owned}; choose an external directory`);
+}
 if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} is not empty`);
 mkdirSync(out, { recursive: true });
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/light/workspace.mjs');
