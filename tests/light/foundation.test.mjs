@@ -1,7 +1,7 @@
 // e9273 repair 1 (review 2ee6b822): the four reproduced foundation defects, each with a positive
 // control. Synthetic, remote-less donors and disposable injected homes only; no owner paths.
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { files, light, lightHooked, makeDonor, must, recoverInterrupted, sh } from './fixture.mjs';
@@ -211,3 +211,161 @@ test('e9273 interrupted remove/restore continue only with their exact operation 
   assert.equal(light(fx, ['restore', 'zoom-lens']).status, 0);
   assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
 });
+
+// ---------------------------------------------------------------- e9273 repair 2: registered endpoint
+//
+// Review 4c84c517: a `registered` retry decided from the visible inventory alone. Index and working
+// tree are one endpoint: a pointer-only tree with any index state (an author's staged entry, or a
+// completed index whose files were moved away) is refused before sparse config, patterns or index
+// are touched, and a fully materialized tree is accepted only in its exact checkout representation
+// (including a pinned `text eol=crlf` rule). Synthetic donors and disposable homes only.
+
+const indexBytes = (op) => (existsSync(path.join(op.gitdir, 'index')) ? readFileSync(path.join(op.gitdir, 'index')) : null);
+const perTreeAdmin = (op) => Object.fromEntries(['config.worktree', 'info/sparse-checkout', 'index']
+  .map((name) => [name, existsSync(path.join(op.gitdir, name)) ? readFileSync(path.join(op.gitdir, name)).toString('base64') : null]));
+const treeBytes = (tree) => Object.fromEntries(files(tree).map((name) => [name, readFileSync(path.join(tree, name)).toString('base64')]));
+
+function stoppedRegistered() {
+  const fx = makeDonor();
+  const cut = lightHooked(fx, { exitAfterPhase: 'registered' }, ['open', 'zoom-lens', '--no-install']);
+  assert.equal(cut.status, 75, cut.out);
+  const op = readOp(fx, 'zoom-lens');
+  assert.equal(op.phase, 'registered');
+  const tree = path.join(fx.root, 'trees', 'zoom-lens');
+  assert.deepEqual(readdirSync(tree), ['.git'], 'the registration must be pointer-only');
+  assert.equal(indexBytes(op), null, 'a fresh no-checkout registration has no index');
+  recoverInterrupted(fx);
+  return { fx, op, tree };
+}
+
+function refusesUntouched(fx, op, tree, { readTreesBefore }) {
+  const admin = perTreeAdmin(op);
+  const visible = treeBytes(tree);
+  const journalBytes = readFileSync(opPath(fx, 'zoom-lens'));
+  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /resume-unsafe/);
+  assert.equal(readOp(fx, 'zoom-lens').phase, 'registered');
+  assert.ok(readFileSync(opPath(fx, 'zoom-lens')).equals(journalBytes), 'journal advanced');
+  assert.deepEqual(perTreeAdmin(op), admin, 'index, sparse config or patterns were touched');
+  assert.deepEqual(treeBytes(tree), visible, 'working tree content changed');
+  assert.equal(readTrees(fx), readTreesBefore, 'read-tree ran again');
+  return r;
+}
+
+test('e9273 r2 control: a pointer-only registration with no index materializes exactly once on resume', () => {
+  const { fx, op, tree } = stoppedRegistered();
+  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
+  assert.equal(readTrees(fx), 1);
+  assert.deepEqual(files(tree), [...op.paths].sort());
+});
+
+test('e9273 r2 staged-only entry behind a pointer-only tree (working copy backed up) is refused with the index untouched', () => {
+  const { fx, op, tree } = stoppedRegistered();
+  writeFileSync(path.join(tree, 'fixture-note.txt'), 'synthetic staged note 379\n');
+  must('git', ['add', 'fixture-note.txt'], tree);
+  const backup = path.join(fx.parent, 'backup-note.txt');
+  renameSync(path.join(tree, 'fixture-note.txt'), backup);
+  assert.deepEqual(readdirSync(tree), ['.git']);
+  refusesUntouched(fx, op, tree, { readTreesBefore: 0 });
+  assert.equal(must('git', ['show', ':fixture-note.txt'], tree), 'synthetic staged note 379\n', 'the staged entry was discarded');
+  assert.equal(readFileSync(backup, 'utf8'), 'synthetic staged note 379\n');
+});
+
+test('e9273 r2 staged entry with a different visible copy is refused with index and content untouched', () => {
+  const { fx, op, tree } = stoppedRegistered();
+  writeFileSync(path.join(tree, 'fixture-note.txt'), 'staged version\n');
+  must('git', ['add', 'fixture-note.txt'], tree);
+  writeFileSync(path.join(tree, 'fixture-note.txt'), 'different visible version\n');
+  refusesUntouched(fx, op, tree, { readTreesBefore: 0 });
+  assert.equal(must('git', ['show', ':fixture-note.txt'], tree), 'staged version\n');
+});
+
+test('e9273 r2 completed index whose files were all moved away: no second read-tree, nothing changed', () => {
+  const { fx, op, tree } = killedAfterReadTree();
+  const backup = path.join(fx.parent, 'backup-tree');
+  mkdirSync(backup);
+  for (const name of readdirSync(tree)) if (name !== '.git') renameSync(path.join(tree, name), path.join(backup, name));
+  assert.deepEqual(readdirSync(tree), ['.git']);
+  recoverInterrupted(fx);
+  refusesUntouched(fx, op, tree, { readTreesBefore: 1 });
+  assert.deepEqual(files(backup), [...op.paths].sort(), 'backup changed');
+});
+
+for (const [label, spoil] of [
+  ['an unselected entry marked assume-unchanged', (tree) => must('git', ['update-index', '--assume-unchanged', 'other.html'], tree)],
+  ['a selected entry marked assume-unchanged', (tree, op) => must('git', ['update-index', '--assume-unchanged', op.paths[0]], tree)],
+  ['a selected file made executable', (tree, op) => chmodSync(path.join(tree, op.paths[0]), 0o755)],
+]) {
+  test(`e9273 r2 completed read-tree with ${label}: refused, index bits and bytes untouched`, () => {
+    const { fx, op, tree } = killedAfterReadTree();
+    spoil(tree, op);
+    recoverInterrupted(fx);
+    refusesUntouched(fx, op, tree, { readTreesBefore: 1 });
+  });
+}
+
+// ---------------------------------------------------------------- e9273 repair 2: checkout representation
+
+const crlfRule = { '.gitattributes': 'src/styles.css text eol=crlf\n' };
+function killedAfterReadTreeWith(extra) {
+  const fx = makeDonor({ extra });
+  const killed = lightHooked(fx, { killAt: { point: 'child-exited', label: 'git read-tree' } }, ['open', 'zoom-lens', '--no-install']);
+  assert.equal(killed.status, null, killed.out);
+  const op = readOp(fx, 'zoom-lens');
+  assert.equal(op.phase, 'registered');
+  const tree = path.join(fx.root, 'trees', 'zoom-lens');
+  assert.deepEqual(files(tree), [...op.paths].sort());
+  recoverInterrupted(fx);
+  return { fx, op, tree };
+}
+
+test('e9273 r2 clean CRLF checkout (pinned text eol=crlf) interrupted after read-tree advances by journal, bytes preserved', () => {
+  const { fx, op, tree } = killedAfterReadTreeWith(crlfRule);
+  const css = readFileSync(path.join(tree, 'src/styles.css'));
+  assert.ok(css.includes('\r\n'), 'checkout must carry CRLF');
+  assert.ok(!readFileSync(path.join(fx.donor, 'src/styles.css')).includes('\r\n'), 'the pinned blob is LF');
+  const before = treeBytes(tree);
+  const index = indexBytes(op);
+  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(r.status, 0, r.out);
+  const now = readOp(fx, 'zoom-lens');
+  assert.equal(now.phase, 'ready');
+  assert.equal(now.readTreeReconciled, true);
+  assert.equal(readTrees(fx), 1, 'read-tree was repeated');
+  assert.deepEqual(treeBytes(tree), before, 'checkout bytes changed');
+  assert.ok(index && index.length > 0);
+});
+
+test('e9273 r2 control: a fresh open under the same CRLF rule reaches ready unchanged', () => {
+  const fx = makeDonor({ extra: crlfRule });
+  const r = light(fx, ['open', 'zoom-lens', '--no-install']);
+  assert.equal(r.status, 0, r.out);
+  assert.ok(readFileSync(path.join(fx.root, 'trees', 'zoom-lens', 'src/styles.css')).includes('\r\n'));
+});
+
+for (const [label, spoil] of [
+  ['a dirty CRLF edit', (file) => appendFileSync(file, '/* user edit */\r\n')],
+  ['the file rewritten as its LF blob (not the checkout representation)', (file) => writeFileSync(file, readFileSync(file).toString('latin1').replaceAll('\r\n', '\n'), 'latin1')],
+]) {
+  test(`e9273 r2 CRLF rule, then ${label}: refused, nothing changed`, () => {
+    const { fx, op, tree } = killedAfterReadTreeWith(crlfRule);
+    spoil(path.join(tree, 'src/styles.css'));
+    refusesUntouched(fx, op, tree, { readTreesBefore: 1 });
+  });
+}
+
+for (const [label, rule] of [
+  ['text=auto', 'src/styles.css text=auto eol=crlf\n'],
+  ['ident', 'src/styles.css ident\n'],
+  ['a filter driver', 'src/styles.css filter=lens379\n'],
+  ['working-tree-encoding', 'src/styles.css text working-tree-encoding=ISO-8859-1\n'],
+]) {
+  test(`e9273 r2 unsupported checkout conversion (${label}) fails closed on a registered resume`, () => {
+    const { fx, op, tree } = killedAfterReadTreeWith({ '.gitattributes': rule });
+    const r = refusesUntouched(fx, op, tree, { readTreesBefore: 1 });
+    assert.match(r.out, /unsupported checkout conversion/);
+  });
+}
