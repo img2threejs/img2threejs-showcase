@@ -95,9 +95,12 @@ export function defaultRoot(donor) {
   return path.join(path.dirname(donor.mainTop), `${path.basename(donor.mainTop)}.light`);
 }
 
-function assertSupportedDonor(donor) {
+/** Read-only donor prerequisites; runs in the preflight, before any namespace or store write. */
+export function assertSupportedDonor(donor) {
   const config = git(['config', '--null', '--name-only', '--list', '--local'], { cwd: donor.cwd, allowFail: true });
-  const keys = config.status === 0 ? config.stdout.toString().split('\0') : [];
+  // An unreadable configuration is not an empty one: refuse rather than miss a promisor setting.
+  if (config.status !== 0) fail('donor-config', `cannot read the clone's configuration: ${config.stderr.toString().trim()}`);
+  const keys = config.stdout.toString().split('\0');
   if (keys.some((key) => key === 'extensions.partialclone' || /^remote\..*\.promisor$/.test(key))) {
     fail('donor-promisor', 'partial/promisor clone: objects may be missing; use a complete clone');
   }
@@ -163,7 +166,13 @@ export function resolveRoot(rootArg, donor) {
   if (exists) {
     if (!statSync(canonical).isDirectory()) fail('root-foreign', `${canonical} is not a directory`);
     const marker = path.join(canonical, 'namespace.json');
-    const markerInfo = lstatSync(marker, { throwIfNoEntry: false });
+    let markerInfo = lstatSync(marker, { throwIfNoEntry: false });
+    // A concurrent cold creator claims the root and publishes its marker immediately after; wait
+    // briefly for that, never adopt a directory that stays without a marker.
+    for (let i = 0; !markerInfo && i < 30 && isEmptyOwnDir(canonical); i++) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      markerInfo = lstatSync(marker, { throwIfNoEntry: false });
+    }
     if (!markerInfo) fail('root-foreign', `${canonical} exists without a namespace marker; refusing to adopt it (even empty paths are never adopted)`);
     if (!markerInfo.isFile()) fail('root-unsafe', `${marker} is not a regular file; refusing to use ${canonical}`);
     const known = readJsonFile(marker);
@@ -173,6 +182,13 @@ export function resolveRoot(rootArg, donor) {
     }
   }
   return { root: canonical, exists, store: path.join(canonical, 'store.git'), identity };
+}
+
+function isEmptyOwnDir(dir) {
+  try {
+    const info = lstatSync(dir);
+    return info.isDirectory() && (typeof process.getuid !== 'function' || info.uid === process.getuid()) && readdirSync(dir).length === 0;
+  } catch { return false; }
 }
 
 /**
@@ -192,9 +208,11 @@ export function assertPrivateLayout(root) {
 
 /**
  * Validate first, then create. A missing root is assembled completely (marker + private dirs) in
- * a pending sibling and published with one atomic rename, so no process ever observes a root
- * without its marker. A concurrent cold creator that loses the rename adopts the winner's root
- * only after the same validation, and removes exactly the files it created itself.
+ * a pending sibling. Publication first claims the target name with an exclusive mkdir (it fails
+ * on any existing entry, empty or not, so a directory that appeared meanwhile is never replaced),
+ * then renames the assembled root over that just-claimed empty directory. A creator that loses the
+ * claim adopts the winner's root only after the same validation (marker identity), and removes
+ * exactly the files it created itself.
  */
 export function openRoot(rootArg, donor) {
   let resolved = resolveRoot(rootArg, donor);
@@ -206,17 +224,24 @@ export function openRoot(rootArg, donor) {
     for (const dir of rootDirs) mkdirSync(path.join(pending, dir), { mode: 0o700 });
     writeJsonAtomic(path.join(pending, 'namespace.json'), resolved.identity);
     hook('root-before-publish', { root: real, pending });
-    try {
-      renameSync(pending, real);
-      fsyncDir(path.dirname(real));
-    } catch (error) {
-      if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
-      // Lost to a concurrent creator: discard only our own just-created, still-empty skeleton.
+    const discard = () => {
+      // Discard only our own just-created, still-empty skeleton.
       unlinkSync(path.join(pending, 'namespace.json'));
       for (const dir of rootDirs) rmdirSync(path.join(pending, dir));
       rmdirSync(pending);
+    };
+    let claimed = false;
+    try { mkdirSync(real, { mode: 0o700 }); claimed = true; } catch (error) { if (error.code !== 'EEXIST') { discard(); throw error; } }
+    if (claimed) {
+      try { renameSync(pending, real); } catch (error) {
+        discard();
+        fail('root-foreign', `${real} received foreign content while it was being published; it is left as found. Nothing else was changed.`);
+      }
+      fsyncDir(path.dirname(real));
+    } else {
+      discard();
       resolved = resolveRoot(rootArg, donor);
-      if (!resolved.exists) throw error;
+      if (!resolved.exists) fail('root-foreign', `${real} appeared during publication and is not a light root`);
     }
   }
   assertPrivateLayout(real);
@@ -228,91 +253,179 @@ export function openRoot(rootArg, donor) {
 }
 
 // ---------------------------------------------------------------- leases (locks)
-
-/** Process incarnation: { exists, start } from the OS, so a reused PID is never mistaken for its predecessor. */
-function processInfo(pid) {
-  const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C' } });
-  if (out.error || out.status === null) return { exists: null, start: null }; // cannot observe: no proof either way
-  const start = out.stdout.trim();
-  return out.status === 0 && start ? { exists: true, start } : { exists: false, start: null };
-}
-let selfStart;
-const ownStart = () => (selfStart ??= processInfo(process.pid).start);
+//
+// A lease is the directory locks/<name>.lock holding owner.json (random token, operation, PID, OS
+// process start, host). It is published fully assembled with one rename, which fails when the name
+// exists and is not empty, so a lease is never observable without its owner record.
+//
+// Recovery never moves or vacates the canonical lease. A recoverer first publishes its own mutex
+// locks/<name>.lock/recovering (exclusive: one recoverer at a time). Under that mutex it re-reads
+// owner.json and replaces it in place (atomic file rename) only if the token is still the one it
+// judged stale and that owner is still proven gone. Every in-place owner change happens under the
+// mutex, so a second recoverer that judged the same owner stale finds a different token and backs
+// off: a live successor is never displaced. A live holder releases by renaming its whole lease away.
 
 /**
- * The owner provably exited only if it ran on this host and either no process has its PID, or the
- * process now holding that PID has a different OS start time than the one recorded at acquisition.
+ * Process incarnation from the kernel and the OS: `absent` only when the kernel reports no such
+ * process (ESRCH). A process that exists but whose start cannot be read is `unknown`, never absent.
  */
-function provenGone(owner) {
-  if (!owner || !owner.pid || owner.host !== os.hostname()) return false;
+export function processInfo(pid) {
+  try { process.kill(pid, 0); } catch (error) {
+    if (error.code === 'ESRCH') return { state: 'absent', start: null };
+    if (error.code !== 'EPERM') return { state: 'unknown', start: null };
+  }
+  const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' } });
+  const start = out.stdout?.trim();
+  if (out.error || out.status !== 0 || !start) return { state: 'unknown', start: null };
+  return { state: 'alive', start };
+}
+let selfStart;
+const ownStart = () => (selfStart === undefined ? (selfStart = processInfo(process.pid).start) : selfStart);
+
+/**
+ * `gone` only if the owner ran on this host and either the kernel has no process with its PID, or
+ * the process now holding that PID has a different recorded OS start (a reused PID). The same
+ * start (indistinguishable incarnations), an unreadable start, another host, a malformed record or
+ * any failed query is never `gone`.
+ */
+export function ownerState(owner) {
+  if (!owner || !Number.isInteger(owner.pid) || owner.pid <= 0 || owner.host !== os.hostname()) return 'unknown';
   const now = processInfo(owner.pid);
-  if (now.exists === false) return true;
-  return now.exists === true && Boolean(owner.start) && now.start !== owner.start;
+  if (now.state === 'absent') return 'gone';
+  // Start times compare only when both were read the same way (UTC, C locale); otherwise the
+  // incarnation cannot be distinguished and the owner is treated as running.
+  if (now.state === 'alive') return owner.start && owner.startTz === 'UTC' && now.start !== owner.start ? 'gone' : 'live';
+  return 'unknown';
 }
 
 const lockDir = (root, name) => path.join(root, 'locks', `${name}.lock`);
 const readOwner = (dir) => { try { return readJsonFile(path.join(dir, 'owner.json')); } catch { return null; } };
 export const isLocked = (root, name) => Boolean(lstatSync(lockDir(root, name), { throwIfNoEntry: false }));
+export const leaseOwner = (root, name) => readOwner(lockDir(root, name));
+
+/** Publish a directory holding one JSON record at `dest` with a single rename; false if taken. */
+function publishRecordDir(root, dest, file, record) {
+  const temp = path.join(root, 'locks', `.${path.basename(dest)}.${record.token}.${randomUUID().slice(0, 8)}.tmp`);
+  mkdirSync(temp, { mode: 0o700 });
+  writeJsonAtomic(path.join(temp, file), record);
+  try {
+    if (lstatSync(dest, { throwIfNoEntry: false })) { const busy = new Error('busy'); busy.code = 'EEXIST'; throw busy; }
+    renameSync(temp, dest);
+    return true;
+  } catch (error) {
+    unlinkSync(path.join(temp, file)); rmdirSync(temp);
+    if (['EEXIST', 'ENOTEMPTY', 'ENOENT'].includes(error.code)) return false;
+    throw error;
+  }
+}
+
+/** Retract a directory record this process published, only while it still carries our token. */
+function retractRecordDir(root, dir, file, token) {
+  let record = null;
+  try { record = readJsonFile(path.join(dir, file)); } catch { return; }
+  if (record?.token !== token) return;
+  const gone = path.join(root, 'locks', `.${path.basename(dir)}.done-${token}`);
+  renameSync(dir, gone);
+  unlinkSync(path.join(gone, file));
+  try { rmdirSync(gone); } catch { /* holds a concurrent recoverer's mutex: left outside the canonical path */ }
+}
+
+/** One serialized, in-place transfer of a lease whose owner `held` was judged gone. */
+function transfer(root, name, held, owner) {
+  const dir = lockDir(root, name);
+  const mutex = path.join(dir, 'recovering');
+  const me = { token: owner.token, pid: owner.pid, start: owner.start, startTz: 'UTC', host: owner.host, operation: owner.operation, at: new Date().toISOString() };
+  if (!publishRecordDir(root, mutex, 'recoverer.json', me)) return lstatSync(dir, { throwIfNoEntry: false }) ? 'recovering' : 'retry';
+  try {
+    hook('lease-recovering', { name, held });
+    const now = readOwner(dir);
+    if (!now || now.token !== held.token || ownerState(now) !== 'gone') return 'changed';
+    writeJsonAtomic(path.join(dir, 'owner.json'), { ...owner, recoveredFrom: { token: held.token, pid: held.pid, start: held.start, operation: held.operation } });
+    return 'ours';
+  } finally { retractRecordDir(root, mutex, 'recoverer.json', owner.token); }
+}
 
 /**
- * Exclusive lease. The lock directory is assembled with its owner record (random token, operation,
- * PID and process start time) and published with one atomic rename, so it is never observable
- * without an owner. Release is owner-checked by token. Takeover is never implicit: only when the
- * caller passes `takeover` (an explicit --resume of the same operation, or a serve lease), the
- * recorded operation matches when one is required, and the recorded incarnation is proven gone;
- * the stale lease is then moved aside with an atomic rename (one winner) and re-checked by token.
- * When safe takeover cannot be proved the lease is refused and nothing is changed.
+ * Exclusive lease. Takeover is never implicit: the caller passes `takeover` — `{ operation }` for
+ * an explicit resume/remove/restore of that same operation, or `{ any: true }` for shared private
+ * state whose holders only write unpublished temporary paths (store snapshot, dependency install,
+ * generations) — and the recorded owner must be proven gone. Anything ambiguous is refused with the
+ * owner's identity and nothing is changed. `intent` is kept in the owner record, so an operation
+ * interrupted before its first journal record is still listed with its exact resume command.
  */
-export function acquire(root, name, operation, { waitMs = 0, takeover = null, releaseOnExit = false } = {}) {
+export function acquire(root, name, operation, { waitMs = 0, takeover = null, releaseOnExit = false, intent = null } = {}) {
   const dir = lockDir(root, name);
   const deadline = Date.now() + waitMs;
   const token = randomUUID();
-  const owner = { token, pid: process.pid, start: ownStart(), host: os.hostname(), operation, startedAt: new Date().toISOString() };
+  const owner = { token, pid: process.pid, start: ownStart(), startTz: 'UTC', host: os.hostname(), operation, startedAt: new Date().toISOString(), ...(intent ? { intent } : {}) };
   for (;;) {
-    const temp = path.join(root, 'locks', `.${name}.${token}.tmp`);
-    mkdirSync(temp, { mode: 0o700 });
-    writeJsonAtomic(path.join(temp, 'owner.json'), owner);
-    try {
-      if (lstatSync(dir, { throwIfNoEntry: false })) { const busy = new Error('busy'); busy.code = 'EEXIST'; throw busy; }
-      renameSync(temp, dir);
-      break;
-    } catch (error) {
-      unlinkSync(path.join(temp, 'owner.json')); rmdirSync(temp);
-      if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
-      const held = readOwner(dir);
-      const sameOperation = takeover && (!takeover.operation || held?.operation === takeover.operation);
-      if (sameOperation && provenGone(held)) {
-        const stale = path.join(root, 'locks', `.${name}.stale-${randomUUID()}`);
-        try { renameSync(dir, stale); } catch (moveError) { if (moveError.code === 'ENOENT') continue; throw moveError; }
-        const moved = readOwner(stale);
-        if (moved?.token !== held.token) fail('locked', `${name}: the lease changed while it was being recovered; it is retained at ${stale}. Nothing else was changed.`);
-        unlinkSync(path.join(stale, 'owner.json')); rmdirSync(stale);
-        continue;
-      }
-      if (Date.now() < deadline) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); continue; }
-      const who = held ? `operation ${JSON.stringify(held.operation)} (pid ${held.pid} on ${held.host}, since ${held.startedAt})` : 'an unreadable owner record';
-      const why = !takeover ? 'it is in use or its owner was interrupted'
-        : !sameOperation ? 'it belongs to a different operation' : 'its owner cannot be proven to have exited';
-      fail('locked', `${name} is held by ${who}; ${why}. Nothing was changed. If no light process is running, resume the interrupted operation with the command printed by npm run light -- list (it recovers a lease only when the recorded process is proven gone); otherwise wait for it to finish.`);
+    if (publishRecordDir(root, dir, 'owner.json', owner)) break;
+    const held = readOwner(dir);
+    if (!held && !lstatSync(dir, { throwIfNoEntry: false })) continue; // released meanwhile
+    const eligible = Boolean(takeover && held && (takeover.any || held.operation === takeover.operation));
+    const state = held ? ownerState(held) : 'unknown';
+    let why = !held ? 'its owner record is unreadable' : !takeover ? 'it is in use or its owner was interrupted'
+      : !eligible ? 'it belongs to a different operation'
+        : state === 'live' ? 'its owner is running (it cannot be proven to have exited)' : 'its owner cannot be proven to have exited';
+    if (eligible && state === 'gone') {
+      hook('lease-judged', { name, held });
+      const result = transfer(root, name, held, owner);
+      if (result === 'ours') break;
+      if (result === 'retry' || result === 'changed') continue;
+      why = `another process is recovering it (${path.join(dir, 'recovering')})`;
     }
+    if (Date.now() < deadline) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); continue; }
+    const who = held ? `operation ${JSON.stringify(held.operation)} (pid ${held.pid} on ${held.host}, since ${held.startedAt})` : 'an unreadable owner record';
+    fail('locked', `${name} is held by ${who}; ${why}. Nothing was changed. npm run light -- list shows every lease and its owner's state; resume an interrupted operation with the command it prints (a lease is recovered only when its recorded process is proven gone). Never delete a lease while a light process may be running.`);
   }
-  let held = true;
+  let mine = true;
   // Long-running servers: a library's own signal handler (Vite installs one) may call
   // process.exit() first; the lease is still released, synchronously, by its owner on exit.
   const onExit = () => { try { release(); } catch { /* reported by list; recoverable when proven gone */ } };
   if (releaseOnExit) process.once('exit', onExit);
   const release = () => {
-    if (!held) return;
-    held = false;
+    if (!mine) return;
+    mine = false;
     process.removeListener('exit', onExit);
     const current = readOwner(dir);
     if (current?.token !== token) fail('lock-lost', `${name}: lease ${dir} is no longer ours (owner ${JSON.stringify(current)}); leaving it untouched`);
-    const gone = path.join(root, 'locks', `.${name}.released-${token}`);
-    renameSync(dir, gone);
-    unlinkSync(path.join(gone, 'owner.json'));
-    rmdirSync(gone);
+    retractRecordDir(root, dir, 'owner.json', token);
   };
+  release.token = token;
   return release;
+}
+
+/** acquire() that waits without blocking the event loop (a server keeps answering while it waits). */
+export async function acquireAsync(root, name, operation, { waitMs = 0, ...options } = {}) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try { return acquire(root, name, operation, { ...options, waitMs: 0 }); } catch (error) {
+      if (error.code !== 'locked' || Date.now() >= deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
+/** Every lease with its owner record and the owner's state (read-only; used by list). */
+export function leases(root) {
+  const dir = path.join(root, 'locks');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((entry) => entry.endsWith('.lock')).sort().map((entry) => {
+    const owner = readOwner(path.join(dir, entry));
+    return { name: entry.slice(0, -'.lock'.length), owner, state: owner ? ownerState(owner) : 'unknown', recovering: existsSync(path.join(dir, entry, 'recovering')) };
+  });
+}
+
+/**
+ * Shared reader lease of one exact generation (or its built output): a uniquely named lease that
+ * never contends. While its owner is not proven gone, nothing quarantines or replaces that data.
+ */
+export function acquireReader(root, slug, generation, operation, role) {
+  return acquire(root, `read-${slug}-${generation}-${randomUUID().slice(0, 8)}`, operation, { releaseOnExit: true, intent: { role, generation } });
+}
+export function readersOf(root, slug, generation, role = null) {
+  return leases(root).filter((lease) => lease.name.startsWith(`read-${slug}-${generation}-`) && lease.state !== 'gone'
+    && (!role || lease.owner?.intent?.role === role));
 }
 
 // ---------------------------------------------------------------- object snapshot
@@ -366,8 +479,11 @@ export function ensureStore(ctx, donor, base, { link } = {}) {
   if (statSync(objects).dev !== statSync(ctx.root).dev) {
     fail('cross-device', `donor objects (${objects}) and light root (${ctx.root}) are on different filesystems; use --root on the same volume`);
   }
-  const release = acquire(ctx.root, 'store', `snapshot ${base}`, { waitMs: 120_000 });
+  // Holders only write an unpublished store.pending-* directory, so a proven-gone holder's lease is
+  // recoverable by anyone; its pending directory is left in place for inspection, never adopted.
+  const release = acquire(ctx.root, 'store', `snapshot ${base}`, { waitMs: 120_000, takeover: { any: true } });
   try {
+    hook('store-leased', { base });
     let created = false;
     if (!existsSync(ctx.store)) {
       const pending = path.join(ctx.root, `store.pending-${randomUUID()}`);
@@ -389,7 +505,9 @@ export function ensureStore(ctx, donor, base, { link } = {}) {
       created = true;
       return { created, ...stats };
     }
-    const owner = readJsonFile(path.join(ctx.store, 'light-owner.json'));
+    const ownerFile = path.join(ctx.store, 'light-owner.json');
+    if (!lstatSync(ownerFile, { throwIfNoEntry: false })?.isFile()) fail('store-foreign', `${ownerFile} is missing or not a regular file; the store is not reused`);
+    const owner = readJsonFile(ownerFile);
     if (owner.dev !== ctx.identity.dev || owner.ino !== ctx.identity.ino) fail('store-foreign', 'private store belongs to another clone');
     const present = git(['--git-dir', ctx.store, 'cat-file', '-e', `${base}^{commit}`], { allowFail: true }).status === 0;
     const stats = present ? { linked: 0, bytes: 0 } : linkObjects(objects, path.join(ctx.store, 'objects'), link);

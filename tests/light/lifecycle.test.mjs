@@ -206,13 +206,13 @@ test('leases: a reused PID does not strand recovery; a live owner is never taken
   const dir = path.join(fx.root, 'locks', 'slug-zoom-lens.lock');
   const owner = JSON.parse(readFileSync(path.join(dir, 'owner.json'), 'utf8'));
   // Live owner: this test process (PID alive, same start time) -> refused, nothing changed.
-  const self = must('ps', ['-o', 'lstart=', '-p', String(process.pid)]).trim();
-  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: process.pid, start: self }));
+  const self = must('ps', ['-o', 'lstart=', '-p', String(process.pid)], undefined, { TZ: 'UTC', LC_ALL: 'C' }).trim();
+  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: process.pid, start: self, startTz: 'UTC' }));
   const live = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
   assert.notEqual(live.status, 0, live.out);
   assert.match(live.out, /cannot be proven to have exited/);
   // Reused PID: the PID is alive but belongs to a different incarnation -> proven gone, resumes.
-  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: process.pid, start: 'Thu Jan  1 00:00:00 1970' }));
+  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: process.pid, start: 'Thu Jan  1 00:00:00 1970', startTz: 'UTC' }));
   const resumed = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
   assert.equal(resumed.status, 0, resumed.out);
   assert.ok(!existsSync(dir), 'lease not released');

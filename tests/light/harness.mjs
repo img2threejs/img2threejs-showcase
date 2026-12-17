@@ -8,8 +8,11 @@
 //   lateWrite: "<text>"              ... and append <text> through those old handles at retire-after-move
 //   runAt: { point, args, cwd, log } run the CLI to completion in a child at that point (a barrier)
 //   failAt: { point, skip }          throw an injected failure at that point after <skip> passes
+//   mkdirAt: { point, path }         create an (empty, foreign) directory at that point
+//   corruptAt: { point, file, skip } append bytes to <file> below the hook's data.dir (a tool-owned
+//                                    generation) after <skip> passes
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, fstatSync, openSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,6 +23,7 @@ const scenario = JSON.parse(scenarioText);
 const store = await import('../../scripts/light/git-store.mjs');
 const handles = [];
 let passes = 0;
+let corruptPasses = 0;
 const crash = (why) => { process.stderr.write(`harness: simulated crash ${why}\n`); process.exit(75); };
 if (store.testHooks) {
   store.testHooks.at = (point, data) => {
@@ -31,6 +35,10 @@ if (store.testHooks) {
     if (scenario.runAt?.point === point) {
       const child = spawnSync(process.execPath, [cli, ...scenario.runAt.args], { cwd: scenario.runAt.cwd, encoding: 'utf8' });
       if (scenario.runAt.log) appendFileSync(scenario.runAt.log, `status ${child.status}\n${child.stdout}${child.stderr}`);
+    }
+    if (scenario.mkdirAt?.point === point) mkdirSync(scenario.mkdirAt.path);
+    if (scenario.corruptAt?.point === point && data?.dir && ++corruptPasses > (scenario.corruptAt.skip ?? 0)) {
+      appendFileSync(path.join(data.dir, scenario.corruptAt.file), 'corrupted-by-test-379');
     }
     if (scenario.failAt?.point === point && ++passes > (scenario.failAt.skip ?? 0)) {
       throw Object.assign(new Error(`injected failure at ${point}`), { code: 'injected' });
