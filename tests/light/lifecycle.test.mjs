@@ -65,14 +65,14 @@ for (const [label, scenario] of [['after the retiring journal', { exitAfterPhase
     assert.equal(op.phase, 'retiring');
     const where = existsSync(tree) ? tree : op.retirement.tree;
     assert.deepEqual(readFileSync(path.join(where, lens)), before, 'bytes lost by the interruption');
-    assert.match(light(fx, ['list']).out, /zoom-lens\tretiring\t.*retirement paused .*Continue: npm run light -- remove zoom-lens/);
+    assert.match(light(fx, ['list']).out, /zoom-lens\tretiring\t.*retirement paused .*Continue: npm run light -- remove zoom-lens --resume /);
     // Its leases stay until the checked recovery; the continue command is refused meanwhile.
-    const held = light(fx, ['remove', 'zoom-lens']);
+    const held = light(fx, ['remove', 'zoom-lens', '--resume', op.operation]);
     assert.notEqual(held.status, 0, held.out);
     assert.match(held.out, /locked.*recover slug-zoom-lens --token/);
     assert.equal(readOp(fx, 'zoom-lens').phase, 'retiring');
     assert.deepEqual(recoverInterrupted(fx).sort(), ['gen-zoom-lens', 'serve-zoom-lens', 'slug-zoom-lens']);
-    const resumed = light(fx, ['remove', 'zoom-lens']);
+    const resumed = light(fx, ['remove', 'zoom-lens', '--resume', op.operation]);
     assert.equal(resumed.status, 0, resumed.out);
     assert.equal(readOp(fx, 'zoom-lens').phase, 'retired');
     assert.ok(registered(fx).includes(op.retirement.tree));
@@ -90,14 +90,14 @@ test('a retirement whose retained registration does not verify is never marked c
   const good = readFileSync(pointer, 'utf8');
   writeFileSync(pointer, path.join(fx.parent, 'elsewhere/.git\n'));
   recoverInterrupted(fx);
-  const r = light(fx, ['remove', 'zoom-lens']);
+  const r = light(fx, ['remove', 'zoom-lens', '--resume', op.operation]);
   assert.notEqual(r.status, 0, r.out);
   assert.match(r.out, /foreign-workspace|retire-unverified/);
   assert.equal(readOp(fx, 'zoom-lens').phase, 'retiring', 'absence of the original path was treated as completion');
   assert.ok(existsSync(path.join(op.retirement.tree, lens)));
   // Positive control: once the registration is intact again the same command completes.
   writeFileSync(pointer, good);
-  assert.equal(light(fx, ['remove', 'zoom-lens']).status, 0);
+  assert.equal(light(fx, ['remove', 'zoom-lens', '--resume', op.operation]).status, 0);
 });
 
 test('one derived slot: donor and its linked worktree use <home>/.img2threejs-light-<inode>; no sibling root, no custom placement', () => {

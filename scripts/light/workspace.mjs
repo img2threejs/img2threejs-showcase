@@ -22,7 +22,7 @@ import {
 } from './selection.mjs';
 import {
   acquire, assertPrivateLayout, assertRetirable, assertSupportedDonor, branchTip, canonicalPath, createWorktree,
-  claimIntent, dirtyEntries, recoveredIntents, recoverLease, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
+  claimIntent, dirtyEntries, pendingIntents, recoverLease, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
   legacyRoot, openRoot, readJsonFile, readOp, registrations, resolveBase, resolveRoot, verifyDonorBase, retainedTreePath, treeIO, validateBranch, validateSlug,
   validateTarget, verifyOwnedWorktree, verifyRetained, writeJsonAtomic, gitEnv,
 } from './git-store.mjs';
@@ -334,7 +334,7 @@ async function create(kind, args) {
   const plan = resumeFrom === 'journal' ? null : planSelection(kind, slug, donor, base, args);
   if (resumeFrom !== 'journal') {
     if (prior && !terminal.has(prior.phase)) fail('slug-in-use', `${slug} already has operation ${prior.operation} in phase ${prior.phase} at ${prior.target}. Use --resume ${prior.operation}, npm run light -- remove ${slug}, or npm run light -- list.`);
-    if (resolved.exists) assertNoRecoveredIntent(pre, slug, branch, args.resume);
+    if (resolved.exists) assertNoPendingIntent(pre, slug, branch, args.resume ?? null);
     validateTarget(pre, donor, requested);
     assertBranchFree(pre, branch);
     // Every object the base needs, proven present in the donor itself before any write.
@@ -344,7 +344,16 @@ async function create(kind, args) {
   // 2. Only now publish the namespace and take the operation-bound reservations. The slug lease
   //    carries the request (intent), so an interruption before the first journal record is listed.
   const ctx = openRoot(donor);
-  const release = acquire(ctx.root, `slug-${slug}`, operation, { intent: { slug, fingerprint, options } });
+  // Short per-root admission guard: checking every pending request and publishing this one's intent
+  // is one step, so two distinct slugs can never both be admitted for conflicting branches.
+  const admit = acquire(ctx.root, 'admit', operation, { waitMs: 30_000 });
+  let release;
+  try {
+    assertNoPendingIntent(ctx, slug, branch, operation);
+    if (resumeFrom !== 'journal') assertBranchFree(ctx, branch);
+    release = acquire(ctx.root, `slug-${slug}`, operation, { intent: { slug, fingerprint, options } });
+  } catch (error) { admit('refused'); throw error; }
+  admit();
   const held = [];
   let outcome = 'refused';
   ctx.claim = release;
@@ -380,7 +389,7 @@ async function create(kind, args) {
     } else {
       // Re-check everything under the reservations (another creator may have won meanwhile).
       if (op && !terminal.has(op.phase)) fail('slug-in-use', `${slug} already has operation ${op.operation} in phase ${op.phase} at ${op.target}. Use --resume ${op.operation} or npm run light -- remove ${slug}.`);
-      assertNoRecoveredIntent(ctx, slug, branch, args.resume);
+      assertNoPendingIntent(ctx, slug, branch, operation);
       validateTarget(ctx, donor, target);
       assertBranchFree(ctx, branch);
       if (op) archiveOp(ctx, op);
@@ -393,6 +402,7 @@ async function create(kind, args) {
       journal(ctx, op, 'reserved');
       op.storeStats = ensureStore(ctx, donor, base);
       assertBranchFree(ctx, branch);
+      assertNoPendingIntent(ctx, slug, branch, operation);
     }
     createWorktree(ctx, op);
     if (op.phase === 'materialized') {
@@ -471,10 +481,10 @@ function list(args) {
     else if (op.phase === 'ready') hint = `cd ${q(op.target)}`;
     else if (op.phase === 'retiring') {
       const where = lstatSync(r.tree, { throwIfNoEntry: false }) ? `tree already retained at ${r.tree}` : `tree still at ${r.from}, destination ${r.tree} recorded`;
-      hint = `retirement paused (${where}; nothing deleted). Continue: npm run light -- remove ${op.slug}`;
+      hint = `retirement paused (${where}; nothing deleted). Continue: npm run light -- remove ${op.slug} --resume ${op.operation}`;
     } else if (op.phase === 'retired') {
       hint = `workspace retained at ${q(r.tree)} (registered on ${op.branch}); generated data ${r.generated && existsSync(r.generated) ? `retained at ${q(r.generated)}` : 'absent'}. Restore: npm run light -- restore ${op.slug}`;
-    } else if (op.phase === 'restoring') hint = `restore paused; continue: npm run light -- restore ${op.slug}`;
+    } else if (op.phase === 'restoring') hint = `restore paused; continue: npm run light -- restore ${op.slug} --resume ${op.operation}`;
     else if (op.phase === 'removed') hint = `branch kept: git --git-dir ${q(ctx.store)} log ${op.branch}${op.retired ? `; generated data retained at ${op.retired}` : ''}`;
     else hint = `interrupted: ${resumeCommand(ctx, op)}`;
     log(`${op.slug}\t${op.phase}\t${op.target}\tgitdir ${op.gitdir ?? '-'}\t${op.branch}@${tip?.slice(0, 12) ?? '-'}\tbase ${op.base}\toperation ${op.operation}\t${hint}`);
@@ -493,8 +503,8 @@ function list(args) {
     log(`lease\t${lease.name}\t${lease.state}\toperation ${o?.operation ?? '-'}\tpid ${o?.pid ?? '-'} boot ${o?.boot ?? '-'} since ${o?.startedAt ?? '-'}\t${hint}`);
   }
   // Recovered but never completed: the slug, target and branch stay reserved for that operation.
-  for (const pending of recoveredIntents(ctx.root)) {
-    if (pending.invalid || journalReconciled(ctx, pending)) continue;
+  for (const pending of pendingIntents(ctx.root)) {
+    if (pending.invalid || pending.state !== 'recovered' || journalReconciled(ctx, pending)) continue;
     const o = pending.intent.options ?? {};
     log(`intent\t${pending.intent.slug}\tunresolved\toperation ${pending.operation}\tclaim recovered; reserved until completed: ${resumeCommand(ctx, { ...o, kind: o.kind, options: o, operation: pending.operation, target: path.join(ctx.root, 'trees', pending.intent.slug) })}`);
   }
@@ -516,10 +526,17 @@ function recover(args) {
   const slug = owner?.intent?.slug ?? (name.startsWith('slug-') ? name.slice(5) : null);
   const op = slug ? readOp(ctx, slug) : null;
   const journalFile = slug ? path.join(ctx.root, 'ops', `${slug}.json`) : null;
+  const journalBytes = () => (journalFile && lstatSync(journalFile, { throwIfNoEntry: false }) ? readFileSync(journalFile) : null);
+  const seenBytes = journalBytes();
   const evidence = op && owner && op.operation === owner.operation
-    ? { journal: journalFile, phase: op.phase, sha256: sha256(readFileSync(journalFile)) }
-    : { journal: null };
-  const done = recoverLease(ctx.root, name, args.token, { childAbsent: args['child-absent'] ? [args['child-absent']] : [], evidence });
+    ? { journal: journalFile, phase: op.phase, sha256: sha256(seenBytes) }
+    : { journal: null, absent: seenBytes === null };
+  // The journal must be byte-identical when the finish is linked (no concurrent phase change).
+  const recheck = () => {
+    const now = journalBytes();
+    if ((now === null) !== (seenBytes === null) || (now && sha256(now) !== sha256(seenBytes))) fail('recover-refused', `${journalFile} changed while recovering ${name}; nothing was changed`);
+  };
+  const done = recoverLease(ctx.root, name, args.token, { childAbsent: args['child-absent'] ? [args['child-absent']] : [], evidence, recheck });
   const next = done.intent?.options
     ? resumeCommand(ctx, { ...done.intent.options, kind: done.intent.options.kind, options: done.intent.options, operation: done.operation, target: path.join(ctx.root, 'trees', done.intent.slug) })
     : 'the command npm run light -- list prints';
@@ -529,20 +546,35 @@ function recover(args) {
 }
 
 /**
- * An operation interrupted before it finished whose slug claim was recovered keeps its slug, target
- * and branch until it is resumed to the end (a later claim of the same operation finished "done")
- * or its journal reconciles it (the current or archived record of that operation is ready or later).
- * Any other operation on them is refused with the exact resume command. An invalid slug log blocks.
+ * A create request keeps its slug, target and branch from the moment its intent is published until
+ * it is completed (a claim of that operation released "done") or its journal shows it ready or
+ * later: while its claim is held (running or interrupted), after checked recovery, and while its
+ * current journal is pre-ready. Another operation is refused for the same slug, or for a branch that
+ * is equal after case folding or is a ref-hierarchy ancestor/descendant of it (Git cannot hold
+ * both). An invalid slug log blocks. Read-only; repeated under the admission guard.
  */
-function assertNoRecoveredIntent(ctx, slug, branch, resuming = null) {
-  const fold = (value) => String(value ?? '').normalize('NFC').toLowerCase();
-  for (const pending of recoveredIntents(ctx.root)) {
+function assertNoPendingIntent(ctx, slug, branch, own = null) {
+  const fold = (value) => `refs/heads/${String(value ?? '').normalize('NFC').toLowerCase()}`;
+  const clash = (other) => { const a = fold(other); const b = fold(branch); return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`); };
+  const refuse = (who, theirSlug, theirBranch, cmd) => fail('intent-unresolved', `${theirSlug} (branch ${theirBranch}) is reserved by ${who}; it conflicts with ${slug} (branch ${branch}) and nothing was changed.${cmd ? ` Continue it with: ${cmd}` : ''}`);
+  for (const pending of pendingIntents(ctx.root)) {
     if (pending.invalid) fail('claim-log-invalid', `${pending.name}: claim log is invalid (${pending.invalid}); nothing was changed. Inspect ${path.join(ctx.root, 'locks', `${pending.name}.log`)}`);
-    if (pending.operation === resuming || journalReconciled(ctx, pending)) continue;
+    if (pending.operation === own || journalReconciled(ctx, pending)) continue;
     const o = pending.intent.options ?? {};
-    if (pending.intent.slug !== slug && fold(o.branch) !== fold(branch)) continue;
+    if (pending.intent.slug !== slug && !clash(o.branch)) continue;
     const cmd = resumeCommand(ctx, { ...o, kind: o.kind, options: o, operation: pending.operation, target: path.join(ctx.root, 'trees', pending.intent.slug) });
-    fail('intent-unresolved', `${pending.intent.slug} (branch ${o.branch}) is reserved by interrupted operation ${pending.operation}, whose claim was recovered but which was never completed; nothing was changed. Continue it with: ${cmd}`);
+    const who = pending.state === 'recovered' ? `interrupted operation ${pending.operation}, whose claim was recovered but which was never completed`
+      : `operation ${pending.operation}, whose claim is still held (running, or interrupted and not yet recovered: npm run light -- list)`;
+    refuse(who, pending.intent.slug, o.branch, cmd);
+  }
+  const ops = path.join(ctx.root, 'ops');
+  for (const entry of existsSync(ops) ? readdirSync(ops, { withFileTypes: true }) : []) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+    let op;
+    try { op = readJsonFile(path.join(ops, entry.name)); } catch { fail('journal-unreadable', `${path.join(ops, entry.name)} is unreadable; nothing was changed. Inspect it.`); }
+    if (op.operation === own || !['reserved', 'registered', 'materialized', 'scaffolded'].includes(op.phase)) continue;
+    if (op.slug !== slug && !clash(op.branch)) continue;
+    refuse(`journaled operation ${op.operation} in phase ${op.phase}`, op.slug, op.branch, resumeCommand(ctx, op));
   }
 }
 
@@ -567,6 +599,18 @@ function existingRoot(args, donor) {
 }
 
 /**
+ * An interrupted retirement/restore is continued only by naming its exact operation
+ * (--resume <operation>, as list prints it); a fresh remove/restore needs none, and a --resume that
+ * names any other operation is refused. Checked before any claim or journal write.
+ */
+function assertLifecycleResume(op, args, interrupted, command) {
+  if (op.phase === interrupted && args.resume !== op.operation) {
+    fail('resume-mismatch', `${op.slug} has an interrupted ${command} of operation ${op.operation}${args.resume ? `, not ${args.resume}` : ''}; nothing was changed. Continue it with: npm run light -- ${command} ${op.slug} --resume ${op.operation}`);
+  }
+  if (args.resume !== undefined && args.resume !== op.operation) fail('resume-mismatch', `${op.slug} is operation ${op.operation}, not ${args.resume}; nothing was changed`);
+}
+
+/**
  * Retire a workspace without deleting anything. Preflight (ownership, NUL-safe status, exact
  * filesystem tree) is read-only; the unique retained destination, branch and tip are journaled
  * before the move; the move keeps the registration; completion requires the retained registration
@@ -578,13 +622,14 @@ async function remove(args) {
   const ctx = existingRoot(args, donor);
   const first = readOp(ctx, slug);
   if (!first) fail('unknown-workspace', `no light workspace named ${slug}`);
+  assertLifecycleResume(first, args, 'retiring', 'remove');
   // A lease left by a process proven gone may be recovered for the same operation only.
   const release = acquire(ctx.root, `slug-${slug}`, first.operation);
   ctx.claim = release;
   const held = [];
   try {
     const op = readOp(ctx, slug);
-    if (!op || op.operation !== first.operation) fail('operation-changed', `${slug} changed while waiting; nothing was changed`);
+    if (!op || op.operation !== first.operation || op.phase !== first.phase) fail('operation-changed', `${slug} changed while waiting; nothing was changed`);
     if (op.phase === 'retired') fail('already-retired', `${slug} is already retired; its workspace is retained at ${op.retirement.tree}. Restore it with npm run light -- restore ${slug}.`);
     if (!['ready', 'retiring'].includes(op.phase)) fail('not-ready', `${slug} is in phase ${op.phase}; inspect ${op.target} and resume it (npm run light -- list prints the exact command)`);
     // Generated storage, sync, builds and running servers hold these leases while they work.
@@ -646,12 +691,13 @@ async function restore(args) {
   const ctx = existingRoot(args, donor);
   const first = readOp(ctx, slug);
   if (!first) fail('unknown-workspace', `no light workspace named ${slug}`);
+  assertLifecycleResume(first, args, 'restoring', 'restore');
   const release = acquire(ctx.root, `slug-${slug}`, first.operation);
   ctx.claim = release;
   const held = [];
   try {
     const op = readOp(ctx, slug);
-    if (!op || op.operation !== first.operation) fail('operation-changed', `${slug} changed while waiting; nothing was changed`);
+    if (!op || op.operation !== first.operation || op.phase !== first.phase) fail('operation-changed', `${slug} changed while waiting; nothing was changed`);
     if (!['retired', 'restoring'].includes(op.phase)) fail('not-retired', `${slug} is in phase ${op.phase}; only a retired workspace can be restored`);
     const { from, tree, generated } = op.retirement;
     held.push(acquire(ctx.root, reservationKeys(from, op.branch).find((key) => key.startsWith('target-')), op.operation));
@@ -769,7 +815,8 @@ async function inWorkspace(command, args) {
       const { exportZip } = await import('./export.mjs');
       // The destination is checked again at the write (it may have changed since planning).
       const target = outDir ? validateOutput(ctx, op, outDir) : path.join(path.dirname(path.dirname(gen.dir)), 'export', gen.generation);
-      const result = await exportZip(gen, target, { reuseIdentical: !outDir });
+      // ... and once more after the archive is assembled, immediately before the exclusive write.
+      const result = await exportZip(gen, target, { reuseIdentical: !outDir, recheck: outDir ? () => validateOutput(ctx, op, outDir) : null });
       log(`light: exported ${result.file} generation ${gen.generation} sha256 ${result.sha256} ${result.bytes} B${result.reused ? ' (identical existing file verified)' : ''}`);
       return;
     }

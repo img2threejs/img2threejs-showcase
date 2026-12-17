@@ -198,7 +198,8 @@ test('concurrent creation of one slug has exactly one winner; distinct slugs bot
   });
   const same = await Promise.all([runOne(['new', 'race-box', 'Race', '--no-install']), runOne(['new', 'race-box', 'Race', '--no-install'])]);
   assert.equal(same.filter((r) => r.status === 0).length, 1, same.map((r) => r.out).join('\n---\n'));
-  assert.ok(same.some((r) => /locked|slug-in-use/.test(r.out)));
+  // The loser meets the winner's held lease, its journal, or its published pending intent.
+  assert.ok(same.some((r) => /locked|slug-in-use|intent-unresolved/.test(r.out)));
   const distinct = await Promise.all([runOne(['new', 'race-a', 'A', '--no-install']), runOne(['new', 'race-b', 'B', '--no-install'])]);
   assert.deepEqual(distinct.map((r) => r.status), [0, 0], distinct.map((r) => r.out).join('\n'));
 });

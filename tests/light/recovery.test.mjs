@@ -387,16 +387,16 @@ test('restore re-entry re-validates the retained registration before any move; a
   const good = readFileSync(pointer, 'utf8');
   writeFileSync(pointer, path.join(fx.parent, 'elsewhere/.git\n'));
   recoverInterrupted(fx);
-  const refused = light(fx, ['restore', 'zoom-lens']);
+  const refused = light(fx, ['restore', 'zoom-lens', '--resume', op.operation]);
   assert.notEqual(refused.status, 0, refused.out);
   assert.ok(!existsSync(tree), 'the tree was moved on an unverified registration');
   assert.deepEqual(readFileSync(path.join(op.retirement.tree, lens)), before);
   writeFileSync(pointer, good);
   // Interrupted after the move: the next pass verifies the moved tree and does not move it again.
-  assert.equal(lightHooked(fx, { exitAt: 'restore-moved' }, ['restore', 'zoom-lens']).status, 75);
+  assert.equal(lightHooked(fx, { exitAt: 'restore-moved' }, ['restore', 'zoom-lens', '--resume', op.operation]).status, 75);
   assert.ok(existsSync(path.join(tree, lens)) && !existsSync(op.retirement.tree));
   recoverInterrupted(fx);
-  const done = light(fx, ['restore', 'zoom-lens']);
+  const done = light(fx, ['restore', 'zoom-lens', '--resume', op.operation]);
   assert.equal(done.status, 0, done.out);
   assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
   assert.deepEqual(readFileSync(path.join(tree, lens)), before);
@@ -412,14 +412,14 @@ test('restore never moves into an occupied original path, also on re-entry', () 
   mkdirSync(occupant);
   writeFileSync(path.join(occupant, 'someone-else.txt'), 'foreign 379');
   recoverInterrupted(fx);
-  const r = light(fx, ['restore', 'zoom-lens']);
+  const r = light(fx, ['restore', 'zoom-lens', '--resume', op.operation]);
   assert.notEqual(r.status, 0, r.out);
   assert.match(r.out, /restore-ambiguous/);
   assert.equal(readFileSync(path.join(occupant, 'someone-else.txt'), 'utf8'), 'foreign 379');
   assert.ok(existsSync(path.join(op.retirement.tree, lens)), 'retained tree moved');
   // Positive control: once the occupant is moved away, restore completes.
   renameSync(occupant, path.join(fx.parent, 'occupant-moved'));
-  assert.equal(light(fx, ['restore', 'zoom-lens']).status, 0);
+  assert.equal(light(fx, ['restore', 'zoom-lens', '--resume', op.operation]).status, 0);
 });
 
 test('archived history is not advertised as restorable by slug', () => {

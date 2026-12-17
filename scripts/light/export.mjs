@@ -19,8 +19,10 @@ export async function createArchive(ctx) {
  * by the caller. For the tool-owned default destination an identical existing file is verified and
  * reported instead of failing; any differing file is a refusal.
  */
-export async function exportZip(ctx, outDir, { reuseIdentical = false } = {}) {
+export async function exportZip(ctx, outDir, { reuseIdentical = false, recheck = null } = {}) {
   const bytes = await createArchive(ctx);
+  // The destination may have changed while the archive was assembled: re-validate it now.
+  if (recheck && recheck() !== outDir) fail('output-changed', `${outDir} no longer resolves to the validated destination; nothing was written`);
   const file = path.join(outDir, `${ctx.manifest.id}-source.zip`);
   if (existsSync(file)) {
     if (reuseIdentical && sha256(readFileSync(file)) === sha256(bytes)) return { file, sha256: sha256(bytes), bytes: bytes.byteLength, reused: true };

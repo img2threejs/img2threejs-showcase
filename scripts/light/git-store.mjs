@@ -87,6 +87,9 @@ export const readJsonFile = (file) => JSON.parse(readFileSync(file, 'utf8'));
 export function donorIdentity(cwd) {
   const out = text(git(['rev-parse', '--path-format=absolute', '--git-common-dir', '--is-bare-repository', '--is-shallow-repository'], { cwd })).split('\n');
   const commonDir = realpathSync(out[0]);
+  // A checkout of a tool-owned private store (a light tree, a retired tree, or a legacy root) is
+  // never a clone: deriving a slot from it would make a second owner of the same work.
+  assertNotPrivate(commonDir, realpathSync(cwd));
   if (out[2] === 'true') fail('donor-shallow', 'shallow clone: light workspaces need a complete local clone (git fetch --unshallow in your own clone first)');
   if (out[1] === 'true') fail('donor-unsupported', 'bare repository: run from a conventional clone with a checkout');
   const info = statSync(commonDir);
@@ -94,6 +97,29 @@ export function donorIdentity(cwd) {
   const exact = statSync(commonDir, { bigint: true });
   const mainTop = path.basename(commonDir) !== '.git' ? commonDir : path.dirname(commonDir);
   return { commonDir, dev: info.dev, ino: info.ino, inode: exact.ino.toString(), birthtimeNs: exact.birthtimeNs.toString(), uid: info.uid, mainTop, cwd: realpathSync(cwd) };
+}
+
+/**
+ * Read-only: refuse when the common dir is a light store (it carries light-owner.json, is named
+ * store.git/store.pending-* inside a root, or a namespace marker or exact slot name is among the
+ * ancestors of the common dir or of the invocation directory). The owning clone recorded in the
+ * root's marker is named so the user can run the command from there. Never cleans or migrates.
+ */
+export function assertNotPrivate(commonDir, cwd) {
+  let root = null;
+  if (lstatSync(path.join(commonDir, 'light-owner.json'), { throwIfNoEntry: false })) root = path.dirname(commonDir);
+  for (const start of [commonDir, cwd]) {
+    for (let dir = start; !root; dir = path.dirname(dir)) {
+      if (slotPattern.test(path.basename(dir)) || (/\.light$/.test(path.basename(dir)) && lstatSync(path.join(dir, 'store.git'), { throwIfNoEntry: false }))
+        || (lstatSync(path.join(dir, 'namespace.json'), { throwIfNoEntry: false }) && lstatSync(path.join(dir, 'store.git'), { throwIfNoEntry: false }))) root = dir;
+      if (path.dirname(dir) === dir) break;
+    }
+  }
+  if (!root) return;
+  let owner = null;
+  try { owner = readJsonFile(path.join(root, 'namespace.json')).donorCommonDir ?? null; } catch { owner = null; }
+  const where = owner ? `its clone is ${owner}: run the command from that clone (or one of its ordinary worktrees)` : 'its owning clone is not recorded readably: run the command from your original clone';
+  fail('donor-private', `${cwd} belongs to the private light root ${root} (store ${commonDir}), not to a clone; ${where}. Nothing was changed.`);
 }
 
 /**
@@ -119,7 +145,9 @@ export const legacyRoot = (donor) => path.join(path.dirname(donor.mainTop), `${p
 
 /** Read-only donor prerequisites; runs in the preflight, before any namespace or store write. */
 export function assertSupportedDonor(donor) {
-  const config = git(['config', '--null', '--name-only', '--list', '--local'], { cwd: donor.cwd, allowFail: true });
+  // Effective configuration as this tool's Git sees it (local, worktree and included files; system
+  // and global are disabled for every Git child).
+  const config = git(['config', '--null', '--name-only', '--list'], { cwd: donor.cwd, allowFail: true });
   // An unreadable configuration is not an empty one: refuse rather than miss a promisor setting.
   if (config.status !== 0) fail('donor-config', `cannot read the clone's configuration: ${config.stderr.toString().trim()}`);
   const keys = config.stdout.toString().split('\0');
@@ -145,6 +173,9 @@ export function assertSupportedDonor(donor) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
   if (uid !== null && donor.uid !== uid) fail('donor-owner', `${donor.commonDir} is owned by another user; unsupported. Nothing was changed.`);
   if (statSync(objects).dev !== donor.dev) fail('cross-device', `${objects} is on another volume than ${donor.commonDir}; unsupported. Nothing was changed.`);
+  // The same read-only layout enumeration the snapshot links from: an already-unsupported object
+  // directory is refused here, before any root, namespace or journal exists.
+  objectFiles(objects, donor);
   return objects;
 }
 
@@ -482,8 +513,12 @@ function appendSlot(root, name, log, body) {
   } catch (error) {
     if (error.code === 'EEXIST') { dropTemp(); return { won: false }; }
     // Unknown link outcome: visible only if the slot holds exactly these bytes.
+    // Only a genuinely absent slot (ENOENT) means "not published"; an unreadable one is unknown.
     let seen = null;
-    try { seen = readFileSync(slot); } catch { seen = null; }
+    try { seen = readFileSync(slot); } catch (readError) {
+      if (readError.code !== 'ENOENT') throw uncertain(error);
+      seen = null;
+    }
     if (seen === null) { dropTemp(); throw error; }
     if (!seen.equals(bytes)) { dropTemp(); return { won: false }; }
     throw uncertain(error);
@@ -582,7 +617,7 @@ export function acquire(root, name, operation, { waitMs = 0, releaseOnExit = fal
  * recorded in the finish. The log is re-read immediately before the exclusive link; a concurrent
  * recoverer or a replay loses that slot and changes nothing.
  */
-export function recoverLease(root, name, token, { childAbsent = [], evidence = null } = {}) {
+export function recoverLease(root, name, token, { childAbsent = [], evidence = null, recheck = null } = {}) {
   const log = readClaims(root, name);
   if (log.invalid) invalidLog(log, 'recover-refused');
   const held = log.held;
@@ -594,7 +629,16 @@ export function recoverLease(root, name, token, { childAbsent = [], evidence = n
   for (const start of log.children) {
     const c = start.child;
     let raw = null;
-    try { raw = readFileSync(c.pidFile, 'utf8'); } catch { raw = null; }
+    // Absent means no PID was ever published; an existing but unreadable or non-regular PID file
+    // is ambiguous and is refused unchanged (never read as absence).
+    try {
+      const info = lstatSync(c.pidFile, { throwIfNoEntry: false });
+      if (info && !info.isFile()) fail('recover-refused', `${name}: ${c.pidFile} is not a regular file; nothing was changed. Inspect it.`);
+      raw = info ? readFileSync(c.pidFile, 'utf8') : null;
+    } catch (error) {
+      if (error instanceof LightError) throw error;
+      fail('recover-refused', `${name}: child PID file ${c.pidFile} exists but cannot be read (${error.code}); its child can be neither confirmed nor excluded. Nothing was changed.`);
+    }
     if (raw === null) {
       if (!childAbsent.includes(c.id)) {
         fail('recover-refused', `${name}: child ${c.label} (${c.id}) writing ${c.region} was being launched by the gone owner and its launch can neither be confirmed nor excluded; nothing was changed. Check that no ${c.command} process works on ${c.region}, then: npm run light -- recover ${name} --token ${token} --child-absent ${c.id}`);
@@ -612,6 +656,8 @@ export function recoverLease(root, name, token, { childAbsent = [], evidence = n
   hook('lease-recovering', { name, held });
   const now = readClaims(root, name);
   if (now.invalid || now.nextSeq !== log.nextSeq || now.digest !== log.digest) fail('recover-refused', `${name} changed while recovering; nothing was changed`);
+  // The caller's evidence (e.g. the operation journal's exact bytes and phase) must still hold.
+  if (recheck) recheck();
   const result = appendSlot(root, name, log, {
     kind: 'finish', by: 'recover', token: randomUUID(), operation: held.operation, pid: process.pid, boot: bootId(), uid: uidNow(), at: new Date().toISOString(),
     claim: { seq: held.seq, token, digest: held.slotDigest }, proof: { owner: held.boot === bootId() ? 'esrch' : 'other-boot', children }, evidence,
@@ -650,11 +696,14 @@ export function leases(root) {
 }
 
 /**
- * Intents whose claim was finished by recovery and whose operation has not been completed since:
- * they keep their slug, target and branch reserved until the operation is resumed to the end or
- * its journal reconciles it (decided by the caller). Read-only.
+ * Every create request that still owns its slug, target and branch (read-only), whatever its
+ * state: `held` (its claim is unfinished: running or interrupted, before or after recovery is
+ * decided), `recovered` (finished by recovery, never completed since). A request leaves this list
+ * only when a claim of the same operation is released "done", or (decided by the caller) when its
+ * journal shows it ready or later. A "refused" release only drops a request that was never
+ * recovered before (a refused resume keeps its reservation). Invalid logs are returned as such.
  */
-export function recoveredIntents(root) {
+export function pendingIntents(root) {
   const out = [];
   for (const name of claimNames(root).filter((entry) => entry.startsWith('slug-'))) {
     const log = readClaims(root, name);
@@ -662,11 +711,23 @@ export function recoveredIntents(root) {
     const claims = new Map();
     const pending = new Map();
     for (const record of log.records) {
-      if (record.kind === 'claim') claims.set(record.seq, record);
+      if (record.kind === 'claim') {
+        claims.set(record.seq, record);
+        if (record.intent) {
+          const prior = pending.get(record.operation);
+          pending.set(record.operation, { name, operation: record.operation, intent: record.intent, claimSeq: record.seq, state: 'held', wasRecovered: prior?.state === 'recovered' || Boolean(prior?.wasRecovered) });
+        }
+      }
       if (record.kind !== 'finish') continue;
       const claim = claims.get(record.claim.seq);
-      if (record.by === 'recover' && claim?.intent) pending.set(claim.operation, { name, operation: claim.operation, intent: claim.intent, claimSeq: claim.seq, finish: record.seq });
-      if (record.by === 'release' && record.outcome === 'done' && claim) pending.delete(claim.operation);
+      const entry = claim ? pending.get(claim.operation) : null;
+      if (!entry) continue;
+      if (record.by === 'recover') pending.set(claim.operation, { ...entry, state: 'recovered' });
+      else if (record.outcome === 'done') pending.delete(claim.operation);
+      else if (entry.claimSeq === claim.seq) {
+        if (entry.wasRecovered) pending.set(claim.operation, { ...entry, state: 'recovered' });
+        else pending.delete(claim.operation);
+      }
     }
     out.push(...pending.values());
   }
@@ -686,20 +747,41 @@ const loose = /^[0-9a-f]{2}\/[0-9a-f]{38}$/;
 const packed = /^pack\/pack-[0-9a-f]{40}\.(?:pack|idx|rev)$/;
 const ignored = /^(?:info\/packs|info\/commit-graph|info\/commit-graphs\/.*|pack\/multi-pack-index.*|pack\/pack-[0-9a-f]{40}\.(?:keep|bitmap|mtimes)|pack\/tmp_.*|tmp_.*|[0-9a-f]{2}\/tmp_.*|incoming-.*)$/;
 
-function objectFiles(objects) {
+const objectDir = /^(?:[0-9a-f]{2}|pack|info|info\/commit-graphs)$/;
+const layout = (why) => fail('donor-object-layout', `${why}; unsupported object layout, nothing was changed`);
+
+/**
+ * Read-only inventory of the donor's object directory, shared by the preflight and the snapshot:
+ * only known directories, regular loose/pack files (each pack with its index), owned by the
+ * clone's user on the clone's device; anything else is a refusal.
+ */
+function objectFiles(objects, donor = null) {
   const out = [];
   const walk = (prefix) => {
     for (const entry of readdirSync(path.join(objects, prefix), { withFileTypes: true })) {
       const name = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) { walk(name); continue; }
       if (/\.promisor$/.test(name)) fail('donor-promisor', `promisor pack ${name}`);
+      if (entry.isDirectory() && !loose.test(name) && !packed.test(name)) {
+        if (objectDir.test(name)) { walk(name); continue; }
+        if (ignored.test(name)) continue; // transient Git temp/quarantine directories, never linked
+        layout(`unsupported object directory ${name}`);
+      }
       if (loose.test(name) || packed.test(name)) {
-        if (!entry.isFile()) fail('donor-object-layout', `object ${name} is not a regular file`);
+        if (!entry.isFile()) layout(`object ${name} is not a regular file`);
+        if (donor) {
+          const info = lstatSync(path.join(objects, name));
+          if (info.dev !== donor.dev || (donor.uid !== null && info.uid !== donor.uid)) layout(`object ${name} is on another device or owned by another user`);
+        }
         out.push(name);
-      } else if (!ignored.test(name)) fail('donor-object-layout', `unsupported object layout entry ${name}`);
+      } else if (!ignored.test(name)) layout(`unsupported object layout entry ${name}`);
     }
   };
   walk('');
+  const names = new Set(out);
+  for (const name of out.filter((item) => packed.test(item))) {
+    const stem = name.replace(/\.(?:pack|idx|rev)$/, '');
+    if (!names.has(`${stem}.pack`) || !names.has(`${stem}.idx`)) layout(`${name} has no complete .pack/.idx pair`);
+  }
   return out.sort();
 }
 
@@ -931,9 +1013,18 @@ export function createWorktree(ctx, op) {
   }
   if (op.phase === 'registered') {
     verifyOwnedWorktree(ctx, op);
-    const now = inventory(target);
-    if (!sameInventory(now, new Map([['.git', 'file']]))) fail('resume-unsafe', `registered worktree has unknown data: ${[...now.keys()].join(', ')}`);
     if (text(git(['rev-parse', 'HEAD'], { cwd: target })) !== base) fail('resume-unsafe', 'registered branch advanced; refusing to rewrite it');
+    const now = inventory(target);
+    if (!sameInventory(now, new Map([['.git', 'file']]))) {
+      // The read-tree may have completed before its journal record (the process was interrupted in
+      // between). Accept only the exact complete result and advance by journal alone; any dirty,
+      // partial, mixed or foreign state is refused unchanged.
+      const why = completedReadTree(ctx, op, now);
+      if (why) fail('resume-unsafe', `registered worktree ${target} is neither pointer-only nor exactly the completed selection (${why}); nothing was changed. Inspect it; resume with --resume ${op.operation} once it is either.`);
+      op.initialPatterns = sparsePatterns(paths, op.extraFiles ?? []);
+      journal(ctx, op, 'materialized', { readTreeReconciled: true });
+      return;
+    }
     git(['config', '--worktree', 'core.sparseCheckout', 'true'], { cwd: target, claim: ctx.claim });
     git(['config', '--worktree', 'core.sparseCheckoutCone', 'false'], { cwd: target, claim: ctx.claim });
     const info = path.join(op.gitdir, 'info');
@@ -953,6 +1044,51 @@ export function createWorktree(ctx, op) {
     if (nonSkip.join('\n') !== [...paths].sort().join('\n')) fail('selection-mismatch', 'sparse index differs from selection');
     journal(ctx, op, 'materialized');
   }
+}
+
+/**
+ * Read-only proof that a registered tree is exactly what this operation's read-tree produces:
+ * per-tree sparse configuration and literal patterns, index = the pinned base for every selected
+ * path (OID and mode) with every other entry skip-worktree, filesystem inventory = the selection
+ * (no unknown file, dir or link), and every file's bytes hash to its pinned OID. Returns a reason
+ * string when anything differs, or null.
+ */
+function completedReadTree(ctx, op, now) {
+  const { target, paths, base } = op;
+  if (!sameInventory(now, expectedInventory(paths))) {
+    const want = expectedInventory(paths);
+    const diff = [...new Set([...now.keys(), ...want.keys()])].filter((k) => now.get(k) !== want.get(k));
+    return `inventory differs at ${diff.slice(0, 5).join(', ')}`;
+  }
+  const cfg = (key) => { const r = git(['config', '--worktree', '--get', key], { cwd: target, allowFail: true }); return r.status === 0 ? text(r.stdout) : null; };
+  if (cfg('core.sparseCheckout') !== 'true' || cfg('core.sparseCheckoutCone') !== 'false') return 'per-tree sparse configuration is not the recorded one';
+  const sparseFile = path.join(op.gitdir, 'info', 'sparse-checkout');
+  const patterns = lstatSync(sparseFile, { throwIfNoEntry: false })?.isFile() ? readFileSync(sparseFile, 'utf8') : null;
+  if (patterns !== sparsePatterns(paths, op.extraFiles ?? [])) return 'sparse patterns differ';
+  const pinned = new Map(git(['--git-dir', ctx.store, 'ls-tree', '-r', '-z', '--full-tree', base]).toString().split('\0').filter(Boolean)
+    .map((line) => { const tab = line.indexOf('\t'); const [mode, , oid] = line.slice(0, tab).split(' '); return [line.slice(tab + 1), `${mode} ${oid}`]; }));
+  const index = git(['ls-files', '-s', '-v', '-z'], { cwd: target }).toString().split('\0').filter(Boolean);
+  const selected = new Set(paths);
+  const seen = new Set();
+  for (const record of index) {
+    const tab = record.indexOf('\t');
+    const [tag, mode, oid, stage] = record.slice(0, tab).split(' ');
+    const name = record.slice(tab + 1);
+    if (stage !== '0' || pinned.get(name) !== `${mode} ${oid}`) return `index entry ${name} is not the pinned base`;
+    if (selected.has(name) !== (tag === 'H')) return `index entry ${name} has the wrong skip-worktree state`;
+    if (op.expected && selected.has(name) && op.expected[name] !== oid) return `${name} is not the recorded OID`;
+    seen.add(name);
+  }
+  if (seen.size !== pinned.size) return 'index does not list the whole base tree';
+  const hashed = text(git(['hash-object', '--no-filters', '--stdin-paths'], { cwd: target, input: paths.join('\n') + '\n' })).split('\n');
+  for (let i = 0; i < paths.length; i++) {
+    const want = pinned.get(paths[i]).split(' ');
+    const mode = (lstatSync(path.join(target, paths[i])).mode & 0o111) ? '100755' : '100644';
+    if (hashed[i] !== want[1]) return `${paths[i]} differs from the pinned content`;
+    if (mode !== want[0]) return `${paths[i]} has mode ${mode}, not ${want[0]}`;
+  }
+  if (dirtyEntries(target).length) return 'git status is not clean';
+  return null;
 }
 
 export function verifyOwnedWorktree(ctx, op) {
