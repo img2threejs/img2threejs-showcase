@@ -1,7 +1,8 @@
 // e9273 repair 1 (review 2ee6b822): the four reproduced foundation defects, each with a positive
 // control. Synthetic, remote-less donors and disposable injected homes only; no owner paths.
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { files, light, lightHooked, makeDonor, must, recoverInterrupted, sh } from './fixture.mjs';
@@ -260,6 +261,9 @@ test('e9273 r2 control: a pointer-only registration with no index materializes e
   assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
   assert.equal(readTrees(fx), 1);
   assert.deepEqual(files(tree), [...op.paths].sort());
+  // The transaction leaves only Git's own entries: no lock, no private index.
+  assert.deepEqual(readdirSync(op.gitdir).filter((n) => /lock$|^light-index-/.test(n)), []);
+  assert.equal(sh('git', ['status', '--porcelain'], tree).stdout, '');
 });
 
 test('e9273 r2 staged-only entry behind a pointer-only tree (working copy backed up) is refused with the index untouched', () => {
@@ -300,9 +304,8 @@ for (const [label, spoil] of [
   ['a selected file made executable', (tree, op) => chmodSync(path.join(tree, op.paths[0]), 0o755)],
 ]) {
   test(`e9273 r2 completed read-tree with ${label}: refused, index bits and bytes untouched`, () => {
-    const { fx, op, tree } = killedAfterReadTree();
+    const { fx, op, tree } = completedIndexState();
     spoil(tree, op);
-    recoverInterrupted(fx);
     refusesUntouched(fx, op, tree, { readTreesBefore: 1 });
   });
 }
@@ -310,6 +313,24 @@ for (const [label, spoil] of [
 // ---------------------------------------------------------------- e9273 repair 2: checkout representation
 
 const crlfRule = { '.gitattributes': 'src/styles.css text eol=crlf\n' };
+/**
+ * A tree whose canonical index was written by the checkout, interrupted (SIGKILL) before the
+ * `materialized` journal record: the first hook after a real read-tree child or the index publication
+ * at which the per-tree index file exists.
+ */
+function completedIndexState(extra = {}) {
+  const fx = makeDonor({ extra });
+  const killed = lightHooked(fx, { killAt: { point: ['child-exited', 'index-published'], requireIndex: true } }, ['open', 'zoom-lens', '--no-install']);
+  assert.equal(killed.status, null, killed.out);
+  const op = readOp(fx, 'zoom-lens');
+  assert.equal(op.phase, 'registered');
+  const tree = path.join(fx.root, 'trees', 'zoom-lens');
+  assert.deepEqual(files(tree), [...op.paths].sort());
+  assert.ok(indexBytes(op), 'the canonical index exists');
+  recoverInterrupted(fx);
+  return { fx, op, tree };
+}
+
 function killedAfterReadTreeWith(extra) {
   const fx = makeDonor({ extra });
   const killed = lightHooked(fx, { killAt: { point: 'child-exited', label: 'git read-tree' } }, ['open', 'zoom-lens', '--no-install']);
@@ -323,7 +344,7 @@ function killedAfterReadTreeWith(extra) {
 }
 
 test('e9273 r2 clean CRLF checkout (pinned text eol=crlf) interrupted after read-tree advances by journal, bytes preserved', () => {
-  const { fx, op, tree } = killedAfterReadTreeWith(crlfRule);
+  const { fx, op, tree } = completedIndexState(crlfRule);
   const css = readFileSync(path.join(tree, 'src/styles.css'));
   assert.ok(css.includes('\r\n'), 'checkout must carry CRLF');
   assert.ok(!readFileSync(path.join(fx.donor, 'src/styles.css')).includes('\r\n'), 'the pinned blob is LF');
@@ -337,6 +358,7 @@ test('e9273 r2 clean CRLF checkout (pinned text eol=crlf) interrupted after read
   assert.equal(readTrees(fx), 1, 'read-tree was repeated');
   assert.deepEqual(treeBytes(tree), before, 'checkout bytes changed');
   assert.ok(index && index.length > 0);
+  assert.ok(indexBytes(op).equals(index), 'the completed index bytes changed on resume');
 });
 
 test('e9273 r2 control: a fresh open under the same CRLF rule reaches ready unchanged', () => {
@@ -369,3 +391,236 @@ for (const [label, rule] of [
     assert.match(r.out, /unsupported checkout conversion/);
   });
 }
+
+// ---------------------------------------------------------------- e9273 repair 3: exclusive initial checkout
+//
+// Reviews 3694d68e / 1a5e75b2: an ordinary cached patch applied between the final unlocked proof and
+// read-tree was lost; an operator worktree lock, blank/unrelated per-tree config and a stray index
+// were adopted or advanced the journal; intent-to-add and ambient XDG attributes passed the registered
+// oracle. Real Git commands at real hook barriers, synthetic donors, disposable homes only.
+
+const notePatch = (fx) => {
+  const file = path.join(fx.parent, 'note-379.patch');
+  writeFileSync(file, 'diff --git a/fixture-note.txt b/fixture-note.txt\nnew file mode 100644\n--- /dev/null\n+++ b/fixture-note.txt\n@@ -0,0 +1 @@\n+synthetic staged note 379\n');
+  return file;
+};
+const gitdirOf = (tree) => readFileSync(path.join(tree, '.git'), 'utf8').trim().replace(/^gitdir: /, '');
+/** Every entry of a per-tree admin dir: kind and bytes (links by target). */
+function adminSnapshot(gitdir) {
+  const out = {};
+  const walk = (rel) => {
+    for (const name of readdirSync(path.join(gitdir, rel)).sort()) {
+      const full = path.join(gitdir, rel, name);
+      const info = lstatSync(full);
+      const key = rel ? `${rel}/${name}` : name;
+      if (info.isSymbolicLink()) out[key] = 'link';
+      else if (info.isDirectory()) { out[key] = 'dir'; walk(key); } else out[key] = readFileSync(full).toString('base64');
+    }
+  };
+  walk('');
+  return out;
+}
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const lockOrPrivate = (gitdir) => readdirSync(gitdir).filter((n) => /lock$|^light-index-/.test(n));
+
+test('e9273 r3 an ordinary cached patch at the read-tree launch is refused by Git on the held index.lock; the checkout completes once', () => {
+  const { fx, op, tree } = stoppedRegistered();
+  const patch = notePatch(fx);
+  const log = path.join(fx.parent, 'git-at.log');
+  const r = lightHooked(fx, { gitAt: { point: 'child-launching', label: 'git read-tree', args: ['apply', '--cached', patch], cwd: tree, log } },
+    ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  const seen = JSON.parse(readFileSync(log, 'utf8'));
+  assert.notEqual(seen.status, 0, `the author's cached patch was accepted while the light checkout was about to run (it is then replaced):\n${JSON.stringify(seen)}\n${r.out}`);
+  assert.match(seen.stderr, /index\.lock': File exists/, 'Git must refuse with its own lock check');
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
+  assert.equal(readTrees(fx), 1);
+  assert.notEqual(sh('git', ['cat-file', '-e', ':fixture-note.txt'], tree).status, 0, 'nothing was staged, so nothing could be lost');
+  assert.deepEqual(lockOrPrivate(op.gitdir), []);
+  assert.ok(existsSync(patch));
+});
+
+test('e9273 r3 an ordinary cached patch that wins before the exclusive lock is kept: refused, stage and index bytes preserved, no checkout', () => {
+  const { fx, op, tree } = stoppedRegistered();
+  const patch = notePatch(fx);
+  const log = path.join(fx.parent, 'git-at.log');
+  const journalBytes = readFileSync(opPath(fx, 'zoom-lens'));
+  const admin = perTreeAdmin(op);
+  const r = lightHooked(fx, { gitAt: { point: 'index-locking', args: ['apply', '--cached', patch], cwd: tree, log, index: path.join(op.gitdir, 'index') } },
+    ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.ok(existsSync(log), `the barrier before the exclusive lock never ran:\n${r.out}`);
+  const seen = JSON.parse(readFileSync(log, 'utf8'));
+  assert.equal(seen.status, 0, seen.stderr);
+  assert.notEqual(r.status, 0, r.out);
+  assert.match(r.out, /resume-unsafe/);
+  assert.ok(readFileSync(opPath(fx, 'zoom-lens')).equals(journalBytes), 'journal changed');
+  assert.equal(sha(indexBytes(op)), seen.indexSha256, 'the author index bytes changed');
+  assert.equal(must('git', ['show', ':fixture-note.txt'], tree), 'synthetic staged note 379\n');
+  assert.match(must('git', ['ls-files', '-s', '-v', '--debug', 'fixture-note.txt'], tree), /^H 100644 [0-9a-f]{40} 0\tfixture-note.txt\n[\s\S]*flags: 0\n/);
+  assert.deepEqual({ ...perTreeAdmin(op), index: null }, { ...admin, index: null }, 'sparse config or patterns were touched');
+  assert.deepEqual(readdirSync(tree), ['.git']);
+  assert.equal(readTrees(fx), 0);
+  assert.deepEqual(lockOrPrivate(op.gitdir), [], 'the light lock was left behind');
+});
+
+test('e9273 r3 seeded SIGKILL between the private checkout and its publication: Git refuses author index writers; checked recovery publishes the verified index once, byte for byte', () => {
+  const { fx, op, tree } = killedAfterReadTree();
+  const lock = path.join(op.gitdir, 'index.lock');
+  const priv = path.join(op.gitdir, `light-index-${op.operation}`);
+  assert.ok(existsSync(lock) && existsSync(priv) && !indexBytes(op), `expected the held lock and private index, no canonical index: ${readdirSync(op.gitdir)}`);
+  const privBytes = readFileSync(priv);
+  const blocked = sh('git', ['apply', '--cached', notePatch(fx)], tree);
+  assert.notEqual(blocked.status, 0, blocked.out);
+  assert.match(blocked.out, /index\.lock': File exists/);
+  recoverInterrupted(fx);
+  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
+  assert.equal(readOp(fx, 'zoom-lens').readTreeReconciled, true);
+  assert.equal(readTrees(fx), 1);
+  assert.ok(indexBytes(op).equals(privBytes), 'published index differs from the verified private index');
+  assert.deepEqual(lockOrPrivate(op.gitdir), []);
+});
+
+test('e9273 r3 seeded SIGKILL, then the lock removed by hand: the uncertain state is refused with every byte kept', () => {
+  const { fx, op, tree } = killedAfterReadTree();
+  rmSync(path.join(op.gitdir, 'index.lock'));
+  recoverInterrupted(fx);
+  const admin = adminSnapshot(op.gitdir);
+  const r = refusesUntouched(fx, op, tree, { readTreesBefore: 1 });
+  assert.deepEqual(adminSnapshot(op.gitdir), admin);
+  assert.match(r.out, /index state/);
+});
+
+test('e9273 r3 SIGKILL inside the locked sparse setup: the own stale lock is released after checked recovery and the owned partial settings continue to ready', () => {
+  const fx = makeDonor();
+  const killed = lightHooked(fx, { killAt: { point: 'child-exited', label: 'git config' } }, ['open', 'zoom-lens', '--no-install']);
+  assert.equal(killed.status, null, killed.out);
+  const op = readOp(fx, 'zoom-lens');
+  assert.equal(op.phase, 'registered');
+  recoverInterrupted(fx);
+  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
+  assert.equal(readTrees(fx), 1);
+  assert.deepEqual(lockOrPrivate(op.gitdir), []);
+});
+
+function spoilsRefused(fx, op, tree, spoils, { phase, readTreesBefore }) {
+  for (const [label, spoil, undo] of spoils) {
+    spoil();
+    const journalBytes = readFileSync(opPath(fx, 'zoom-lens'));
+    const admin = adminSnapshot(gitdirOf(tree));
+    const visible = readdirSync(tree);
+    const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+    assert.notEqual(r.status, 0, `${label}: ${r.out}`);
+    assert.match(r.out, /resume-unsafe|index-locked/, label);
+    assert.equal(readOp(fx, 'zoom-lens').phase, phase, label);
+    assert.ok(readFileSync(opPath(fx, 'zoom-lens')).equals(journalBytes), `${label}: journal changed`);
+    assert.deepEqual(adminSnapshot(gitdirOf(tree)), admin, `${label}: per-tree admin changed`);
+    assert.deepEqual(readdirSync(tree), visible, `${label}: tree changed`);
+    assert.equal(readTrees(fx), readTreesBefore, label);
+    undo();
+  }
+}
+const adminSpoils = (fx, tree) => {
+  const gitdir = gitdirOf(tree);
+  const cfg = path.join(gitdir, 'config.worktree');
+  const info = path.join(gitdir, 'info');
+  // config.worktree is legitimately absent or empty here (worktree add's filtered copy): restore its exact bytes.
+  let saved = null;
+  const setCfg = (text) => () => { saved = existsSync(cfg) ? readFileSync(cfg) : null; writeFileSync(cfg, text); };
+  const putBack = () => (saved === null ? unlinkSync(cfg) : writeFileSync(cfg, saved));
+  return [
+    ['an operator worktree lock', () => must('git', ['--git-dir', storeGit(fx), 'worktree', 'lock', '--reason', 'operator 379', tree]), () => must('git', ['--git-dir', storeGit(fx), 'worktree', 'unlock', tree])],
+    ['a blank config.worktree section', setCfg('[core]\n'), putBack],
+    ['an unrelated per-tree setting', setCfg('[gc]\n\tauto = 1\n'), putBack],
+    ['an irregular info leaf', () => symlinkSync(fx.parent, info), () => unlinkSync(info)],
+    ['an unexplained admin file', () => writeFileSync(path.join(gitdir, 'FETCH_HEAD'), ''), () => unlinkSync(path.join(gitdir, 'FETCH_HEAD'))],
+    ['a stray staged index', () => must('git', ['apply', '--cached', notePatch(fx)], tree), () => unlinkSync(path.join(gitdir, 'index'))],
+    ['an index.lock this operation did not create', () => writeFileSync(path.join(gitdir, 'index.lock'), ''), () => unlinkSync(path.join(gitdir, 'index.lock'))],
+  ];
+};
+
+test('e9273 r3 reserved registration gap: unexplained admin states are refused before the journal moves; the exact registration is adopted', () => {
+  const fx = makeDonor();
+  const cut = lightHooked(fx, { exitAt: 'worktree-added' }, ['open', 'zoom-lens', '--no-install']);
+  assert.equal(cut.status, 75, cut.out);
+  const op = readOp(fx, 'zoom-lens');
+  assert.equal(op.phase, 'reserved');
+  const tree = path.join(fx.root, 'trees', 'zoom-lens');
+  assert.deepEqual(readdirSync(tree), ['.git']);
+  recoverInterrupted(fx);
+  spoilsRefused(fx, op, tree, adminSpoils(fx, tree), { phase: 'reserved', readTreesBefore: 0 });
+  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
+  assert.equal(readOp(fx, 'zoom-lens').adoptedRegistration, true);
+  assert.equal(readTrees(fx), 1);
+});
+
+test('e9273 r3 registered pointer-only tree: the same unexplained admin states are refused unchanged; the clean registration materializes', () => {
+  const { fx, op, tree } = stoppedRegistered();
+  spoilsRefused(fx, op, tree, adminSpoils(fx, tree), { phase: 'registered', readTreesBefore: 0 });
+  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
+  assert.equal(readTrees(fx), 1);
+});
+
+test('e9273 r3 intent-to-add on an empty pinned selected file is refused before materialized; journal, index and files unchanged', () => {
+  const { fx, op, tree } = completedIndexState({ 'src/styles.css': '' });
+  must('git', ['rm', '--cached', '-q', 'src/styles.css'], tree);
+  must('git', ['add', '-N', 'src/styles.css'], tree);
+  assert.match(must('git', ['ls-files', '-s', '-v', 'src/styles.css'], tree), /^H 100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 0\tsrc\/styles.css\n$/, 'ls-files alone cannot tell it apart');
+  const r = refusesUntouched(fx, op, tree, { readTreesBefore: 1 });
+  assert.match(r.out, /intent-to-add/);
+});
+
+const xdgRule = (fx) => {
+  const xdg = path.join(fx.parent, 'xdg');
+  mkdirSync(path.join(xdg, 'git'), { recursive: true });
+  writeFileSync(path.join(xdg, 'git', 'attributes'), 'src/styles.css text eol=crlf\n');
+  return { XDG_CONFIG_HOME: xdg };
+};
+
+test('e9273 r3 ambient XDG user attributes never shape a fresh checkout', () => {
+  const fx = makeDonor();
+  const r = light(fx, ['open', 'zoom-lens', '--no-install'], xdgRule(fx));
+  assert.equal(r.status, 0, r.out);
+  const tree = path.join(fx.root, 'trees', 'zoom-lens');
+  assert.ok(readFileSync(path.join(tree, 'src/styles.css')).equals(readFileSync(path.join(fx.donor, 'src/styles.css'))), 'checkout used the user attributes file');
+});
+
+test('e9273 r3 CRLF bytes justified only by XDG user attributes or a planted private info/attributes are refused unchanged; the pinned LF checkout then continues', () => {
+  const { fx, op, tree } = completedIndexState();
+  const env = xdgRule(fx);
+  const css = path.join(tree, 'src/styles.css');
+  const lf = readFileSync(css);
+  writeFileSync(css, lf.toString('latin1').replaceAll('\n', '\r\n'), 'latin1');
+  const attempt = (label) => {
+    const journalBytes = readFileSync(opPath(fx, 'zoom-lens'));
+    const admin = perTreeAdmin(op);
+    const visible = treeBytes(tree);
+    const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation], env);
+    assert.notEqual(r.status, 0, `${label}: ${r.out}`);
+    assert.match(r.out, /resume-unsafe/, label);
+    assert.ok(readFileSync(opPath(fx, 'zoom-lens')).equals(journalBytes), `${label}: journal changed`);
+    assert.deepEqual(perTreeAdmin(op), admin, `${label}: index or settings changed`);
+    assert.deepEqual(treeBytes(tree), visible, `${label}: files changed`);
+    assert.equal(readTrees(fx), 1, label);
+  };
+  attempt('XDG attributes');
+  const planted = path.join(storeGit(fx), 'info', 'attributes');
+  mkdirSync(path.dirname(planted), { recursive: true });
+  writeFileSync(planted, 'src/styles.css text eol=crlf\n');
+  attempt('private info/attributes');
+  unlinkSync(planted);
+  const index = indexBytes(op);
+  writeFileSync(css, lf);
+  const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation], env);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
+  assert.ok(indexBytes(op).equals(index), 'index bytes changed');
+  assert.ok(readFileSync(css).equals(lf));
+});

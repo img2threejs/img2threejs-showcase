@@ -12,13 +12,19 @@
 //   failAt: { point, skip }          throw an injected failure at that point after <skip> passes
 //   holdChild: { label, ready }      the bound child with that label (e.g. "git worktree") writes its
 //                                    PID, touches <ready> and waits until killed (kill mid-child)
-//   killAt: { point, label }         SIGKILL this process at that point (only for a bound child whose
-//                                    label starts with <label>, when given)
+//   killAt: { point, label, requireIndex }  SIGKILL this process at that point (or the first of a
+//                                    list of points; only for hook data whose label starts with
+//                                    <label>, when given; with requireIndex only once the tree in
+//                                    data.region has a canonical per-tree index file)
+//   gitAt: { point, label, args, cwd, log, index }  run a real, ordinary `git <args>` in <cwd> once
+//                                    at that point (a barrier for a concurrent author command) and
+//                                    append {status, stderr, indexSha256} (of <index>) as JSON to <log>
 //   mkdirAt: { point, path }      create an (empty, foreign) directory at that point
 //   corruptAt: { point, file, skip } append bytes to <file> below the hook's data.dir (a tool-owned
 //                                    generation) after <skip> passes
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, writeSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -32,6 +38,14 @@ if (scenario.home && store.testHooks) store.testHooks.home = scenario.home;
 const handles = [];
 let passes = 0;
 let corruptPasses = 0;
+let gitDone = false;
+const matches = (spec, point, data) => spec && [spec.point].flat().includes(point) && (!spec.label || String(data?.label ?? '').startsWith(spec.label));
+const hasIndex = (region) => {
+  try {
+    const pointer = readFileSync(path.join(region, '.git'), 'utf8').trim();
+    return existsSync(path.join(pointer.replace(/^gitdir: /, ''), 'index'));
+  } catch { return false; }
+};
 const crash = (why) => { process.stderr.write(`harness: simulated crash ${why}\n`); process.exit(75); };
 if (store.testHooks) {
   store.testHooks.at = (point, data) => {
@@ -50,6 +64,12 @@ if (store.testHooks) {
       // stays "mid-mutation" until the test kills it.
       data.argv = ['/bin/sh', '-c', 'printf %s "$$" > "$0" && : > "$1" && while :; do sleep 1; done', data.pidFile, scenario.holdChild.ready];
     }
+    if (!gitDone && matches(scenario.gitAt, point, data)) {
+      gitDone = true;
+      const g = spawnSync('git', scenario.gitAt.args, { cwd: scenario.gitAt.cwd, encoding: 'utf8' });
+      const idx = scenario.gitAt.index && existsSync(scenario.gitAt.index) ? createHash('sha256').update(readFileSync(scenario.gitAt.index)).digest('hex') : null;
+      appendFileSync(scenario.gitAt.log, JSON.stringify({ point, status: g.status, stderr: g.stderr, indexSha256: idx }) + '\n');
+    }
     if (scenario.mkdirAt?.point === point) mkdirSync(scenario.mkdirAt.path);
     if (scenario.corruptAt?.point === point && data?.dir && ++corruptPasses > (scenario.corruptAt.skip ?? 0)) {
       appendFileSync(path.join(data.dir, scenario.corruptAt.file), 'corrupted-by-test-379');
@@ -60,7 +80,7 @@ if (store.testHooks) {
     if (scenario.exitAt === point) crash(`at ${point}`);
     // SIGKILL (no exit handlers, no further writes) at a point, optionally only for one bound child
     // label prefix: e.g. right after a real `git read-tree` returned, before its journal record.
-    if (scenario.killAt?.point === point && (!scenario.killAt.label || String(data?.label ?? '').startsWith(scenario.killAt.label))) {
+    if (matches(scenario.killAt, point, data) && (!scenario.killAt.requireIndex || hasIndex(data.region))) {
       process.stderr.write(`harness: SIGKILL at ${point} ${data?.label ?? ''}\n`);
       process.kill(process.pid, 'SIGKILL');
     }
