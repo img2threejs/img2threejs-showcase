@@ -104,34 +104,83 @@ function assertSupportedDonor(donor) {
 
 // ---------------------------------------------------------------- tool root / namespace
 
-export function openRoot(rootArg, donor, { create = true } = {}) {
-  const root = path.resolve(rootArg);
-  if (!existsSync(root)) {
-    if (!create) fail('root-missing', `no light root at ${root}`);
-    const parent = realpathSync(path.dirname(root));
-    mkdirSync(path.join(parent, path.basename(root)), { mode: 0o700 });
+export const inside = (child, parent) => child === parent || child.startsWith(parent + path.sep);
+
+/**
+ * Canonical form of a path that may not exist yet, without writing: the nearest existing ancestor
+ * is realpath'd and every existing component must be a real directory (no symlink/alias).
+ */
+export function canonicalPath(target) {
+  const abs = path.resolve(target);
+  const rest = [];
+  let cursor = abs;
+  while (!existsSync(cursor) && !lstatSync(cursor, { throwIfNoEntry: false })) {
+    rest.unshift(path.basename(cursor));
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
   }
-  const real = realpathSync(root);
-  if (real !== path.join(realpathSync(path.dirname(root)), path.basename(root))) fail('root-alias', `light root ${root} is a symlink`);
-  const inside = (child, parent) => child === parent || child.startsWith(parent + path.sep);
-  if (inside(real, donor.mainTop) || inside(real, donor.commonDir) || inside(donor.mainTop, real)) {
-    fail('root-overlap', `light root ${real} overlaps the donor clone ${donor.mainTop}`);
+  const real = realpathSync(cursor);
+  if (real !== cursor) fail('path-alias', `${abs} has a symlinked or aliased component (${cursor} -> ${real}); use ${path.join(real, ...rest)}`);
+  return { canonical: path.join(real, ...rest), existing: real, exists: rest.length === 0 };
+}
+
+/**
+ * Every path the donor owns: main checkout, common dir and every registered worktree plus its
+ * per-tree admin dir. Read-only; an inventory failure is a refusal, never an empty list.
+ */
+export function donorOwnedPaths(donor) {
+  const out = git(['--git-dir', donor.commonDir, 'worktree', 'list', '--porcelain'], { allowFail: true });
+  if (out.status !== 0) fail('inventory-failed', `cannot list worktrees of ${donor.commonDir}: ${out.stderr.toString().trim()}`);
+  const paths = new Set([donor.mainTop, donor.commonDir]);
+  for (const line of out.stdout.toString().split('\n')) {
+    if (!line.startsWith('worktree ')) continue;
+    const item = line.slice(9);
+    paths.add(existsSync(item) ? realpathSync(item) : item);
   }
-  const marker = path.join(real, 'namespace.json');
+  const admin = path.join(donor.commonDir, 'worktrees');
+  if (existsSync(admin)) {
+    for (const name of readdirSync(admin)) {
+      paths.add(path.join(admin, name));
+      try { paths.add(path.dirname(realpathSync(readFileSync(path.join(admin, name, 'gitdir'), 'utf8').trim()))); } catch { /* prunable */ }
+    }
+  }
+  return [...paths];
+}
+
+const rootDirs = ['locks', 'ops', 'trees', 'gen', 'deps', 'retired'];
+
+/** Write-free root resolution and validation. Returns { root, exists, identity }. */
+export function resolveRoot(rootArg, donor) {
+  const { canonical, exists } = canonicalPath(rootArg);
+  for (const owned of donorOwnedPaths(donor)) {
+    if (inside(canonical, owned) || inside(owned, canonical)) fail('root-overlap', `light root ${canonical} overlaps donor-owned path ${owned}`);
+  }
   const identity = { schemaVersion: 1, donorCommonDir: donor.commonDir, dev: donor.dev, ino: donor.ino };
-  if (existsSync(marker)) {
+  if (exists) {
+    if (!statSync(canonical).isDirectory()) fail('root-foreign', `${canonical} is not a directory`);
+    const marker = path.join(canonical, 'namespace.json');
+    if (!existsSync(marker)) fail('root-foreign', `${canonical} exists without a namespace marker; refusing to adopt it (even empty paths are never adopted)`);
     const known = readJsonFile(marker);
     // A moved donor keeps device+inode; a different clone with the same path does not.
     if (known.dev !== donor.dev || known.ino !== donor.ino) {
-      fail('root-foreign', `${real} belongs to clone ${known.donorCommonDir} (dev ${known.dev}, inode ${known.ino}), not ${donor.commonDir}`);
+      fail('root-foreign', `${canonical} belongs to clone ${known.donorCommonDir} (dev ${known.dev}, inode ${known.ino}), not ${donor.commonDir}`);
     }
-  } else {
-    const entries = readdirSync(real);
-    if (entries.length) fail('root-foreign', `${real} exists, is not empty and has no namespace marker; refusing to adopt it`);
-    writeJsonAtomic(marker, identity);
   }
-  for (const dir of ['locks', 'ops', 'trees', 'gen', 'deps']) mkdirSync(path.join(real, dir), { recursive: true, mode: 0o700 });
-  return { root: real, store: path.join(real, 'store.git'), identity };
+  return { root: canonical, exists, store: path.join(canonical, 'store.git'), identity };
+}
+
+/** Validate first, then create (exclusive mkdir of a missing root) and return the context. */
+export function openRoot(rootArg, donor) {
+  const resolved = resolveRoot(rootArg, donor);
+  const real = resolved.root;
+  if (!resolved.exists) {
+    if (!existsSync(path.dirname(real))) fail('invalid-path', `parent of light root ${real} does not exist`);
+    mkdirSync(real, { mode: 0o700 }); // EEXIST -> a concurrent creator; refuse rather than adopt
+    writeJsonAtomic(path.join(real, 'namespace.json'), resolved.identity);
+  }
+  for (const dir of rootDirs) mkdirSync(path.join(real, dir), { recursive: true, mode: 0o700 });
+  return { root: real, store: path.join(real, 'store.git'), identity: resolved.identity };
 }
 
 // ---------------------------------------------------------------- locks
@@ -297,7 +346,7 @@ export function treeIO(gitDir, base) {
 // ---------------------------------------------------------------- worktree lifecycle
 
 export const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const reserved = new Set(['con', 'prn', 'aux', 'nul', 'store', 'locks', 'ops', 'trees', 'gen', 'deps',
+const reserved = new Set(['con', 'prn', 'aux', 'nul', 'store', 'locks', 'ops', 'trees', 'gen', 'deps', 'retired',
   ...Array.from({ length: 9 }, (_, i) => `com${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `lpt${i + 1}`)]);
 
 export function validateSlug(slug) {
@@ -318,12 +367,12 @@ export function validateTarget(ctx, donor, target) {
   const canonical = path.join(realParent, path.basename(target));
   if (canonical !== path.resolve(target)) fail('invalid-path', `${target} has a symlinked component; use ${canonical}`);
   if (existsSync(canonical) || lstatSync(canonical, { throwIfNoEntry: false })) fail('target-exists', `${canonical} already exists (even empty paths are never adopted)`);
-  const inside = (child, p) => child === p || child.startsWith(p + path.sep);
-  if (inside(canonical, donor.mainTop) || inside(canonical, donor.commonDir) || inside(canonical, ctx.store)) fail('invalid-path', `${canonical} overlaps the donor clone or the private store`);
+  if (inside(canonical, ctx.root) && path.dirname(canonical) !== path.join(ctx.root, 'trees')) fail('invalid-path', `${canonical} is inside the private light root; only ${path.join(ctx.root, 'trees')}/<slug> is allowed there`);
+  if (inside(ctx.root, canonical)) fail('invalid-path', `${canonical} contains the light root`);
   // Case-insensitive volumes: refuse a sibling that differs only by case.
   const lower = path.basename(canonical).toLowerCase();
   if (readdirSync(realParent).some((name) => name.toLowerCase() === lower)) fail('target-exists', `${canonical} collides by case with an existing entry`);
-  const registered = registrations(donor.cwd).concat(existsSync(ctx.store) ? registrations(null, ctx.store) : []);
+  const registered = donorOwnedPaths(donor).concat(existsSync(ctx.store) ? registrations(null, ctx.store) : []);
   for (const item of registered) {
     if (inside(canonical, item) || inside(item, canonical)) fail('invalid-path', `${canonical} overlaps registered worktree ${item}`);
   }
@@ -334,7 +383,7 @@ export function validateTarget(ctx, donor, target) {
 function registrations(cwd, gitDir) {
   const args = gitDir ? ['--git-dir', gitDir, 'worktree', 'list', '--porcelain'] : ['worktree', 'list', '--porcelain'];
   const out = git(args, { cwd, allowFail: true });
-  if (out.status !== 0) return [];
+  if (out.status !== 0) fail('inventory-failed', `cannot list worktrees (${gitDir ?? cwd}): ${out.stderr.toString().trim()}`);
   return out.stdout.toString().split('\n').filter((line) => line.startsWith('worktree ')).map((line) => line.slice(9));
 }
 
@@ -379,9 +428,9 @@ export function expectedInventory(files) {
 const sameInventory = (a, b) => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 
 /** Literal non-cone patterns: every path is anchored and contains no glob metacharacters. */
-export function sparsePatterns(paths, extraDirs = []) {
-  for (const name of paths) if (/[*?[\]\\!#\s]/.test(name)) fail('invalid-path', `sparse path is not literal: ${name}`);
-  return paths.map((name) => `/${name}`).concat(extraDirs.map((dir) => `/${dir}/`)).join('\n') + '\n';
+export function sparsePatterns(paths, extraFiles = []) {
+  for (const name of [...paths, ...extraFiles]) if (/[*?[\]\\!#\s]/.test(name) || name.endsWith('/')) fail('invalid-path', `sparse path is not a literal file: ${name}`);
+  return [...paths, ...extraFiles].map((name) => `/${name}`).join('\n') + '\n';
 }
 
 /**
@@ -398,7 +447,7 @@ export function createWorktree(ctx, op) {
     git(['--git-dir', ctx.store, 'worktree', 'add', '--no-checkout', '-b', branch, target, base]);
     const first = inventory(target);
     if (!sameInventory(first, new Map([['.git', 'file']]))) fail('eager-checkout', `worktree add wrote ${[...first.keys()].join(', ')}`);
-    journal(ctx, op, 'registered', { gitdir: text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target })) });
+    journal(ctx, op, 'registered', { gitdir: realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: target }))) });
   }
   if (op.phase === 'registered') {
     verifyOwnedWorktree(ctx, op);
@@ -409,7 +458,8 @@ export function createWorktree(ctx, op) {
     git(['config', '--worktree', 'core.sparseCheckoutCone', 'false'], { cwd: target });
     const info = path.join(op.gitdir, 'info');
     mkdirSync(info, { recursive: true });
-    writeFileSync(path.join(info, 'sparse-checkout'), sparsePatterns(paths, op.extraDirs ?? []), { flag: 'w' });
+    op.initialPatterns = sparsePatterns(paths, op.extraFiles ?? []);
+    writeFileSync(path.join(info, 'sparse-checkout'), op.initialPatterns, { flag: 'w' });
     const beforeRead = inventory(target);
     if (!sameInventory(beforeRead, new Map([['.git', 'file']]))) fail('eager-checkout', 'sparse setup materialized files');
     git(['read-tree', '-mu', 'HEAD'], { cwd: target });
@@ -430,8 +480,15 @@ export function verifyOwnedWorktree(ctx, op) {
   const info = lstatSync(dotgit, { throwIfNoEntry: false });
   if (!info || !info.isFile()) fail('foreign-workspace', `${op.target} is not a light worktree`);
   if (realpathSync(op.target) !== op.target) fail('foreign-workspace', `${op.target} is aliased`);
-  const common = realpathSync(text(git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: op.target })));
+  const [gitdirRaw, commonRaw] = text(git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], { cwd: op.target })).split('\n');
+  const common = realpathSync(commonRaw);
   if (common !== ctx.store) fail('foreign-workspace', `${op.target} belongs to ${common}, not the private store`);
+  // Exact per-tree registration: the recorded gitdir is this tree's admin dir and points back here.
+  const gitdir = realpathSync(gitdirRaw);
+  if (op.gitdir && gitdir !== op.gitdir) fail('foreign-workspace', `${op.target} is registered at ${gitdir}, not the recorded ${op.gitdir}`);
+  if (path.dirname(gitdir) !== path.join(ctx.store, 'worktrees')) fail('foreign-workspace', `${gitdir} is not a registration of the private store`);
+  const back = readFileSync(path.join(gitdir, 'gitdir'), 'utf8').trim();
+  if (back !== dotgit) fail('foreign-workspace', `${gitdir} points at ${back}, not ${dotgit}`);
   const head = git(['symbolic-ref', '--quiet', 'HEAD'], { cwd: op.target, allowFail: true });
   if (head.status !== 0 || text(head.stdout) !== `refs/heads/${op.branch}`) fail('foreign-workspace', `${op.target} is not on ${op.branch}`);
 }
@@ -447,7 +504,7 @@ export function branchTip(ctx, branch) {
   return out.status === 0 ? text(out.stdout) : null;
 }
 
-export function removeWorktree(ctx, op) {
+export function removeWorktree(ctx, op, { beforeRemove = () => {} } = {}) {
   verifyOwnedWorktree(ctx, op);
   const dirty = dirtyEntries(op.target);
   if (dirty.length) fail('dirty', `refusing to remove ${op.target}: ${dirty.length} staged/unstaged/untracked/ignored entries (first: ${JSON.stringify(dirty[0].slice(3))}). Commit or move them; nothing was deleted.`);
@@ -459,6 +516,7 @@ export function removeWorktree(ctx, op) {
     const unknown = [...actual].filter(([k, v]) => expected.get(k) !== v).map(([k]) => k);
     fail('unknown-files', `refusing to remove ${op.target}: unknown filesystem entries ${unknown.slice(0, 5).join(', ')}`);
   }
+  beforeRemove();
   const result = git(['--git-dir', ctx.store, 'worktree', 'remove', op.target], { allowFail: true });
   if (result.status !== 0) fail('git-refused', `git refused to remove ${op.target}: ${result.stderr.toString().trim()}`);
   if (existsSync(op.target)) fail('git-refused', `${op.target} still exists after removal`);

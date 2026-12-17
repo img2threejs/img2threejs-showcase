@@ -1,6 +1,6 @@
 // Selected-only source ZIP: the unchanged portable archiver run over the generation's authored
 // inputs (pinned archiver bytes, raw catalog, selected demo files and selected public assets).
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fail, sha256 } from './selection.mjs';
@@ -14,12 +14,19 @@ export async function createArchive(ctx) {
   return Buffer.from(await archiver.createSourceArchive(authored, entry, publicFiles));
 }
 
-/** Write `<out>/<id>-source.zip` exclusively; never overwrite an existing file. */
-export async function exportZip(ctx, outDir) {
+/**
+ * Write `<out>/<id>-source.zip` exclusively; never overwrite. `outDir` must already be validated
+ * by the caller. For the tool-owned default destination an identical existing file is verified and
+ * reported instead of failing; any differing file is a refusal.
+ */
+export async function exportZip(ctx, outDir, { reuseIdentical = false } = {}) {
   const bytes = await createArchive(ctx);
-  mkdirSync(outDir, { recursive: true });
   const file = path.join(outDir, `${ctx.manifest.id}-source.zip`);
-  if (existsSync(file)) fail('export-exists', `${file} exists; choose another --out`);
+  if (existsSync(file)) {
+    if (reuseIdentical && sha256(readFileSync(file)) === sha256(bytes)) return { file, sha256: sha256(bytes), bytes: bytes.byteLength, reused: true };
+    fail('export-exists', `${file} exists; choose another --out`);
+  }
+  mkdirSync(outDir, { recursive: true });
   writeFileSync(file, bytes, { flag: 'wx' });
-  return { file, sha256: sha256(bytes), bytes: bytes.byteLength };
+  return { file, sha256: sha256(bytes), bytes: bytes.byteLength, reused: false };
 }

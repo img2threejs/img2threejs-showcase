@@ -6,7 +6,26 @@
     "zoom-lens": {
       "kind": "three:ordinary",
       "status": "eligible",
-      "evidence": "tests/light/delivery.test.mjs builds, serves and exports it from a sparse light workspace; spike 4185cc96 CloakBrowser render + historical full ZIP equality"
+      "evidence": "tests/light/delivery.test.mjs builds, serves and exports it from a sparse light workspace; spike 4185cc96 CloakBrowser render + historical full ZIP equality",
+      "preinstall": {
+        "comment": "Finite built-in-only selection for open before dependencies exist; tests/light/selection.test.mjs proves it equals the AST descriptor and these digests",
+        "runtimeFiles": [
+          "src/demos/zoom-lens/NOTICE.txt",
+          "src/demos/zoom-lens/controls.ts",
+          "src/demos/zoom-lens/createZoomLensModel.ts",
+          "src/demos/zoom-lens/parts.ts"
+        ],
+        "runtimeAssets": [
+          "public/references/zoom-lens.webp"
+        ],
+        "sha256": {
+          "src/demos/zoom-lens/NOTICE.txt": "1369634c816c17a3803313a0e9a3e4639d2fa1fcc3fd851c0003f8a9ded3db41",
+          "src/demos/zoom-lens/controls.ts": "0a51d820b7966b6ddd693b79a35351dff67a996dc3caf9ae94ad59dce24e52fb",
+          "src/demos/zoom-lens/createZoomLensModel.ts": "acaab0aad851455a043adc684b6b2c71d8e4adbb54485482755acf47a4114dd7",
+          "src/demos/zoom-lens/parts.ts": "85b61a7a9b4349373c702267b78e8fac2a608eb73d953b0fc4259f9ce27abf2e",
+          "public/references/zoom-lens.webp": "1cb37cd4381a5a3241f798e4b24d0bb35a1fc8b68e42c18686ee624adf7fb3d5"
+        }
+      }
     },
     "tropical-island": {
       "kind": "three:ordinary",

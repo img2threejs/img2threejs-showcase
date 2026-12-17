@@ -46,8 +46,13 @@ test('new refuses a slug whose directory already exists at the pinned base (not 
   // Positive control: a genuinely new slug scaffolds, and only the exact new factory is selected.
   const ok = light(fx, ['new', 'fresh-one', 'Fresh', 'object', '--no-install']);
   assert.equal(ok.status, 0, ok.out);
-  const sparse = readFileSync(path.join(JSON.parse(readFileSync(opPath(fx, 'fresh-one'), 'utf8')).gitdir, 'info/sparse-checkout'), 'utf8');
-  assert.ok(!sparse.split('\n').some((line) => line.endsWith('/')), `directory pattern in sparse set:\n${sparse}`);
+  const op = JSON.parse(readFileSync(opPath(fx, 'fresh-one'), 'utf8'));
+  // First materialization used literal files only (the exact new factory, no directory pattern).
+  assert.ok(!op.initialPatterns.split('\n').some((line) => line.endsWith('/')), `directory pattern before first materialization:\n${op.initialPatterns}`);
+  assert.ok(op.initialPatterns.split('\n').includes('/src/demos/fresh-one/createFreshOneModel.ts'));
+  // Afterwards only the verified-empty new demo folder is added for authoring.
+  const sparse = readFileSync(path.join(op.gitdir, 'info/sparse-checkout'), 'utf8');
+  assert.deepEqual(sparse.split('\n').filter((line) => line.endsWith('/')), ['/src/demos/fresh-one/']);
 });
 
 test('a branch-collision loser leaves no reservation, operation or worktree', () => {

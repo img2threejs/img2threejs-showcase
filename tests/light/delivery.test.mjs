@@ -153,7 +153,8 @@ test('dev: an edit publishes a new validated generation; the served one is never
     const first = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
     const served = path.join(genRoot, 'generations', first, 'serve/src/demos/zoom-lens/parts.ts');
     const before = readFileSync(served);
-    appendFileSync(file, '\n// hmr edit 379\n');
+    // A real export (a comment would be stripped by the TS transform and never be observable).
+    appendFileSync(file, "\nexport const hmrProbe379 = 'hmr edit 379';\n");
     let body = '';
     for (let i = 0; i < 100 && !body.includes('hmr edit 379'); i++) {
       await new Promise((r) => setTimeout(r, 200));
