@@ -16,6 +16,7 @@
     "scripts/light/git-store.mjs",
     "scripts/light/projection.mjs",
     "scripts/light/selection.mjs",
+    "scripts/light/static.mjs",
     "scripts/light/typecheck.mjs",
     "scripts/light/vite.mjs",
     "scripts/light/workspace.mjs",

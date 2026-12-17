@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, appendFileSync } from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { createSourceArchive, filesBelow, sourceCatalog } from '../../scripts/source-archives.mjs';
@@ -20,12 +21,147 @@ test('setup: open zoom-lens with an explicit dependency root', async () => {
   fullZip = Buffer.from(await createSourceArchive(repo, entry, await filesBelow(path.join(repo, 'public'))));
 });
 
+// Transition from the retired live-adoption dev server (F delivery.test.mjs:235-432) to the e9273
+// manual-restart snapshot, approved by the coordinator. Each retired contract -> its replacement:
+//   "an edit publishes a new validated generation; served one never mutated"  -> dev is one immutable snapshot
+//   "an invalid edit ... last good generation keeps being served"              -> same test (deleted file while A live) + start gate
+//   "a type-invalid edit fails a later gate; same listener keeps token/page/ZIP" -> same test (TS2322 while A live) + start gate
+//   "a candidate failing at startup/validation keeps the working listener"     -> start gate (injected self-check failure, good control)
+//   "a commit failure ... serving record not writable"                         -> metadata write failure before/after promotion
+//   "candidate public asset bytes differ ... rejected"                           -> corrupted CSS/WebP/NOTICE/ZIP refusal + binding check
+//   "a failure after the public switch is rolled back"                           -> failure after sealing, before listen: no admission
+//   "candidate probe requests every stylesheet/asset and opens an HMR socket"    -> exact-route test (every page ref, CSS type, NOTICE,
+//                                                                                   WebP, ZIP, raw-path denials, WebSocket refused)
+const readyLine = (role) => new RegExp(`light: ${role} (http://127\\.0\\.0\\.1:(\\d+))/demo/zoom-lens/ generation ([0-9a-f]{16}) run ([0-9a-f]{32}) zip ([0-9a-f]{64})`);
+/** Start dev/preview and resolve on its printed readiness receipt (the only announcement). */
+function start(role, port = 0) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, role, '--port', String(port), ...deps], { cwd: tree, env });
+    let out = '';
+    const on = (d) => {
+      out += d;
+      const m = readyLine(role).exec(out);
+      if (m) resolve({ origin: m[1], port: Number(m[2]), G: m[3], R: m[4], zip: m[5], child, log: () => out });
+    };
+    child.stdout.on('data', on); child.stderr.on('data', on);
+    child.on('exit', (code, signal) => reject(Object.assign(new Error(`${role} exited ${code ?? signal}: ${out}`), { out, code })));
+    // Bounded: a server that never prints the readiness receipt is a failure, not a hang.
+    setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 180_000).unref();
+  });
+}
+const halt = (s, signal = 'SIGTERM') => new Promise((resolve) => { s.child.removeAllListeners('exit'); s.child.on('exit', (code, sig) => resolve({ code, sig })); s.child.kill(signal); });
+const portClosed = (port) => new Promise((resolve) => { const c = net.connect(port, '127.0.0.1'); c.on('connect', () => { c.destroy(); resolve(false); }); c.on('error', () => resolve(true)); });
+/** Everything a page of this run can observe: ready tuple, HTML, every referenced module/stylesheet, ZIP. */
+async function observe(origin) {
+  const get = async (route) => { const r = await fetch(origin + route); return { status: r.status, g: r.headers.get('x-light-generation'), r: r.headers.get('x-light-run'), body: Buffer.from(await r.arrayBuffer()) }; };
+  const ready = JSON.parse((await get('/__light/ready')).body);
+  const page = await get('/demo/zoom-lens/');
+  const refs = [...page.body.toString('utf8').matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]).sort();
+  const assets = {};
+  for (const ref of refs) { const a = await get(ref); assert.equal(a.status, 200, ref); assets[ref] = sha(a.body); assert.equal(a.g, ready.generation); assert.equal(a.r, ready.run); }
+  const zip = await get('/source/zoom-lens.zip');
+  assert.equal(page.status, 200); assert.equal(zip.status, 200);
+  assert.equal(page.g, ready.generation); assert.equal(page.r, ready.run); assert.equal(zip.g, ready.generation);
+  return { ready, html: sha(page.body), assets, zip: sha(zip.body) };
+}
+/** The CLI without blocking this event loop (a live server is polled meanwhile). */
+const lightAsync = (args) => new Promise((resolve) => {
+  const child = spawn(process.execPath, [cli, ...args, ...deps], { cwd: tree, env });
+  let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+  child.on('exit', (status) => resolve({ status, out }));
+});
+const builtG = (out) => /generation ([0-9a-f]{16})/.exec(out)?.[1];
+/** The generation the last build/sync in this file reported (there is no shared pointer file). */
+let lastG = null;
+const run = (args) => { const r = lightIn(tree, [...args, ...deps]); if (r.status === 0) lastG = builtG(r.out) ?? lastG; return r; };
+
+test('dev is one immutable snapshot: A stays exact through an edit and a B\' build/export; stop+start serves B\' with a new run', async () => {
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const saved = readFileSync(file);
+  const a = await start('dev');
+  let b;
+  try {
+    assert.match(a.log(), /ready \(sync \d+ ms, typecheck \d+ ms, build \d+ ms, verify \d+ ms, listen\+self-check \d+ ms; rss \d+ MB/);
+    const before = await observe(a.origin);
+    assert.deepEqual([before.ready.generation, before.ready.run, before.ready.zipSha256], [a.G, a.R, a.zip]);
+    assert.equal(before.ready.id, 'zoom-lens'); assert.equal(before.ready.role, 'dev');
+    const servedGen = path.join(fx.root, 'gen/zoom-lens/generations', a.G, 'serve/src/demos/zoom-lens/parts.ts');
+    const servedGenBytes = readFileSync(servedGen);
+    // Retired contract "invalid / type-invalid edit keeps the last good generation": with A live, a
+    // deleted selected file and a type-bad edit both fail their commands and A is untouched.
+    unlinkSync(file);
+    const missing = await lightAsync(['sync']);
+    assert.notEqual(missing.status, 0); assert.match(missing.out, /selected-file-missing/);
+    writeFileSync(file, Buffer.concat([saved, Buffer.from("\nexport const typeProbe379: number = 'not a number';\n")]));
+    const typeBad = await lightAsync(['build']);
+    assert.notEqual(typeBad.status, 0); assert.match(typeBad.out, /TS2322/);
+    assert.deepEqual(await observe(a.origin), before, 'A changed after rejected edits');
+    // Visible JS change and ZIP input change (parts.ts is authored source).
+    writeFileSync(file, Buffer.concat([saved, Buffer.from("\n(globalThis as Record<string, unknown>).snapshotProbe379 = 'B prime';\n")]));
+    let polling = true; const seen = [];
+    const poller = (async () => { while (polling) { seen.push(JSON.stringify(await observe(a.origin))); await new Promise((r) => setTimeout(r, 50)); } })();
+    const built = await lightAsync(['build']);
+    assert.equal(built.status, 0, built.out);
+    const exportDir = path.join(fx.parent, `export-bprime-${Date.now()}`);
+    const exported = await lightAsync(['export', '--out', exportDir]);
+    assert.equal(exported.status, 0, exported.out);
+    polling = false; await poller;
+    const gPrime = builtG(built.out);
+    assert.ok(gPrime && gPrime !== a.G, built.out);
+    assert.ok(seen.length >= 2, 'A was not observed during the B\' build');
+    for (const item of seen) assert.equal(item, JSON.stringify(before), 'A changed while B\' was prepared');
+    assert.deepEqual(await observe(a.origin), before, 'A changed after B\' was built (even on reload)');
+    // Every emitted chunk of A (lazy demo chunks too), fetched from the live listener, is A's bytes.
+    const aManifest = JSON.parse(readFileSync(path.join(fx.root, 'gen/zoom-lens/dist', a.G, 'light-manifest.json'), 'utf8'));
+    const aChunks = Object.keys(aManifest.files).filter((name) => name.endsWith('.js'));
+    assert.ok(aChunks.length > 1, 'expected lazy chunks');
+    for (const name of aChunks) {
+      const body = Buffer.from(await (await fetch(`${a.origin}/${name}`)).arrayBuffer());
+      assert.equal(sha(body), aManifest.files[name].sha256, `A chunk ${name}`);
+      assert.ok(!body.includes('snapshotProbe379'), `A serves B' code in ${name}`);
+    }
+    assert.deepEqual(readFileSync(servedGen), servedGenBytes, 'the served generation was mutated in place');
+    // Stop: the socket is closed and nothing is left listening; restart on the same origin.
+    assert.equal((await halt(a)).code, 0);
+    assert.ok(await portClosed(a.port), 'listener survived stop');
+    b = await start('dev', a.port);
+    assert.equal(b.origin, a.origin);
+    const after = await observe(b.origin);
+    assert.equal(after.ready.generation, gPrime, 'restart does not serve the B\' generation');
+    assert.notEqual(after.ready.run, a.R);
+    const dist = path.join(fx.root, 'gen/zoom-lens/dist', gPrime);
+    const manifest = JSON.parse(readFileSync(path.join(dist, 'light-manifest.json'), 'utf8'));
+    for (const [ref, digest] of Object.entries(after.assets)) assert.equal(digest, manifest.files[ref.slice(1)].sha256, ref);
+    let probeServed = false;
+    for (const name of Object.keys(manifest.files).filter((item) => item.endsWith('.js'))) {
+      const body = Buffer.from(await (await fetch(`${b.origin}/${name}`)).arrayBuffer());
+      assert.equal(sha(body), manifest.files[name].sha256, `B' chunk ${name}`);
+      probeServed ||= body.includes('snapshotProbe379');
+    }
+    assert.ok(probeServed, 'B\' JS not served');
+    assert.equal(after.zip, sha(readFileSync(path.join(exportDir, 'zoom-lens-source.zip'))), 'served ZIP differs from the B\' export');
+    assert.equal(after.zip, b.zip);
+    // Unchanged restart: same generation, new run.
+    assert.equal((await halt(b)).code, 0); b = null;
+    const c = await start('dev', a.port);
+    try {
+      assert.equal(c.G, gPrime); assert.notEqual(c.R, a.R);
+      assert.notEqual(c.R, after.ready.run);
+    } finally { await halt(c); }
+  } finally {
+    if (b) await halt(b);
+    writeFileSync(file, saved);
+    if (a.child.exitCode === null) await halt(a);
+  }
+});
+
 test('build: selected modules only, typechecked, manifest with digests, ZIP equal to the full gallery archive', () => {
-  const r = lightIn(tree, ['build', ...deps]);
+  const r = run(['build']);
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /typecheck ok/);
   const genRoot = path.join(fx.root, 'gen/zoom-lens');
-  const { generation } = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8'));
+  const generation = lastG;
+  assert.ok(!existsSync(path.join(genRoot, 'current.json')), 'a shared current pointer was written');
   const out = path.join(genRoot, 'dist', generation);
   const manifest = JSON.parse(readFileSync(path.join(out, 'light-manifest.json'), 'utf8'));
   for (const id of manifest.modules) {
@@ -45,9 +181,7 @@ test('build: selected modules only, typechecked, manifest with digests, ZIP equa
 
 /** Rewrite the build so its manifest is self-consistent with a forged ZIP (only evidence can tell). */
 function forgeBuild() {
-  const genRoot = path.join(fx.root, 'gen/zoom-lens');
-  const { generation } = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8'));
-  const out = path.join(genRoot, 'dist', generation);
+  const out = path.join(fx.root, 'gen/zoom-lens/dist', lastG);
   const manifestFile = path.join(out, 'light-manifest.json');
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
   const forged = Buffer.concat([readFileSync(path.join(out, 'source/zoom-lens.zip')), Buffer.from('forged')]);
@@ -59,41 +193,45 @@ function forgeBuild() {
 }
 
 test('build reuse is bound to separate evidence and the generation\'s own ZIP, not a self-consistent manifest', () => {
-  let r = lightIn(tree, ['build', ...deps]);
+  let r = run(['build']);
   assert.equal(r.status, 0, r.out);
   const { out } = forgeBuild();
-  r = lightIn(tree, ['build', ...deps]);
+  r = run(['build']);
   assert.equal(r.status, 0, r.out);
   assert.doesNotMatch(r.out, /verified existing build reused/, 'forged build was reused');
   assert.match(r.out, /quarantined at/);
   assert.equal(sha(readFileSync(path.join(out, 'source/zoom-lens.zip'))), sha(fullZip));
   // Positive control: the honest rebuild is reused on the next run.
-  assert.match(lightIn(tree, ['build', ...deps]).out, /verified existing build reused/);
+  assert.match(run(['build']).out, /verified existing build reused/);
 });
 
-test('preview never serves a forged build: it is quarantined and rebuilt first', async () => {
+test('preview never serves a forged build: it refuses with the build command, nothing listens; after light:build it serves', async () => {
   forgeBuild();
-  const server = await serve('preview');
+  const refused = await start('preview').then((s) => halt(s).then(() => null), (error) => error);
+  assert.ok(refused, 'preview announced a forged build');
+  assert.match(refused.out, /preview-unbuilt[\s\S]*npm run light:build/);
+  assert.doesNotMatch(refused.out, /light: preview http/);
+  assert.equal(run(['build']).status, 0);
+  const server = await start('preview');
   try {
     const zip = Buffer.from(await (await fetch(`${server.origin}/source/zoom-lens.zip`)).arrayBuffer());
     assert.equal(sha(zip), sha(fullZip), 'preview served forged ZIP bytes');
-  } finally { await stop(server); }
+    assert.equal(server.zip, sha(fullZip));
+  } finally { await halt(server); }
 });
 
 test('build never reuses tampered or padded output; preview refuses it until rebuilt', () => {
-  const genRoot = path.join(fx.root, 'gen/zoom-lens');
-  const { generation } = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8'));
-  const out = path.join(genRoot, 'dist', generation);
+  const out = path.join(fx.root, 'gen/zoom-lens/dist', lastG);
   const manifest = JSON.parse(readFileSync(path.join(out, 'light-manifest.json'), 'utf8'));
   // Positive control: an untouched build is reused after verification.
-  let r = lightIn(tree, ['build', ...deps]);
+  let r = run(['build']);
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /verified existing build reused/);
   const js = Object.keys(manifest.files).find((name) => name.endsWith('.js'));
   const good = readFileSync(path.join(out, js));
   writeFileSync(path.join(out, js), Buffer.concat([good, Buffer.from('\n/* tampered */\n')]));
   writeFileSync(path.join(out, 'stray-canary.txt'), foreignText);
-  r = lightIn(tree, ['build', ...deps]);
+  r = run(['build']);
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /quarantined at/);
   assert.deepEqual(readFileSync(path.join(out, js)), good, 'tampered build output was reused');
@@ -134,7 +272,7 @@ test('export refuses output inside the donor, the workspace or the private root 
 
 test('sync never reuses a generation whose bytes no longer match its manifest', () => {
   const genRoot = path.join(fx.root, 'gen/zoom-lens');
-  const { generation } = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8'));
+  const generation = lastG;
   const victim = path.join(genRoot, 'generations', generation, 'serve/src/demos/zoom-lens/parts.ts');
   const good = readFileSync(victim);
   writeFileSync(victim, Buffer.concat([good, Buffer.from('\n// tampered\n')]));
@@ -144,36 +282,26 @@ test('sync never reuses a generation whose bytes no longer match its manifest', 
   assert.deepEqual(readFileSync(victim), good, 'tampered generation was reused');
 });
 
-const currentToken = () => JSON.parse(readFileSync(path.join(fx.root, 'gen/zoom-lens/current.json'), 'utf8')).generation;
-/** The running server's committed token (written before every public switch). */
-const servingToken = () => JSON.parse(readFileSync(path.join(fx.root, 'gen/zoom-lens/serving.json'), 'utf8')).generation;
-
-function serve(command, scenario = null) {
-  return new Promise((resolve, reject) => {
-    const entry = scenario ? [harness, JSON.stringify(scenario)] : [cli];
-    const child = spawn(process.execPath, [...entry, command, '--port', '0', ...deps], { cwd: tree, env });
-    let out = '';
-    const onData = (d) => {
-      out += d;
-      const m = /(http:\/\/127\.0\.0\.1:\d+)\//.exec(out);
-      if (m) resolve({ origin: m[1], child, log: () => out });
-    };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
-    child.on('exit', (code) => reject(new Error(`${command} exited ${code}: ${out}`)));
-  });
-}
-const stop = (server) => new Promise((resolve) => { server.child.removeAllListeners('exit'); server.child.on('exit', resolve); server.child.kill('SIGTERM'); });
-
 const forbidden = ['/other.html', '/other.txt', '/public/other.txt', '/src/demos/other/probe.ts', '/references/other.png',
   '/src/pages/robotStudio.ts', '/package.json', '/scripts/light/workspace.mjs', '/node_modules/three/package.json',
   '/demo/other/', '/source/other.zip', '/src/demos/zoom-lens/NOTICE.txt?raw', '/.git/config', '/light-manifest.json',
   '/generation.json', '/authored/src/demos/registry.ts', '/@fs/etc/hosts', `/@fs${repo}/src/demos/warrior/createWarriorModel.ts`,
   '/src/demos/zoom-lens/../../../package.json', '/%2e%2e/package.json', '/index.html?import&raw'];
 
+/** Raw HTTP/1.1 request (fetch normalizes paths and Host): status line only. */
+const rawStatus = (port, lines) => new Promise((resolve) => {
+  const c = net.connect(port, '127.0.0.1', () => c.write(`${lines.join('\r\n')}\r\n\r\n`));
+  let data = '';
+  c.on('data', (d) => { data += d; });
+  c.on('close', () => resolve(data.split('\r\n')[0] || 'closed'));
+  c.on('error', () => resolve('closed'));
+  setTimeout(() => c.destroy(), 3000);
+});
+
 for (const command of ['dev', 'preview']) {
   test(`${command}: exact route, local ZIP, and 404 for everything outside the selection`, async () => {
-    const server = await serve(command);
+    if (command === 'preview') assert.equal(run(['build']).status, 0);
+    const server = await start(command);
     try {
       for (const route of ['/', '/demo/zoom-lens/']) {
         const response = await fetch(server.origin + route);
@@ -191,35 +319,67 @@ for (const command of ['dev', 'preview']) {
         assert.ok(response.status === 404 || response.status === 403, `${command} served ${route} (${response.status})`);
         assert.ok(!body.includes(foreignText), `${route} leaked a foreign canary`);
       }
-      if (command === 'dev') {
-        const entry = await fetch(`${server.origin}/src/light/entry.ts`);
-        assert.equal(entry.status, 200);
-        const registry = await (await fetch(`${server.origin}/src/demos/registry.ts`)).text();
-        assert.ok(!registry.includes("'tropical-island'"), 'raw catalog served');
+      // Built output only: no raw TypeScript, catalog, Vite client, metadata or directory index.
+      for (const route of ['/src/light/entry.ts', '/src/demos/registry.ts', '/@vite/client', '/assets/', '/references/', '/demo/zoom-lens', '/demo/zoom-lens/?x=1', '/source/zoom-lens.zip?download']) {
+        assert.equal((await fetch(server.origin + route)).status, 404, `${command} served ${route}`);
       }
-    } finally { await stop(server); }
+      const page = await (await fetch(server.origin + '/')).text();
+      assert.equal(await (await fetch(`${server.origin}/demo/zoom-lens/index.html`)).text(), page, 'index.html alias differs');
+      for (const ref of [...page.matchAll(/href="(\/assets\/[^"]+\.css)"/g)].map((m) => m[1])) {
+        const css = await fetch(server.origin + ref);
+        assert.equal(css.status, 200); assert.match(css.headers.get('content-type'), /^text\/css/);
+      }
+      // NOTICE reaches the page by its actual hashed URL with the exact input bytes.
+      const notice = readFileSync(path.join(tree, 'src/demos/zoom-lens/NOTICE.txt'));
+      const built = JSON.parse(readFileSync(path.join(fx.root, 'gen/zoom-lens/dist', server.G, 'light-manifest.json'), 'utf8'));
+      const noticeName = Object.keys(built.files).find((name) => name.startsWith('assets/') && built.files[name].sha256 === sha(notice));
+      assert.ok(noticeName, 'NOTICE.txt not emitted as a hashed asset');
+      assert.deepEqual(Buffer.from(await (await fetch(`${server.origin}/${noticeName}`)).arrayBuffer()), notice);
+      assert.deepEqual(Buffer.from(await (await fetch(`${server.origin}/references/zoom-lens.webp`)).arrayBuffer()), readFileSync(path.join(tree, 'public/references/zoom-lens.webp')));
+      const zipHead = await fetch(`${server.origin}/source/zoom-lens.zip`, { method: 'HEAD' });
+      assert.equal(zipHead.status, 200);
+      assert.equal(zipHead.headers.get('content-disposition'), 'attachment; filename="zoom-lens-source.zip"');
+      assert.equal(zipHead.headers.get('cache-control'), 'no-store');
+      assert.equal((await fetch(`${server.origin}/`, { method: 'POST', body: 'x' })).status, 405);
+      // Raw paths are judged before normalization; foreign Host and upgrades are refused.
+      for (const target of ['/demo/zoom-lens/../../package.json', '/./index.html', '//index.html', '/%2e%2e/package.json', '/source/zoom-lens%2ezip']) {
+        assert.match(await rawStatus(server.port, [`GET ${target} HTTP/1.1`, `Host: 127.0.0.1:${server.port}`, 'Connection: close']), / 404 /, target);
+      }
+      assert.match(await rawStatus(server.port, ['GET / HTTP/1.1', `Host: localhost:${server.port}`, 'Connection: close']), / 200 /);
+      assert.match(await rawStatus(server.port, ['GET / HTTP/1.1', 'Host: evil.example', 'Connection: close']), / 421 /);
+      assert.equal(await rawStatus(server.port, ['GET / HTTP/1.1', `Host: 127.0.0.1:${server.port}`, 'Upgrade: websocket', 'Connection: Upgrade',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version: 13']), 'closed', 'WebSocket upgrade was answered');
+    } finally { await halt(server); }
   });
 }
 
-test('a stopped dev or preview server releases its leases (no stale lease left for removal)', async () => {
-  for (const command of ['dev', 'preview']) {
-    const server = await serve(command);
-    assert.ok(existsSync(path.join(fx.root, 'locks/serve-zoom-lens.lock')), `${command}: serve lease not held while serving`);
-    await stop(server);
+test('INT, TERM and HUP close the listener and release the serve claim; a second server for the slug is refused while one runs', async () => {
+  for (const [command, signal] of [['dev', 'SIGINT'], ['preview', 'SIGTERM'], ['dev', 'SIGHUP']]) {
+    const server = await start(command);
+    assert.ok(existsSync(path.join(fx.root, 'locks/serve-zoom-lens.lock')), `${command}: serve claim not held while serving`);
+    if (signal === 'SIGINT') {
+      const second = await start('dev').then((s) => halt(s).then(() => null), (error) => error);
+      assert.ok(second, 'a second server started for the same slug');
+      assert.match(second.out, /locked/);
+      assert.equal((await fetch(`${server.origin}/__light/ready`)).status, 200, 'refused second start disturbed the first');
+    }
+    const { code } = await halt(server, signal);
+    assert.equal(code, 0, `${command} did not exit cleanly on ${signal}`);
+    assert.ok(await portClosed(server.port), `${command}: listener survived ${signal}`);
     const left = readdirSync(path.join(fx.root, 'locks'));
-    assert.deepEqual(left, [], `${command}: leases left after a clean stop: ${left.join(', ')}`);
+    assert.deepEqual(left, [], `${command}: claims left after ${signal}: ${left.join(', ')}`);
   }
 });
 
 test('sync: dirty bytes win, a deleted selected file fails closed and keeps the previous generation', () => {
   const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
   const genRoot = path.join(fx.root, 'gen/zoom-lens');
-  const first = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
+  const first = builtG(lightIn(tree, ['sync', ...deps]).out);
   appendFileSync(file, '\n// local edit\n');
   let r = lightIn(tree, ['sync', ...deps]);
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /dirty: src\/demos\/zoom-lens\/parts.ts/);
-  const second = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
+  const second = builtG(r.out);
   assert.notEqual(second, first);
   assert.ok(readFileSync(path.join(genRoot, 'generations', second, 'serve/src/demos/zoom-lens/parts.ts'), 'utf8').endsWith('// local edit\n'));
   const saved = readFileSync(file);
@@ -227,207 +387,130 @@ test('sync: dirty bytes win, a deleted selected file fails closed and keeps the 
   r = lightIn(tree, ['sync', ...deps]);
   assert.notEqual(r.status, 0);
   assert.match(r.out, /selected-file-missing/);
-  assert.equal(JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation, second);
+  assert.ok(readdirSync(path.join(genRoot, 'generations')).includes(second), 'previous generation removed');
   writeFileSync(file, saved);
   assert.ok(readdirSync(path.join(genRoot, 'generations')).includes(first), 'previous good generation retained');
 });
 
-test('dev: an edit publishes a new validated generation; the served one is never mutated in place', async () => {
-  const server = await serve('dev');
-  const genRoot = path.join(fx.root, 'gen/zoom-lens');
-  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
-  try {
-    // The dev server's committed token (serving.json), not the last prepared pointer (current.json).
-    const first = servingToken();
-    const prepared = currentToken();
-    const served = path.join(genRoot, 'generations', first, 'serve/src/demos/zoom-lens/parts.ts');
-    const before = readFileSync(served);
-    // A real export (a comment would be stripped by the TS transform and never be observable).
-    appendFileSync(file, "\nexport const hmrProbe379 = 'hmr edit 379';\n");
-    let body = '';
-    for (let i = 0; i < 100 && !body.includes('hmr edit 379'); i++) {
-      await new Promise((r) => setTimeout(r, 200));
-      try { body = await (await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).text(); } catch { body = ''; }
-    }
-    assert.ok(body.includes('hmr edit 379'), `edit not adopted: ${server.log()}`);
-    assert.deepEqual(readFileSync(served), before, 'previous generation bytes changed in place');
-    assert.notEqual(servingToken(), first, 'the adopted generation was not committed as the served token');
-    assert.equal(currentToken(), prepared, 'dev relabelled the last prepared pointer (current.json)');
-  } finally { await stop(server); }
-});
-
-test('dev: an invalid edit is reported and the last good generation keeps being served', async () => {
-  const server = await serve('dev');
-  const genRoot = path.join(fx.root, 'gen/zoom-lens');
+test('dev start is all-or-nothing: type-bad, deleted or invalid input, an occupied port or a failed self-check never announce, leave no listener or claim; fixed input then starts', async () => {
   const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
   const saved = readFileSync(file);
+  const failed = (p) => p.then((s) => halt(s).then(() => assert.fail(`announced: ${s.log()}`)), (error) => error);
+  const clean = () => assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), [], 'claim left behind');
   try {
-    const good = JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation;
-    // Positive control: the selected module is served now.
-    assert.equal((await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).status, 200);
-    unlinkSync(file);
-    for (let i = 0; i < 100 && !/still serving last good generation/.test(server.log()); i++) await new Promise((r) => setTimeout(r, 200));
-    assert.match(server.log(), /selected-file-missing.*still serving last good generation/);
-    assert.equal((await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).status, 200, 'last good generation no longer served');
-    assert.equal(JSON.parse(readFileSync(path.join(genRoot, 'current.json'), 'utf8')).generation, good);
-  } finally { writeFileSync(file, saved); await stop(server); }
-});
-
-async function snapshot(origin) {
-  const page = await fetch(`${origin}/demo/zoom-lens/`);
-  const zip = Buffer.from(await (await fetch(`${origin}/source/zoom-lens.zip`)).arrayBuffer());
-  const parts = await (await fetch(`${origin}/src/demos/zoom-lens/parts.ts`)).text();
-  return { status: page.status, html: await page.text(), zip: sha(zip), parts };
-}
-
-test('dev: a type-invalid edit fails a later gate; the same listener keeps the token, page and ZIP', async () => {
-  const server = await serve('dev');
-  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
-  const saved = readFileSync(file);
-  try {
-    const good = currentToken();
-    const served = servingToken();
-    const before = await snapshot(server.origin);
-    assert.equal(before.status, 200);
     appendFileSync(file, "\nexport const typeProbe379: number = 'not a number';\n");
-    for (let i = 0; i < 150 && !/candidate rejected/.test(server.log()); i++) await new Promise((r) => setTimeout(r, 200));
-    assert.match(server.log(), /candidate rejected \(typecheck\)[\s\S]*TS2322[\s\S]*still serving last good generation/);
-    assert.equal(currentToken(), good, 'current token moved to a rejected candidate');
-    assert.equal(servingToken(), served, 'served token moved to a rejected candidate');
-    const after = await snapshot(server.origin);
-    assert.deepEqual({ ...after }, { ...before }, 'served page, module or ZIP changed after a rejected candidate');
-    assert.ok(!after.parts.includes('typeProbe379'));
-  } finally { writeFileSync(file, saved); await stop(server); }
-});
-
-test('dev: a candidate failing at startup/validation keeps the working listener; a valid one is handed over', async () => {
-  // Injected (harness only) failure at the candidate gate after the first adoption.
-  const server = await serve('dev', { failAt: { point: 'dev-candidate', skip: 1 } });
-  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
-  const saved = readFileSync(file);
-  try {
-    const good = currentToken();
-    const served = servingToken();
-    const before = await snapshot(server.origin);
-    appendFileSync(file, "\nexport const startupProbe379 = 'rejected candidate';\n");
-    for (let i = 0; i < 150 && !/candidate rejected/.test(server.log()); i++) await new Promise((r) => setTimeout(r, 200));
-    assert.match(server.log(), /candidate rejected \(injected\).*still serving last good generation/);
-    assert.equal(currentToken(), good);
-    assert.equal(servingToken(), served);
-    assert.deepEqual(await snapshot(server.origin), before);
-  } finally { writeFileSync(file, saved); await stop(server); }
-  // Positive control: without the injected failure the same edit is handed over on one stable address.
-  const live = await serve('dev');
-  try {
-    const first = servingToken();
-    // While the candidate is prepared and adopted, the established origin keeps answering 200.
-    const statuses = [];
-    let polling = true;
-    const poller = (async () => {
-      while (polling) {
-        try { statuses.push((await fetch(`${live.origin}/demo/zoom-lens/`)).status); } catch (error) { statuses.push(error.message); }
-        await new Promise((r) => setTimeout(r, 25));
-      }
-    })();
-    appendFileSync(file, "\nexport const handoverProbe379 = 'adopted';\n");
-    let body = '';
-    for (let i = 0; i < 150 && !body.includes('handoverProbe379'); i++) {
-      await new Promise((r) => setTimeout(r, 200));
-      body = await (await fetch(`${live.origin}/src/demos/zoom-lens/parts.ts`)).text();
+    let e = await failed(start('dev'));
+    assert.match(e.out, /typecheck[\s\S]*TS2322/); assert.doesNotMatch(e.out, /light: dev http/); clean();
+    unlinkSync(file);
+    e = await failed(start('dev'));
+    assert.match(e.out, /selected-file-missing/); clean();
+    writeFileSync(file, saved);
+    // Occupied port: refused at bind, no retry on another port.
+    const blocker = net.createServer().listen(0, '127.0.0.1');
+    await new Promise((r) => blocker.once('listening', r));
+    try {
+      e = await failed(start('dev', blocker.address().port));
+      assert.match(e.out, /port-in-use|in use/); clean();
+    } finally { blocker.close(); }
+    for (const bad of ['-1', '70000', 'abc', '1.5']) {
+      const r = lightIn(tree, ['dev', '--port', bad, ...deps]);
+      assert.equal(r.status, 64, `${bad}: ${r.out}`);
     }
-    polling = false;
-    await poller;
-    assert.ok(body.includes('handoverProbe379'), live.log());
-    assert.notEqual(servingToken(), first);
-    assert.ok(statuses.length > 10 && statuses.every((status) => status === 200), `origin not continuously 200 during adoption: ${[...new Set(statuses)].join(', ')}`);
-    assert.equal((await fetch(`${live.origin}/demo/zoom-lens/`)).status, 200);
-  } finally { writeFileSync(file, saved); await stop(live); }
+    clean();
+    // Harness-injected failure inside the startup self-check (same handler, before readiness).
+    const child = spawn(process.execPath, [harness, JSON.stringify({ failAt: { point: 'serve-probe' } }), 'dev', '--port', '0', ...deps], { cwd: tree, env });
+    let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+    const code = await new Promise((r) => child.on('exit', r));
+    assert.notEqual(code, 0); assert.match(out, /injected failure at serve-probe/); assert.doesNotMatch(out, /light: dev http/); clean();
+    // Positive control: the fixed input starts and announces.
+    const ok = await start('dev');
+    await halt(ok);
+  } finally { writeFileSync(file, saved); }
 });
 
-const waitFor = async (predicate, tries = 150) => { for (let i = 0; i < tries && !(await predicate()); i++) await new Promise((r) => setTimeout(r, 200)); };
-const leaseDirs = () => readdirSync(path.join(fx.root, 'locks')).filter((name) => name.endsWith('.lock'));
-
-test('dev: a commit failure after every candidate gate (serving record not writable) keeps the established token, page, module and ZIP', async () => {
-  // Real fault, no hook: the generation metadata directory is made read-only after the server is up.
-  const server = await serve('dev');
-  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
-  const saved = readFileSync(file);
-  const genDir = path.join(fx.root, 'gen/zoom-lens');
-  try {
-    const served = servingToken();
-    const prepared = currentToken();
-    const before = await snapshot(server.origin);
-    assert.equal(before.status, 200);
-    chmodSync(genDir, 0o500);
-    appendFileSync(file, "\nexport const commitProbe379 = 'validated but not committed';\n");
-    await waitFor(() => /candidate rejected/.test(server.log()));
-    assert.match(server.log(), /candidate rejected \(EACCES\)[\s\S]*still serving last good generation/);
-    chmodSync(genDir, 0o700);
-    assert.equal(servingToken(), served, 'served token moved');
-    assert.equal(currentToken(), prepared, 'prepared pointer moved');
-    const after = await snapshot(server.origin);
-    assert.deepEqual(after, before, 'public origin serves a generation that was never committed');
-    assert.ok(!after.parts.includes('commitProbe379'));
-    // Positive control: with the record writable again the next edit is committed and served.
-    appendFileSync(file, "\nexport const commitProbe379b = 'committed';\n");
-    await waitFor(async () => (await (await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).text()).includes('commitProbe379b'));
-    assert.ok((await (await fetch(`${server.origin}/src/demos/zoom-lens/parts.ts`)).text()).includes('commitProbe379b'), server.log());
-    assert.notEqual(servingToken(), served);
-  } finally { chmodSync(genDir, 0o700); writeFileSync(file, saved); await stop(server); }
-  assert.deepEqual(leaseDirs(), [], 'leases left after a clean stop');
-});
-
-test('dev: a candidate whose public asset bytes differ from its generation is rejected; the old origin keeps serving', async () => {
-  // Harness only: corrupt the candidate generation's asset after its backend started (second candidate).
-  const server = await serve('dev', { corruptAt: { point: 'dev-candidate-started', file: 'assets/references/zoom-lens.webp', skip: 1 } });
-  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
-  const saved = readFileSync(file);
-  try {
-    const served = servingToken();
-    const before = await snapshot(server.origin);
-    const asset = sha(Buffer.from(await (await fetch(`${server.origin}/references/zoom-lens.webp`)).arrayBuffer()));
-    assert.equal(asset, sha(readFileSync(path.join(tree, 'public/references/zoom-lens.webp'))));
-    appendFileSync(file, "\nexport const assetProbe379 = 'rejected';\n");
-    await waitFor(() => /candidate rejected/.test(server.log()));
-    assert.match(server.log(), /candidate rejected \(candidate-invalid\): asset \/references\/zoom-lens.webp differs/);
-    assert.equal(servingToken(), served);
-    assert.deepEqual(await snapshot(server.origin), before);
-    assert.equal(sha(Buffer.from(await (await fetch(`${server.origin}/references/zoom-lens.webp`)).arrayBuffer())), asset);
-  } finally { writeFileSync(file, saved); await stop(server); }
-});
-
-test('dev: a failure after the public switch is rolled back to the established backend and token', async () => {
-  const server = await serve('dev', { failAt: { point: 'dev-public', skip: 1 } });
-  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
-  const saved = readFileSync(file);
-  try {
-    const served = servingToken();
-    const before = await snapshot(server.origin);
-    appendFileSync(file, "\nexport const rollbackProbe379 = 'rolled back';\n");
-    await waitFor(() => /candidate rejected/.test(server.log()));
-    assert.match(server.log(), /candidate rejected \(injected\).*still serving last good generation/);
-    assert.equal(servingToken(), served, 'served token not restored');
-    assert.deepEqual(await snapshot(server.origin), before);
-  } finally { writeFileSync(file, saved); await stop(server); }
-});
-
-test('candidate probe requests every selected stylesheet and public asset and opens a fresh HMR socket', async () => {
+test('build verification binds public WebP, the NOTICE asset by digest and hashed URL, and both stylesheets', async () => {
+  assert.equal(run(['build']).status, 0);
   const projection = await import('../../scripts/light/projection.mjs');
   const vite = await import('../../scripts/light/vite.mjs');
   const tools = await vite.loadTools(repo);
-  const gen = vite.context(projection.loadGeneration({ root: fx.root }, 'zoom-lens', currentToken()), tools);
-  const requestLog = [];
-  const backend = await vite.startDev(gen, { port: 0, requestLog });
-  let upgrades = 0;
-  backend.server.httpServer.on('upgrade', () => { upgrades += 1; });
-  try { await vite.probe(backend, gen); } finally { await backend.close(); }
-  for (const css of Object.keys(gen.manifest.serve).filter((name) => name.endsWith('.css'))) {
-    assert.ok(requestLog.some((line) => line.startsWith(`GET /${css}`)), `stylesheet ${css} not requested: ${requestLog.join(' ')}`);
+  const ctx = () => vite.context(projection.loadGeneration({ root: fx.root }, 'zoom-lens', lastG), tools);
+  assert.equal(await vite.verifyBuild(ctx()), null, 'positive control');
+  const webp = ctx(); webp.manifest.assets['/references/zoom-lens.webp'] = sha('changed webp');
+  assert.match(await vite.verifyBuild(webp), /public asset \/references\/zoom-lens.webp/);
+  const notice = ctx(); notice.manifest.serve['src/demos/zoom-lens/NOTICE.txt'] = sha('changed notice');
+  assert.match(await vite.verifyBuild(notice), /NOTICE.txt was emitted 0 times/);
+  const css = ctx(); css.manifest.serve['src/extra-unbuilt.css'] = sha('x');
+  assert.match(await vite.verifyBuild(css), /src\/extra-unbuilt.css is not in the module graph/);
+});
+
+test('corrupted selected CSS, WebP, NOTICE or ZIP output is refused by preview and rebuilt by build; the good build is a control', async () => {
+  assert.equal(run(['build']).status, 0);
+  const out = path.join(fx.root, 'gen/zoom-lens/dist', lastG);
+  const manifest = JSON.parse(readFileSync(path.join(out, 'light-manifest.json'), 'utf8'));
+  const notice = sha(readFileSync(path.join(tree, 'src/demos/zoom-lens/NOTICE.txt')));
+  const victims = {
+    css: Object.keys(manifest.files).find((name) => name.endsWith('.css')),
+    webp: 'references/zoom-lens.webp',
+    notice: Object.keys(manifest.files).find((name) => name.startsWith('assets/') && manifest.files[name].sha256 === notice),
+    zip: 'source/zoom-lens.zip',
+  };
+  for (const [kind, name] of Object.entries(victims)) {
+    assert.ok(name, `${kind} output missing`);
+    const good = readFileSync(path.join(out, name));
+    writeFileSync(path.join(out, name), Buffer.concat([good, Buffer.from('corrupted-by-test-379')]));
+    const refused = await start('preview').then((s) => halt(s).then(() => null), (error) => error);
+    assert.ok(refused, `preview announced a build with corrupted ${kind}`);
+    assert.match(refused.out, /preview-unbuilt/); assert.doesNotMatch(refused.out, /light: preview http/);
+    assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), [], `claim left after ${kind} refusal`);
+    const rebuilt = run(['build']);
+    assert.equal(rebuilt.status, 0, rebuilt.out); assert.match(rebuilt.out, /quarantined at/);
+    assert.deepEqual(readFileSync(path.join(out, name)), good, `${kind} not restored by the rebuild`);
+    const ok = await start('preview');
+    try {
+      assert.deepEqual(Buffer.from(await (await fetch(`${ok.origin}/${name}`)).arrayBuffer()), good, `${kind} served bytes`);
+    } finally { await halt(ok); }
   }
-  assert.ok(Object.keys(gen.manifest.serve).some((name) => name.endsWith('.css')), 'fixture has no stylesheet');
-  for (const route of Object.keys(gen.manifest.assets)) assert.ok(requestLog.includes(`GET ${route}`), `asset ${route} not requested`);
-  assert.ok(Object.keys(gen.manifest.assets).length > 0, 'fixture has no public asset');
-  assert.ok(upgrades >= 1, 'no HMR WebSocket was opened');
+});
+
+test('a metadata write failure before or after build promotion, or after sealing, never admits a server; ownership is released and a later start is correct', async () => {
+  const file = path.join(tree, 'src/demos/zoom-lens/parts.ts');
+  const saved = readFileSync(file);
+  const dist = path.join(fx.root, 'gen/zoom-lens/dist');
+  const failedStart = (scenario) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [harness, JSON.stringify(scenario), 'dev', '--port', '0', ...deps], { cwd: tree, env });
+    let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+    child.on('exit', (code) => resolve({ code, out }));
+  });
+  try {
+    // Before: the output directory is not writable (real fault, no hook) for a new generation.
+    appendFileSync(file, "\nexport const metadataProbe379 = 'before';\n");
+    chmodSync(dist, 0o500);
+    let e;
+    try { e = await start('dev').then((s) => halt(s).then(() => null), (error) => error); } finally { chmodSync(dist, 0o700); }
+    assert.ok(e, 'dev announced although its build could not be written');
+    assert.match(e.out, /EACCES|permission denied/i); assert.doesNotMatch(e.out, /light: dev http/);
+    assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), []);
+    // After: the build directory was renamed into place but its evidence was never written.
+    let r = await failedStart({ failAt: { point: 'build-promoted' } });
+    assert.notEqual(r.code, 0); assert.match(r.out, /injected failure at build-promoted/); assert.doesNotMatch(r.out, /light: dev http/);
+    assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), []);
+    const g = builtG(lightIn(tree, ['sync', ...deps]).out);
+    assert.ok(existsSync(path.join(dist, g)) && !existsSync(`${path.join(dist, g)}.evidence.json`), 'promotion without evidence not reproduced');
+    // After sealing, before the listener exists. This start also proves that output without
+    // evidence is never reused: it is quarantined and rebuilt before sealing.
+    r = await failedStart({ failAt: { point: 'serve-sealed' } });
+    assert.notEqual(r.code, 0); assert.match(r.out, /injected failure at serve-sealed/); assert.doesNotMatch(r.out, /light: dev http/);
+    assert.match(r.out, /quarantined at/);
+    assert.deepEqual(readdirSync(path.join(fx.root, 'locks')), []);
+    // Good control: the rebuilt, evidenced output is verified and served.
+    const ok = await start('dev');
+    try {
+      assert.equal(ok.G, g);
+      const ready = await (await fetch(`${ok.origin}/__light/ready`)).json();
+      assert.equal(ready.generation, g);
+      assert.equal(ready.manifestSha256, JSON.parse(readFileSync(`${path.join(dist, g)}.evidence.json`, 'utf8')).manifestSha256);
+    } finally { await halt(ok); }
+  } finally { chmodSync(dist, 0o700); writeFileSync(file, saved); }
 });
 
 test('sync never adopts or writes into an unmarked generated directory', () => {

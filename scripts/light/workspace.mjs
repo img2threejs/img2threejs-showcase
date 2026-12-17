@@ -10,17 +10,17 @@
 // Options: --root <dir> --base <ref> --path <dir> --branch <name> --no-install --resume <operationId>
 //          --deps <dir> (use an existing node_modules parent instead of the private install) --port <n>
 // Built-in modules only until dependencies are installed. Never writes to the donor clone.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LightError, fail, here, readJson, sha256, sparsePaths, toolRoot,
 } from './selection.mjs';
 import {
-  acquire, acquireReader, assertPrivateLayout, assertRetirable, assertSupportedDonor, branchTip, canonicalPath, createWorktree,
-  defaultRoot, dirtyEntries, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained, readersOf,
+  acquire, assertPrivateLayout, assertRetirable, assertSupportedDonor, branchTip, canonicalPath, createWorktree,
+  defaultRoot, dirtyEntries, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
   openRoot, readJsonFile, readOp, registrations, resolveBase, resolveRoot, retainedTreePath, treeIO, validateBranch, validateSlug,
   validateTarget, verifyOwnedWorktree, verifyRetained, writeJsonAtomic, gitEnv,
 } from './git-store.mjs';
@@ -240,13 +240,14 @@ const reservationKeys = (target, branch) => [`target-${sha256(String(target).toL
 
 /** Index entries of the selection still carry the recorded pinned OIDs; pre-ready trees are pristine. */
 function verifyExpected(ctx, op) {
+  // Ready identity is the registration and branch (verifyOwnedWorktree): committed, staged and
+  // dirty author work is legitimate and stays byte-identical. Only pre-ready trees are pristine.
+  if (op.phase === 'ready') return;
   const index = new Map(git(['ls-files', '-s', '-z'], { cwd: op.target }).toString().split('\0').filter(Boolean)
     .map((record) => { const tab = record.indexOf('\t'); return [record.slice(tab + 1), record.slice(0, tab).split(' ')[1]]; }));
   for (const [name, oid] of Object.entries(op.expected ?? {})) {
     if (index.get(name) !== oid) fail('resume-unsafe', `${name} is ${index.get(name) ?? 'missing'} in the index, not the recorded ${oid}; nothing was changed. Inspect ${op.target}.`);
   }
-  // Ready identity: registration and selected index entries. Later author edits are legitimate.
-  if (op.phase === 'ready') return;
   // Pre-ready: the tree is pristine except exactly the scaffold's own output, byte for byte.
   const allowed = op.kind === 'new' && op.phase === 'scaffolded'
     ? new Set([`?? src/demos/${op.slug}/create${pascalCase(op.slug)}Model.ts`, ' M src/demos/registry.ts']) : new Set();
@@ -613,7 +614,7 @@ async function prepare(ctx, op, deps, tools) {
   // Hold the returned token: never re-read the shared current pointer.
   const raw = projection.loadGeneration(ctx, op.slug, synced.generation);
   const { context } = await import('./vite.mjs');
-  return { synced, gen: context(raw, tools), tsconfig, publish: () => projection.publishCurrent(ctx, op.slug, synced.generation) };
+  return { synced, gen: context(raw, tools), tsconfig };
 }
 
 function reportSync(synced) {
@@ -656,51 +657,28 @@ async function inWorkspace(command, args) {
     } finally { release(); }
     return;
   }
+  const port = command === 'dev' || command === 'preview' ? parsePort(args.port) : null;
   const deps = requireDeps(rawDeps, ctx, seen);
   // Plan the export destination before any write (including the generation).
   const outDir = command === 'export' && args.out ? validateOutput(ctx, seen, args.out) : null;
   const vite = await import('./vite.mjs');
   const tools = await vite.loadTools(deps.dir);
-  if (command === 'dev') return serveDev(ctx, seen, deps, tools, args);
+  if (command === 'dev' || command === 'preview') return serve(command, ctx, seen, deps, tools, port);
   const { typecheck } = await import('./typecheck.mjs');
   // Generation holders only write unpublished temporary paths: a proven-gone holder is recoverable.
-  let lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true, takeover: { any: true } });
+  const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true, takeover: { any: true } });
   try {
     const op = currentOp(ctx, seen);
-    const { synced, gen, tsconfig, publish } = await prepare(ctx, op, deps, tools);
-    if (command === '__candidate') {
-      // Dev candidate preparation, run by the dev server in this separate process so its own event
-      // loop keeps forwarding the last good generation meanwhile. Nothing is published here.
-      typecheck(gen, tsconfig.config);
-      process.stdout.write(`${JSON.stringify({ generation: synced.generation })}\n`);
-      return;
-    }
+    const { synced, gen, tsconfig } = await prepare(ctx, op, deps, tools);
     reportSync(synced);
-    if (command === 'sync') { publish(); return; }
-    if (['typecheck', 'build', 'preview'].includes(command)) {
+    if (command === 'sync') return;
+    if (command === 'typecheck' || command === 'build') {
       const result = typecheck(gen, tsconfig.config);
       log(`light: typecheck ok (${result.project.length} selected files, ${result.declarations} declaration files)`);
       if (command === 'typecheck') return;
-    }
-    if (command === 'build' || command === 'preview') {
-      const manifest = await vite.buildSelected(gen, { readers: () => readersOf(ctx.root, op.slug, gen.generation, 'preview') });
+      const manifest = await vite.buildSelected(gen);
       if (manifest.quarantined) log(`light: previous build output did not verify; quarantined at ${manifest.quarantined}`);
-      log(`light: built ${gen.out} (${Object.keys(manifest.files).length} files, ${manifest.modules.length} modules, zip ${manifest.zip.sha256.slice(0, 16)} ${manifest.zip.bytes} B)${manifest.reused ? ' (verified existing build reused)' : ''}`);
-      if (command === 'build') { publish(); return; }
-      const serveLease = acquire(ctx.root, `serve-${op.slug}`, op.operation, { takeover: { operation: op.operation }, releaseOnExit: true });
-      // Reader lease on this exact built output before it is verified and served: no build can
-      // quarantine or replace it while the preview runs.
-      const reader = acquireReader(ctx.root, op.slug, gen.generation, op.operation, 'preview');
-      let server;
-      try {
-        server = await vite.startPreview(gen, { port: await vite.freePort(Number(args.port ?? 0)) });
-        commitServing(ctx, op, { generation: gen.generation, role: 'preview', serveToken: serveLease.token, origin: server.origin });
-      } catch (error) { if (server) await server.close(); reader(); serveLease(); throw error; }
-      publish();
-      lease(); lease = null; // the serve and reader leases keep removal and rebuilds away while it is served
-      log(`light: preview ${server.origin}/demo/${op.id}/  generation ${gen.generation}  (Ctrl+C to stop)`);
-      const stop = async () => { try { await server.close(); } finally { reader(); serveLease(); process.exit(0); } };
-      process.on('SIGINT', stop); process.on('SIGTERM', stop);
+      log(`light: built ${gen.out} generation ${gen.generation} (${Object.keys(manifest.files).length} files, ${manifest.modules.length} modules, zip ${manifest.zip.sha256} ${manifest.zip.bytes} B)${manifest.reused ? ' (verified existing build reused)' : ''}`);
       return;
     }
     if (command === 'export') {
@@ -708,163 +686,84 @@ async function inWorkspace(command, args) {
       // The destination is checked again at the write (it may have changed since planning).
       const target = outDir ? validateOutput(ctx, op, outDir) : path.join(path.dirname(path.dirname(gen.dir)), 'export', gen.generation);
       const result = await exportZip(gen, target, { reuseIdentical: !outDir });
-      publish();
-      log(`light: exported ${result.file} sha256 ${result.sha256} ${result.bytes} B${result.reused ? ' (identical existing file verified)' : ''}`);
+      log(`light: exported ${result.file} generation ${gen.generation} sha256 ${result.sha256} ${result.bytes} B${result.reused ? ' (identical existing file verified)' : ''}`);
       return;
     }
     fail('usage', `unknown command ${command}`);
-  } finally { if (lease) lease(); }
+  } finally { lease(); }
+}
+
+/** `--port` is 0 (OS-assigned) or one exact port; the listener never retries another. */
+function parsePort(value) {
+  if (value === undefined) return 0;
+  if (!/^(?:0|[1-9][0-9]{0,4})$/.test(String(value)) || Number(value) > 65535) fail('usage', `--port must be 0 or a port number, not ${JSON.stringify(value)}`);
+  return Number(value);
 }
 
 /**
- * The serving process's committed token, separate from `current.json` (last prepared by
- * sync/build/export): `gen/<slug>/serving.json`, written only by the holder of the slug's serve
- * lease and valid only while that lease (same token) is held. Written atomically; it throws on
- * failure, so callers write it before the public switch.
+ * Dev and preview: one immutable snapshot per run. Under the serve reservation (tried once) and
+ * the slug's generation guard, plan generation G from the current author bytes; dev typechecks and
+ * builds (or reuses a verified build of) G, preview only accepts an existing verified build of G.
+ * Every emitted response is read once, verified and sealed in memory, then the generation guard
+ * is released. The listener answers 503 until its self-check passes; only then is the receipt
+ * printed. It never reads the disk again, so later syncs/builds/exports cannot change it. After
+ * edits: stop it, start it again (a new run id), reload.
  */
-function commitServing(ctx, op, record) {
-  writeJsonAtomic(path.join(ctx.root, 'gen', op.slug, 'serving.json'), { ...record, operation: op.operation, pid: process.pid, at: new Date().toISOString() });
-}
-
-/** Run one candidate preparation (sync + pinned typecheck) in a child process; resolves its token. */
-function prepareCandidate(seen, deps) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '__candidate', '--deps', deps.dir], { cwd: seen.target, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = ''; let err = '';
-    child.stdout.on('data', (chunk) => { out += chunk; });
-    child.stderr.on('data', (chunk) => { err += chunk; });
-    child.on('error', reject);
-    child.on('close', (code) => {
-      let message = null;
-      try { message = JSON.parse(out.trim().split('\n').pop()); } catch { /* reported below */ }
-      if (code === 0 && /^[0-9a-f]{16}$/.test(message?.generation ?? '')) return resolve(message.generation);
-      const reported = /^light: ([\w-]+): ([\s\S]*)$/m.exec(err);
-      return reject(Object.assign(new Error(reported ? reported[2].trim() : `candidate preparation exited ${code}: ${err.trim()}`), { code: reported ? reported[1] : 'candidate-failed' }));
-    });
-  });
-}
-
-/**
- * Dev serving transaction. One stable public loopback listener (the front) forwards to the live
- * backend. For every change:
- *   1. prepare a candidate generation in a child process (gen lease, operation re-read, single
- *      snapshot, pinned typecheck), so this event loop keeps forwarding the last good generation;
- *   2. take a reader lease on the candidate token, verify its bytes, start its own backend and gate
- *      it with real requests (route, every selected module and stylesheet, public asset bytes, ZIP,
- *      fresh HMR WebSocket);
- *   3. commit: write this server's token (serving.json) — every fallible step happens before the
- *      switch, and a failure closes only the candidate;
- *   4. switch the front (cannot throw), then check the public origin; if that fails, switch back,
- *      restore the record and close the candidate;
- *   5. retire the previous backend after a short drain. Its open HMR sockets close; a Vite page
- *      then pings the same origin and reloads into the new generation (supported reconnect).
- */
-async function serveDev(ctx, seen, deps, tools, args) {
+async function serve(role, ctx, seen, deps, tools, port) {
   const vite = await import('./vite.mjs');
-  const projection = await import('./projection.mjs');
-  const serveLease = acquire(ctx.root, `serve-${seen.slug}`, seen.operation, { takeover: { operation: seen.operation }, releaseOnExit: true });
-  let front;
-  let live = null;
-  const candidate = async () => {
-    const generation = await prepareCandidate(seen, deps);
-    if (live && generation === live.generation) return null;
-    const reader = acquireReader(ctx.root, seen.slug, generation, seen.operation, 'dev');
-    let backend = null;
-    try {
-      const raw = projection.loadGeneration(ctx, seen.slug, generation);
-      const problem = projection.verifyGeneration(raw.dir, raw.manifest, deps.dir);
-      if (problem) fail('candidate-invalid', `candidate generation ${generation} changed after preparation: ${problem}`);
-      const gen = vite.context(raw, tools);
-      hook('dev-candidate', { generation, live: live?.generation ?? null, dir: raw.dir });
-      backend = await vite.startDev(gen, { port: 0, clientPort: front.port });
-      hook('dev-candidate-started', { generation, dir: raw.dir });
-      await vite.probe(backend, gen);
-      return { generation, gen, backend, reader };
-    } catch (error) {
-      if (backend) await backend.close();
-      reader();
-      throw error;
-    }
-  };
-  const adopt = async (next) => {
-    try {
-      hook('dev-commit', { generation: next.generation });
-      commitServing(ctx, seen, { generation: next.generation, role: 'dev', serveToken: serveLease.token, origin: front.origin });
-    } catch (error) {
-      await next.backend.close();
-      next.reader();
-      throw error;
-    }
-    const previous = live;
-    front.switchTo(next.backend);
-    live = next;
-    try {
-      hook('dev-public', { generation: next.generation });
-      await vite.probePublic(front, next.backend, next.gen);
-    } catch (error) {
-      front.switchTo(previous ? previous.backend : null);
-      live = previous;
-      if (previous) {
-        try { commitServing(ctx, seen, { generation: previous.generation, role: 'dev', serveToken: serveLease.token, origin: front.origin }); } catch (restoreError) {
-          console.error(`light: could not restore ${path.join(ctx.root, 'gen', seen.slug, 'serving.json')} (${restoreError.message}); the server still serves ${previous.generation}`);
-        }
-      }
-      await next.backend.close();
-      next.reader();
-      throw error;
-    }
-    if (previous) {
-      setTimeout(() => { previous.backend.close().catch(() => {}).finally(() => previous.reader()); }, 2000).unref();
-    }
-  };
+  const { sealResponses, serveSnapshot } = await import('./static.mjs');
+  const timings = {};
+  const lap = (name, since) => { timings[name] = Date.now() - since; return Date.now(); };
+  const release = acquire(ctx.root, `serve-${seen.slug}`, seen.operation, { takeover: { operation: seen.operation }, releaseOnExit: true });
+  let server = null;
+  let sealed;
   try {
-    front = await vite.startFront(Number(args.port ?? 0));
-    const first = await candidate();
-    await adopt(first);
+    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, takeover: { any: true } });
+    try {
+      let t = Date.now();
+      const op = currentOp(ctx, seen);
+      const { synced, gen, tsconfig } = await prepare(ctx, op, deps, tools);
+      reportSync(synced);
+      t = lap('sync', t);
+      if (role === 'dev') {
+        const { typecheck } = await import('./typecheck.mjs');
+        typecheck(gen, tsconfig.config);
+        t = lap('typecheck', t);
+        const manifest = await vite.buildSelected(gen);
+        if (manifest.quarantined) log(`light: previous build output did not verify; quarantined at ${manifest.quarantined}`);
+        t = lap('build', t);
+      }
+      const problem = existsSync(gen.out) ? await vite.verifyBuild(gen) : 'not built';
+      if (problem) {
+        fail(role === 'dev' ? 'build-invalid' : 'preview-unbuilt', role === 'dev'
+          ? `the build of generation ${gen.generation} does not verify (${problem}); nothing is served`
+          : `the current files are generation ${gen.generation}, which has no verified build (${problem}). Run npm run light:build, then npm run light:preview`);
+      }
+      sealed = sealResponses(gen);
+      lap('verify', t);
+      hook('serve-sealed', { generation: gen.generation, out: gen.out });
+    } finally { lease(); }
+    const t = Date.now();
+    server = await serveSnapshot({ id: seen.id, role, sealed, port });
+    lap('listen+self-check', t);
   } catch (error) {
-    if (front) await front.close();
-    serveLease();
+    if (server) await server.close();
+    release();
     throw error;
   }
-  const watched = new Set();
-  const refreshWatch = () => {
-    // Watch exactly what the adopted generation was derived from (selection can change with edits).
-    watched.clear();
-    const d = live.gen.manifest.descriptor;
-    for (const name of [...seen.paths, ...(seen.extraFiles ?? []), ...(d.runtimeFiles ?? []), ...(d.runtimeAssets ?? []), ...(d.editableInputs ?? [])]) watched.add(name);
+  let stopping = false;
+  const stop = (signal) => {
+    if (stopping) return;
+    stopping = true;
+    server.close().finally(() => {
+      try { release(); } finally { process.exit(0); }
+    });
   };
-  refreshWatch();
-  let timer = null; let running = Promise.resolve();
-  const schedule = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      running = running.then(async () => {
-        try {
-          const next = await candidate();
-          if (!next) return;
-          await adopt(next);
-          refreshWatch();
-          log(`light: adopted validated generation ${next.generation}; reload the page`);
-        } catch (error) {
-          console.error(`light: candidate rejected (${error.code ?? 'error'}): ${error.message}; still serving last good generation ${live.generation}`);
-        }
-      });
-    }, 150);
-  };
-  // Watch before announcing the URL, so no edit made after the announcement can be missed.
-  watch(seen.target, { recursive: true }, (_event, name) => {
-    if (!name) return;
-    const rel = name.split(path.sep).join('/');
-    if (!watched.has(rel) && !rel.startsWith(`src/demos/${seen.id}/`) && !rel.startsWith('public/')) return;
-    schedule();
-  });
-  // One reconcile pass after the watcher exists: catches edits between the initial sync and now.
-  schedule();
-  log(`light: dev ${front.origin}/demo/${seen.id}/  generation ${live.generation}  (Ctrl+C to stop)`);
-  const stop = async () => {
-    try { await live.backend.close(); await front.close(); } finally { live.reader(); serveLease(); process.exit(0); }
-  };
-  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => stop(signal));
+  const rss = Math.round(process.memoryUsage().rss / 1048576);
+  // Informational timings first; the receipt line is the last thing printed at readiness.
+  log(`light: ready (${Object.entries(timings).map(([k, v]) => `${k} ${v} ms`).join(', ')}; rss ${rss} MB; ${sealed.map.size} routes in memory)`);
+  log(`light: ${role} ${server.origin}/demo/${seen.id}/ generation ${sealed.generation} run ${server.run} zip ${sealed.zipSha256} — snapshot only; after edits stop with Ctrl+C, rerun npm run light:${role === 'dev' ? 'dev' : 'build && npm run light:preview'} and reload the printed URL`);
 }
 
 export async function main(argv) {
@@ -876,7 +775,7 @@ export async function main(argv) {
     case 'list': return list(args);
     case 'remove': return remove(args);
     case 'restore': return restore(args);
-    case 'install': case 'sync': case 'dev': case 'build': case 'preview': case 'export': case 'typecheck': case '__candidate':
+    case 'install': case 'sync': case 'dev': case 'build': case 'preview': case 'export': case 'typecheck':
       return inWorkspace(command, args);
     default:
       fail('usage', 'usage: npm run light -- new <slug> "<Title>" [object|character] | open <id> | list | remove <slug> | restore <slug> | install | sync | dev | build | preview | export | typecheck');

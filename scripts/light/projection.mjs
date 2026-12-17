@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import {
   describe, diskIO, fail, projectHost, projectRegistry, readJson, registryPath, sha256,
 } from './selection.mjs';
-import { dirtyEntries, git, readJsonFile, readersOf, treeIO, writeJsonAtomic, fsyncDir } from './git-store.mjs';
+import { dirtyEntries, git, readJsonFile, treeIO, writeJsonAtomic, fsyncDir } from './git-store.mjs';
 import { toolRoot } from './selection.mjs';
 
 const archiveTooling = ['package.json', 'scripts/source-archives.mjs', 'scripts/source-release.mjs', 'scripts/source-package/example.template', 'scripts/source-package/index.template',
@@ -134,10 +134,9 @@ export function ensureGenRoot(ctx, op) {
 
 /**
  * Materialize one validated, immutable candidate generation. The caller holds the `gen-<slug>`
- * lease for the whole call. Nothing is published here: `current.json` (last prepared) is written
- * by sync/build/export after their gates, and a server commits its own token separately.
- * An existing directory for the same token is reused only after exact verification; a corrupt one
- * is quarantined, but never while any reader lease holds it — that is refused instead.
+ * lease for the whole call. There is no shared "current" pointer: every command uses the G
+ * returned here. An existing directory for the same token is reused only after exact
+ * verification; a corrupt one is quarantined (never deleted).
  */
 export function sync(ctx, op, ts, deps, { identity = {} } = {}) {
   const depsDir = deps?.dir ?? null;
@@ -158,10 +157,7 @@ export function sync(ctx, op, ts, deps, { identity = {} } = {}) {
     // Never reuse unverified output: an existing generation must match its manifest byte for byte.
     const problem = verifyGeneration(dir, plan.manifest, depsDir);
     if (problem) {
-      const readers = readersOf(ctx.root, op.slug, plan.manifest.generation);
-      if (readers.length) {
-        fail('generation-live-corrupt', `generation ${plan.manifest.generation} no longer matches its manifest (${problem}) but is held by ${readers.map((r) => `${r.owner?.intent?.role ?? 'reader'} pid ${r.owner?.pid}`).join(', ')}; it is not replaced underneath them. Stop them, then sync again.`);
-      }
+      // Servers hold sealed in-memory copies of their build; nothing reads this directory live.
       quarantined = path.join(root, 'quarantine', `${plan.manifest.generation}-${randomUUID()}`);
       renameSync(dir, quarantined);
       fsyncDir(path.dirname(dir));
@@ -190,11 +186,6 @@ export function sync(ctx, op, ts, deps, { identity = {} } = {}) {
   return { generation: plan.manifest.generation, dir, manifest: plan.manifest, dirty, quarantined };
 }
 
-/** Point `current.json` (last prepared by sync/build/export) at a generation that passed its command's gates. */
-export function publishCurrent(ctx, slug, generation) {
-  writeJsonAtomic(path.join(genRoot(ctx, slug), 'current.json'), { generation, at: new Date().toISOString() });
-}
-
 /** Exact file set and digests of a generation directory; returns a problem string or null. */
 export function verifyGeneration(dir, manifest, depsDir) {
   let recorded;
@@ -219,13 +210,6 @@ export function verifyGeneration(dir, manifest, depsDir) {
   try { walk(''); } catch (error) { return error.message; }
   for (const name of [...expected.keys(), ...links]) if (!seen.has(name)) return `${name} missing`;
   return null;
-}
-
-export function currentGeneration(ctx, slug) {
-  const root = genRoot(ctx, slug);
-  const pointer = path.join(root, 'current.json');
-  if (!existsSync(pointer)) fail('no-generation', `no synced generation for ${slug}; run npm run light:sync`);
-  return loadGeneration(ctx, slug, readJsonFile(pointer).generation);
 }
 
 /** Load one exact generation by its token (commands hold the token; never re-read the pointer). */

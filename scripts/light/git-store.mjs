@@ -416,18 +416,6 @@ export function leases(root) {
   });
 }
 
-/**
- * Shared reader lease of one exact generation (or its built output): a uniquely named lease that
- * never contends. While its owner is not proven gone, nothing quarantines or replaces that data.
- */
-export function acquireReader(root, slug, generation, operation, role) {
-  return acquire(root, `read-${slug}-${generation}-${randomUUID().slice(0, 8)}`, operation, { releaseOnExit: true, intent: { role, generation } });
-}
-export function readersOf(root, slug, generation, role = null) {
-  return leases(root).filter((lease) => lease.name.startsWith(`read-${slug}-${generation}-`) && lease.state !== 'gone'
-    && (!role || lease.owner?.intent?.role === role));
-}
-
 // ---------------------------------------------------------------- object snapshot
 
 const loose = /^[0-9a-f]{2}\/[0-9a-f]{38}$/;
