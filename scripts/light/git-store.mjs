@@ -319,48 +319,47 @@ export function openRoot(donor) {
 
 // ---------------------------------------------------------------- leases (locks)
 //
-// A lease is the directory locks/<name>.lock holding owner.json (random token, operation, PID, OS
-// process start, host). It is published fully assembled with one rename, which fails when the name
-// exists and is not empty, so a lease is never observable without its owner record.
-//
-// Recovery never moves or vacates the canonical lease. A recoverer first publishes its own mutex
-// locks/<name>.lock/recovering (exclusive: one recoverer at a time). Under that mutex it re-reads
-// owner.json and replaces it in place (atomic file rename) only if the token is still the one it
-// judged stale and that owner is still proven gone. Every in-place owner change happens under the
-// mutex, so a second recoverer that judged the same owner stale finds a different token and backs
-// off: a live successor is never displaced. A live holder releases by renaming its whole lease away.
+// A lease is the directory locks/<name>.lock holding owner.json (random token, operation, PID,
+// boot id). It is published fully assembled with one rename, which fails when the name exists, so
+// a lease is never observable without its owner record. A holder releases by renaming its own
+// lease away. There is no automatic takeover: a lease left by an interrupted process stays until
+// `npm run light -- recover <name> --token <token>` proves its owner gone (a different valid boot,
+// or the same boot and ESRCH for its PID) and retains the record under locks/recovered/ with one
+// exclusive rename (exactly one recoverer wins; a replay cannot match a successor's token).
 
-/**
- * Process incarnation from the kernel and the OS: `absent` only when the kernel reports no such
- * process (ESRCH). A process that exists but whose start cannot be read is `unknown`, never absent.
- */
-export function processInfo(pid) {
-  try { process.kill(pid, 0); } catch (error) {
-    if (error.code === 'ESRCH') return { state: 'absent', start: null };
-    if (error.code !== 'EPERM') return { state: 'unknown', start: null };
-  }
-  const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' } });
-  const start = out.stdout?.trim();
-  if (out.error || out.status !== 0 || !start) return { state: 'unknown', start: null };
-  return { state: 'alive', start };
+/** This boot's identity: macOS kern.bootsessionuuid, Linux /proc/sys/kernel/random/boot_id. */
+let selfBoot;
+export function bootId() {
+  if (selfBoot !== undefined) return selfBoot;
+  let raw = null;
+  try {
+    if (process.platform === 'linux') raw = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8');
+    else if (process.platform === 'darwin') {
+      const out = spawnSync('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { encoding: 'utf8' });
+      if (out.status === 0) raw = out.stdout;
+    }
+  } catch { raw = null; }
+  const id = raw?.trim().toLowerCase();
+  selfBoot = id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) ? id : null;
+  return selfBoot;
 }
-let selfStart;
-const ownStart = () => (selfStart === undefined ? (selfStart = processInfo(process.pid).start) : selfStart);
 
 /**
- * `gone` only if the owner ran on this host and either the kernel has no process with its PID, or
- * the process now holding that PID has a different recorded OS start (a reused PID). The same
- * start (indistinguishable incarnations), an unreadable start, another host, a malformed record or
- * any failed query is never `gone`.
+ * `gone` only with proof: the record names a valid boot and either that boot is not this one, or
+ * it is this boot and the kernel reports no process with the recorded PID (ESRCH). An existing PID
+ * (whatever its start time), EPERM, a missing/invalid boot id, an unreadable current boot or a
+ * malformed record is never gone. The hostname is not consulted.
  */
 export function ownerState(owner) {
-  if (!owner || !Number.isInteger(owner.pid) || owner.pid <= 0 || owner.host !== os.hostname()) return 'unknown';
-  const now = processInfo(owner.pid);
-  if (now.state === 'absent') return 'gone';
-  // Start times compare only when both were read the same way (UTC, C locale); otherwise the
-  // incarnation cannot be distinguished and the owner is treated as running.
-  if (now.state === 'alive') return owner.start && owner.startTz === 'UTC' && now.start !== owner.start ? 'gone' : 'live';
-  return 'unknown';
+  const boot = bootId();
+  const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  if (!owner || !Number.isInteger(owner.pid) || owner.pid <= 0 || typeof owner.boot !== 'string' || !valid.test(owner.boot) || !boot) return 'unknown';
+  if (owner.boot !== boot) return 'gone';
+  try { process.kill(owner.pid, 0); } catch (error) {
+    if (error.code === 'ESRCH') return 'gone';
+    return error.code === 'EPERM' ? 'live' : 'unknown';
+  }
+  return 'live';
 }
 
 const lockDir = (root, name) => path.join(root, 'locks', `${name}.lock`);
@@ -395,53 +394,29 @@ function retractRecordDir(root, dir, file, token) {
   try { rmdirSync(gone); } catch { /* holds a concurrent recoverer's mutex: left outside the canonical path */ }
 }
 
-/** One serialized, in-place transfer of a lease whose owner `held` was judged gone. */
-function transfer(root, name, held, owner) {
-  const dir = lockDir(root, name);
-  const mutex = path.join(dir, 'recovering');
-  const me = { token: owner.token, pid: owner.pid, start: owner.start, startTz: 'UTC', host: owner.host, operation: owner.operation, at: new Date().toISOString() };
-  if (!publishRecordDir(root, mutex, 'recoverer.json', me)) return lstatSync(dir, { throwIfNoEntry: false }) ? 'recovering' : 'retry';
-  try {
-    hook('lease-recovering', { name, held });
-    const now = readOwner(dir);
-    if (!now || now.token !== held.token || ownerState(now) !== 'gone') return 'changed';
-    writeJsonAtomic(path.join(dir, 'owner.json'), { ...owner, recoveredFrom: { token: held.token, pid: held.pid, start: held.start, operation: held.operation } });
-    return 'ours';
-  } finally { retractRecordDir(root, mutex, 'recoverer.json', owner.token); }
-}
-
 /**
- * Exclusive lease. Takeover is never implicit: the caller passes `takeover` — `{ operation }` for
- * an explicit resume/remove/restore of that same operation, or `{ any: true }` for shared private
- * state whose holders only write unpublished temporary paths (store snapshot, dependency install,
- * generations) — and the recorded owner must be proven gone. Anything ambiguous is refused with the
- * owner's identity and nothing is changed. `intent` is kept in the owner record, so an operation
- * interrupted before its first journal record is still listed with its exact resume command.
+ * Exclusive lease, tried until `waitMs` while another holder releases it. Never taken over: a
+ * lease whose holder was interrupted is refused with its owner and the exact checked recovery
+ * command. `intent` is kept in the owner record, so an operation interrupted before its first
+ * journal record is still listed with its exact resume command.
  */
-export function acquire(root, name, operation, { waitMs = 0, takeover = null, releaseOnExit = false, intent = null } = {}) {
+export function acquire(root, name, operation, { waitMs = 0, releaseOnExit = false, intent = null } = {}) {
   const dir = lockDir(root, name);
   const deadline = Date.now() + waitMs;
   const token = randomUUID();
-  const owner = { token, pid: process.pid, start: ownStart(), startTz: 'UTC', host: os.hostname(), operation, startedAt: new Date().toISOString(), ...(intent ? { intent } : {}) };
+  const owner = { token, pid: process.pid, boot: bootId(), operation, startedAt: new Date().toISOString(), ...(intent ? { intent } : {}) };
   for (;;) {
     if (publishRecordDir(root, dir, 'owner.json', owner)) break;
     const held = readOwner(dir);
     if (!held && !lstatSync(dir, { throwIfNoEntry: false })) continue; // released meanwhile
-    const eligible = Boolean(takeover && held && (takeover.any || held.operation === takeover.operation));
     const state = held ? ownerState(held) : 'unknown';
-    let why = !held ? 'its owner record is unreadable' : !takeover ? 'it is in use or its owner was interrupted'
-      : !eligible ? 'it belongs to a different operation'
-        : state === 'live' ? 'its owner is running (it cannot be proven to have exited)' : 'its owner cannot be proven to have exited';
-    if (eligible && state === 'gone') {
-      hook('lease-judged', { name, held });
-      const result = transfer(root, name, held, owner);
-      if (result === 'ours') break;
-      if (result === 'retry' || result === 'changed') continue;
-      why = `another process is recovering it (${path.join(dir, 'recovering')})`;
-    }
-    if (Date.now() < deadline) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); continue; }
-    const who = held ? `operation ${JSON.stringify(held.operation)} (pid ${held.pid} on ${held.host}, since ${held.startedAt})` : 'an unreadable owner record';
-    fail('locked', `${name} is held by ${who}; ${why}. Nothing was changed. npm run light -- list shows every lease and its owner's state; resume an interrupted operation with the command it prints (a lease is recovered only when its recorded process is proven gone). Never delete a lease while a light process may be running.`);
+    // Only a running holder can release: an interrupted one waits for explicit recovery instead.
+    if (state === 'live' && Date.now() < deadline) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); continue; }
+    const who = held ? `operation ${JSON.stringify(held.operation)} (pid ${held.pid}, since ${held.startedAt})` : 'an unreadable owner record';
+    const why = state === 'gone'
+      ? `its owner is proven gone; after checking nothing of that operation still runs, release it with: npm run light -- recover ${name} --token ${held.token}`
+      : state === 'live' ? 'its owner is running (it cannot be proven to have exited)' : 'its owner cannot be proven to have exited';
+    fail('locked', `${name} is held by ${who}; ${why}. Nothing was changed. npm run light -- list shows every lease; leases are never taken over automatically. Never delete a lease while a light process may be running.`);
   }
   let mine = true;
   // Long-running servers: a library's own signal handler (Vite installs one) may call
@@ -460,12 +435,39 @@ export function acquire(root, name, operation, { waitMs = 0, takeover = null, re
   return release;
 }
 
+/**
+ * Checked recovery of one lease: the recorded token must still be the holder and its owner proven
+ * gone. The lease directory is moved (never deleted) to locks/recovered/<name>.<token> with one
+ * exclusive rename; a concurrent recoverer or a replay finds it gone or held by another token.
+ */
+export function recoverLease(root, name, token) {
+  const dir = lockDir(root, name);
+  const held = readOwner(dir);
+  if (!held) fail('recover-refused', `${name} is not held (or its record is unreadable); nothing was changed`);
+  if (held.token !== token) fail('recover-refused', `${name} is now held by token ${held.token}, not ${token}; nothing was changed`);
+  const state = ownerState(held);
+  if (state !== 'gone') fail('recover-refused', `${name}: owner pid ${held.pid} (boot ${held.boot ?? 'unrecorded'}) is ${state === 'live' ? 'running' : 'not provably gone'}; nothing was changed`);
+  const kept = path.join(root, 'locks', 'recovered');
+  if (!lstatSync(kept, { throwIfNoEntry: false })) mkdirSync(kept, { mode: 0o700 });
+  const dest = path.join(kept, `${name}.${token}`);
+  hook('lease-recovering', { name, held });
+  if (lstatSync(dest, { throwIfNoEntry: false })) fail('recover-refused', `${dest} exists; ${name} was already recovered`);
+  // Re-read immediately before the move: a successor would carry another token.
+  if (readOwner(dir)?.token !== token) fail('recover-refused', `${name} changed while recovering; nothing was changed`);
+  try { renameSync(dir, dest); } catch (error) {
+    if (['ENOENT', 'EEXIST', 'ENOTEMPTY'].includes(error.code)) fail('recover-refused', `${name} was recovered or changed by another process; nothing was changed`);
+    throw error;
+  }
+  fsyncDir(path.dirname(dir));
+  return { ...held, retained: dest };
+}
+
 /** acquire() that waits without blocking the event loop (a server keeps answering while it waits). */
 export async function acquireAsync(root, name, operation, { waitMs = 0, ...options } = {}) {
   const deadline = Date.now() + waitMs;
   for (;;) {
     try { return acquire(root, name, operation, { ...options, waitMs: 0 }); } catch (error) {
-      if (error.code !== 'locked' || Date.now() >= deadline) throw error;
+      if (error.code !== 'locked' || Date.now() >= deadline || ownerState(readOwner(lockDir(root, name))) !== 'live') throw error;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
@@ -477,7 +479,7 @@ export function leases(root) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((entry) => entry.endsWith('.lock')).sort().map((entry) => {
     const owner = readOwner(path.join(dir, entry));
-    return { name: entry.slice(0, -'.lock'.length), owner, state: owner ? ownerState(owner) : 'unknown', recovering: existsSync(path.join(dir, entry, 'recovering')) };
+    return { name: entry.slice(0, -'.lock'.length), owner, state: owner ? ownerState(owner) : 'unknown' };
   });
 }
 
@@ -534,7 +536,7 @@ export function ensureStore(ctx, donor, base, { link } = {}) {
   }
   // Holders only write an unpublished store.pending-* directory, so a proven-gone holder's lease is
   // recoverable by anyone; its pending directory is left in place for inspection, never adopted.
-  const release = acquire(ctx.root, 'store', `snapshot ${base}`, { waitMs: 120_000, takeover: { any: true } });
+  const release = acquire(ctx.root, 'store', `snapshot ${base}`, { waitMs: 120_000 });
   try {
     hook('store-leased', { base });
     let created = false;

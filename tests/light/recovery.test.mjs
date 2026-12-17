@@ -8,7 +8,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { bootstrapUnderHarness, env, harness, light, lightHooked, makeDonor, must, repo, sh } from './fixture.mjs';
+import { bootstrapUnderHarness, env, harness, light, lightHooked, makeDonor, must, recoverInterrupted, repo, sh } from './fixture.mjs';
 import * as store from '../../scripts/light/git-store.mjs';
 
 const opPath = (fx, slug) => path.join(fx.root, 'ops', `${slug}.json`);
@@ -23,54 +23,64 @@ function leaseRoot() {
 }
 const ownerOf = (root, name) => JSON.parse(readFileSync(path.join(root, 'locks', `${name}.lock`, 'owner.json'), 'utf8'));
 const deadPid = () => Number(must(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']));
-function plantStale(root, name, operation) {
+const goneToken = '00000000-0000-4000-8000-0000000000aa';
+/** A lease left on this boot by a process that no longer exists (ESRCH). */
+function plantGone(root, name, operation, extra = {}) {
   const dir = path.join(root, 'locks', `${name}.lock`);
   mkdirSync(dir);
-  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ token: 'stale-token', pid: deadPid(), start: 'x', startTz: 'UTC', host: os.hostname(), operation, startedAt: 'then' }));
+  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ token: goneToken, pid: deadPid(), boot: store.bootId(), operation, startedAt: 'then', ...extra }));
+  return dir;
 }
 function withHook(fn, body) {
   store.testHooks.at = fn;
   try { return body(); } finally { store.testHooks.at = null; }
 }
+const otherBoot = () => { const b = store.bootId(); return `${b[0] === '0' ? '1' : '0'}${b.slice(1)}`; };
 
-test('lease recovery never displaces a live successor: a recoverer that judged the old owner stale backs off', () => {
+test('a lease is never taken over: a gone owner is refused at once with its checked recover command; recovery retains it and a replay cannot clear a successor', () => {
   const root = leaseRoot();
-  plantStale(root, 'slug-x', 'op-1');
-  let successor = null;
-  let error = null;
-  let entered = false;
-  // Barrier: B has judged the dead owner gone; before B transfers, A recovers the lease and holds it.
-  withHook((point) => {
-    if (point === 'lease-judged' && !entered) { entered = true; successor = store.acquire(root, 'slug-x', 'op-1', { takeover: { operation: 'op-1' } }); }
-  }, () => {
-    try { store.acquire(root, 'slug-x', 'op-1', { takeover: { operation: 'op-1' } }); } catch (e) { error = e; }
-  });
-  assert.ok(successor, 'successor did not acquire');
-  assert.ok(error, 'the late recoverer acquired a lease held by a live successor');
-  assert.equal(error.code, 'locked');
-  assert.match(error.message, /its owner is running/);
+  plantGone(root, 'slug-x', 'op-1');
+  const t = Date.now();
+  assert.throws(() => store.acquire(root, 'slug-x', 'op-1', { waitMs: 5000 }), (e) => e.code === 'locked' && /proven gone.*recover slug-x --token 00000000-0000-4000-8000-0000000000aa/.test(e.message));
+  assert.ok(Date.now() - t < 2500, 'waited for an owner that can never release');
+  assert.equal(ownerOf(root, 'slug-x').token, goneToken, 'the lease was taken over');
+  // Wrong token: refused, nothing changed.
+  assert.throws(() => store.recoverLease(root, 'slug-x', '00000000-0000-4000-8000-0000000000bb'), (e) => e.code === 'recover-refused');
+  assert.equal(ownerOf(root, 'slug-x').token, goneToken);
+  const held = store.recoverLease(root, 'slug-x', goneToken);
+  assert.equal(held.operation, 'op-1');
+  assert.equal(held.retained, path.join(root, 'locks', 'recovered', `slug-x.${goneToken}`));
+  assert.equal(JSON.parse(readFileSync(path.join(held.retained, 'owner.json'), 'utf8')).token, goneToken, 'record not retained');
+  assert.ok(!existsSync(path.join(root, 'locks', 'slug-x.lock')));
+  // A successor acquires; replaying the old recovery (or naming the live successor) changes nothing.
+  const successor = store.acquire(root, 'slug-x', 'op-2');
+  assert.throws(() => store.recoverLease(root, 'slug-x', goneToken), (e) => e.code === 'recover-refused');
+  assert.throws(() => store.recoverLease(root, 'slug-x', successor.token), /recover-refused|running/);
   assert.equal(ownerOf(root, 'slug-x').token, successor.token, 'the live successor was displaced');
-  assert.equal(ownerOf(root, 'slug-x').recoveredFrom.token, 'stale-token');
-  // Positive control: the successor releases normally and nothing is left.
   successor();
-  assert.deepEqual(readdirSync(path.join(root, 'locks')), []);
+  assert.deepEqual(readdirSync(path.join(root, 'locks')), ['recovered']);
 });
 
-test('two concurrent recoverers: exactly one transfers, the other is refused while recovery runs', () => {
+test('two concurrent recoverers: exactly one retains the record, the other is refused', () => {
   const root = leaseRoot();
-  plantStale(root, 'store', 'snapshot base');
-  let second = null;
-  let winner;
+  plantGone(root, 'store', 'snapshot base');
+  let inner = null;
+  let outer = null;
+  let entered = false;
   withHook((point) => {
-    if (point === 'lease-recovering' && second === null) {
-      try { store.acquire(root, 'store', 'snapshot other', { takeover: { any: true } }); second = 'acquired'; } catch (e) { second = e; }
+    if (point === 'lease-recovering' && !entered) {
+      entered = true;
+      try { inner = store.recoverLease(root, 'store', goneToken); } catch (e) { inner = e; }
     }
-  }, () => { winner = store.acquire(root, 'store', 'snapshot base', { takeover: { any: true } }); });
-  assert.ok(second instanceof Error, `the second recoverer was not refused (${second})`);
-  assert.match(second.message, /another process is recovering it/);
-  assert.equal(ownerOf(root, 'store').token, winner.token);
-  winner();
-  assert.deepEqual(readdirSync(path.join(root, 'locks')), []);
+  }, () => { try { outer = store.recoverLease(root, 'store', goneToken); } catch (e) { outer = e; } });
+  const results = [inner, outer];
+  assert.equal(results.filter((r) => r instanceof Error).length, 1, `not exactly one refusal: ${results.map(String)}`);
+  assert.equal(results.find((r) => r instanceof Error).code, 'recover-refused');
+  assert.equal(results.find((r) => !(r instanceof Error)).token, goneToken);
+  assert.deepEqual(readdirSync(path.join(root, 'locks', 'recovered')), [`store.${goneToken}`]);
+  assert.ok(!existsSync(path.join(root, 'locks', 'store.lock')));
+  // Positive control: the lease is free for the next holder.
+  store.acquire(root, 'store', 'snapshot next')();
 });
 
 test('a lease is recovered only from a provably gone owner: live holder refused, killed holder (SIGKILL) recovered', async () => {
@@ -80,9 +90,12 @@ s.acquire(${JSON.stringify(root)}, 'gen-x', 'op-k'); process.stdout.write('held\
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
   const exited = new Promise((resolve) => child.once('exit', resolve));
   await new Promise((resolve) => child.stdout.once('data', resolve));
+  const token = ownerOf(root, 'gen-x').token;
   try {
-    // Live holder: refused (any-takeover included), nothing changed.
-    assert.throws(() => store.acquire(root, 'gen-x', 'op-other', { takeover: { any: true } }), /its owner is running/);
+    // Live holder: acquire and recovery both refused, nothing changed.
+    assert.throws(() => store.acquire(root, 'gen-x', 'op-other'), /its owner is running/);
+    assert.throws(() => store.recoverLease(root, 'gen-x', token), (e) => e.code === 'recover-refused' && /running/.test(e.message));
+    assert.equal(store.ownerState(ownerOf(root, 'gen-x')), 'live');
     assert.equal(ownerOf(root, 'gen-x').pid, child.pid);
   } finally {
     // Uncatchable exit (also when an assertion above failed): no exit handler runs, the lease stays.
@@ -90,24 +103,30 @@ s.acquire(${JSON.stringify(root)}, 'gen-x', 'op-k'); process.stdout.write('held\
     await exited;
   }
   assert.equal(store.ownerState(ownerOf(root, 'gen-x')), 'gone');
-  // Workspace-style lease: a different operation is still refused; shared state is recoverable.
-  assert.throws(() => store.acquire(root, 'gen-x', 'op-other', { takeover: { operation: 'op-other' } }), /different operation/);
-  const release = store.acquire(root, 'gen-x', 'op-other', { takeover: { any: true } });
-  assert.equal(ownerOf(root, 'gen-x').recoveredFrom.pid, child.pid);
+  assert.throws(() => store.acquire(root, 'gen-x', 'op-other'), (e) => e.code === 'locked' && /proven gone/.test(e.message));
+  assert.equal(store.recoverLease(root, 'gen-x', token).pid, child.pid);
+  const release = store.acquire(root, 'gen-x', 'op-other');
   release();
+  assert.deepEqual(readdirSync(path.join(root, 'locks')), ['recovered']);
 });
 
-test('an unprovable owner is never gone: another host, unreadable start or malformed record', () => {
-  const self = store.processInfo(process.pid);
-  assert.equal(self.state, 'alive');
-  assert.equal(store.ownerState({ pid: process.pid, host: `${os.hostname()}-elsewhere`, start: 'x', startTz: 'UTC' }), 'unknown');
-  assert.equal(store.ownerState({ pid: process.pid, host: os.hostname(), start: null, startTz: 'UTC' }), 'live');
-  assert.equal(store.ownerState({ pid: process.pid, host: os.hostname(), start: 'Thu Jan  1 00:00:00 1970' }), 'live', 'a start read in another time zone/locale was compared');
-  assert.equal(store.ownerState({ pid: 'x', host: os.hostname() }), 'unknown');
+test('ownership proof is the boot id: another boot is gone; an existing PID, no/invalid boot or a malformed record never is', () => {
+  const boot = store.bootId();
+  assert.match(boot, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  if (process.platform === 'darwin') assert.equal(boot, must('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid']).trim().toLowerCase());
+  assert.equal(store.ownerState({ pid: process.pid, boot }), 'live');
+  assert.equal(store.ownerState({ pid: deadPid(), boot }), 'gone');
+  assert.equal(store.ownerState({ pid: process.pid, boot: otherBoot() }), 'gone', 'another boot is proof even if the PID runs now');
+  assert.equal(store.ownerState({ pid: deadPid() }), 'unknown');
+  assert.equal(store.ownerState({ pid: deadPid(), boot: 'not-a-boot' }), 'unknown');
+  assert.equal(store.ownerState({ pid: 'x', boot }), 'unknown');
   assert.equal(store.ownerState(null), 'unknown');
-  // Positive control: the recorded incarnation itself is live; a different start of the same PID is gone.
-  assert.equal(store.ownerState({ pid: process.pid, host: os.hostname(), start: self.start, startTz: 'UTC' }), 'live');
-  assert.equal(store.ownerState({ pid: process.pid, host: os.hostname(), start: 'Thu Jan  1 00:00:00 1970', startTz: 'UTC' }), 'gone');
+  // An unprovable owner is not recoverable; the hostname plays no part.
+  const root = leaseRoot();
+  plantGone(root, 'slug-y', 'op-y', { boot: undefined, host: os.hostname() });
+  assert.throws(() => store.recoverLease(root, 'slug-y', goneToken), /not provably gone/);
+  assert.throws(() => store.acquire(root, 'slug-y', 'op-y'), /cannot be proven to have exited/);
+  assert.equal(ownerOf(root, 'slug-y').token, goneToken);
 });
 
 test('an operation interrupted before its first journal record is listed and resumed from its lease intent', () => {
@@ -123,6 +142,20 @@ test('an operation interrupted before its first journal record is listed and res
   const wrong = light(fx, ['open', 'zoom-lens', '--resume', operation]);
   assert.notEqual(wrong.status, 0, wrong.out);
   assert.match(wrong.out, /resume-mismatch/);
+  // Its slug lease is never taken over: the exact resume is refused until the checked recovery.
+  const held = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', operation]);
+  assert.notEqual(held.status, 0, held.out);
+  assert.match(held.out, /locked.*proven gone.*recover slug-zoom-lens --token/);
+  assert.ok(!existsSync(opPath(fx, 'zoom-lens')));
+  const token = /recover slug-zoom-lens --token ([0-9a-f-]+)/.exec(listed)[1];
+  const recovered = light(fx, ['recover', 'slug-zoom-lens', '--token', token]);
+  assert.equal(recovered.status, 0, recovered.out);
+  // The retained intent still names the exact resume command.
+  assert.ok(recovered.out.includes(`Re-enter the operation with: npm run light -- ${cmd[1]}`), recovered.out);
+  assert.ok(existsSync(path.join(fx.root, 'locks', 'recovered', `slug-zoom-lens.${token}`, 'owner.json')));
+  const replay = light(fx, ['recover', 'slug-zoom-lens', '--token', token]);
+  assert.notEqual(replay.status, 0, replay.out);
+  assert.match(replay.out, /recover-refused/);
   const resumed = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', operation]);
   assert.equal(resumed.status, 0, resumed.out);
   assert.equal(readOp(fx, 'zoom-lens').operation, operation);
@@ -138,6 +171,8 @@ test('an interrupted shared snapshot is journaled first and resumes by recoverin
   assert.ok(existsSync(path.join(fx.root, 'locks', 'store.lock')));
   const cmd = /interrupted: npm run light -- (.*)$/m.exec(light(fx, ['list']).out);
   assert.ok(cmd);
+  assert.match(light(fx, ['open', 'zoom-lens', '--no-install', '--resume', readOp(fx, 'zoom-lens').operation]).out, /locked/);
+  assert.ok(recoverInterrupted(fx).includes('store'), 'the store lease was not listed as recoverable');
   const resumed = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', readOp(fx, 'zoom-lens').operation]);
   assert.equal(resumed.status, 0, resumed.out);
   assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
@@ -156,6 +191,7 @@ test('restore re-entry re-validates the retained registration before any move; a
   const pointer = path.join(op.gitdir, 'gitdir');
   const good = readFileSync(pointer, 'utf8');
   writeFileSync(pointer, path.join(fx.parent, 'elsewhere/.git\n'));
+  recoverInterrupted(fx);
   const refused = light(fx, ['restore', 'zoom-lens']);
   assert.notEqual(refused.status, 0, refused.out);
   assert.ok(!existsSync(tree), 'the tree was moved on an unverified registration');
@@ -164,6 +200,7 @@ test('restore re-entry re-validates the retained registration before any move; a
   // Interrupted after the move: the next pass verifies the moved tree and does not move it again.
   assert.equal(lightHooked(fx, { exitAt: 'restore-moved' }, ['restore', 'zoom-lens']).status, 75);
   assert.ok(existsSync(path.join(tree, lens)) && !existsSync(op.retirement.tree));
+  recoverInterrupted(fx);
   const done = light(fx, ['restore', 'zoom-lens']);
   assert.equal(done.status, 0, done.out);
   assert.equal(readOp(fx, 'zoom-lens').phase, 'ready');
@@ -179,6 +216,7 @@ test('restore never moves into an occupied original path, also on re-entry', () 
   const occupant = path.join(fx.root, 'trees/zoom-lens');
   mkdirSync(occupant);
   writeFileSync(path.join(occupant, 'someone-else.txt'), 'foreign 379');
+  recoverInterrupted(fx);
   const r = light(fx, ['restore', 'zoom-lens']);
   assert.notEqual(r.status, 0, r.out);
   assert.match(r.out, /restore-ambiguous/);
@@ -243,6 +281,7 @@ test('a resume verifies the scaffold output bytes, not just its status', () => {
   const model = path.join(op.target, 'src/demos/pin-box/createPinBoxModel.ts');
   const good = readFileSync(model);
   writeFileSync(model, Buffer.concat([good, Buffer.from('\n// replaced before ready 379\n')]));
+  recoverInterrupted(fx);
   const r = light(fx, ['new', 'pin-box', 'Pin Box', 'object', '--no-install', '--resume', op.operation]);
   assert.notEqual(r.status, 0, r.out);
   assert.match(r.out, /resume-unsafe/);

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { bootstrapUnderHarness, env, harness, light, lightArgv, lightHooked, makeDonor, must, repo, sh } from './fixture.mjs';
+import { bootstrapUnderHarness, env, harness, light, lightArgv, lightHooked, makeDonor, must, recoverInterrupted, repo, sh } from './fixture.mjs';
 
 
 const opPath = (fx, slug) => path.join(fx.root, 'ops', `${slug}.json`);
@@ -145,6 +145,7 @@ test('a crash between worktree registration and its journal record resumes by ad
   const tree = path.join(fx.root, 'trees/zoom-lens');
   // Negative: unknown data in the gap is never adopted and survives byte-for-byte.
   writeFileSync(path.join(tree, 'user.txt'), 'mine');
+  recoverInterrupted(fx);
   const refused = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
   assert.notEqual(refused.status, 0, refused.out);
   assert.match(refused.out, /resume-unsafe.*--resume/);
@@ -184,6 +185,7 @@ test('resume revalidates the exact per-tree registration', () => {
   const op = JSON.parse(readFileSync(opPath(fx, 'zoom-lens'), 'utf8'));
   const tampered = { ...op, gitdir: path.join(fx.root, 'store.git/worktrees/elsewhere') };
   writeFileSync(opPath(fx, 'zoom-lens'), JSON.stringify(tampered));
+  recoverInterrupted(fx);
   const bad = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
   assert.notEqual(bad.status, 0, bad.out);
   assert.match(bad.out, /foreign-workspace|resume-unsafe/);

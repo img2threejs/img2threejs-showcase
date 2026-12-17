@@ -274,15 +274,18 @@ npm run light -- remove rubber-duck                     # refuses if anything is
   `--resume <operationId>` command (with `--base/--branch`); resume only continues an
   identical request after re-checking the exact per-tree registration, branch tip, base and (for
   `new`) the scaffold's recorded output bytes, and never adopts a path containing unknown files.
-- **Leases.** `list` also prints every lease (`locks/<name>.lock`) with its owner and state.
-  A lease is recovered only when its recorded process is proven gone on this host: the kernel
-  reports no such PID, or that PID now belongs to a process with a different start time. A
-  running owner, an unreadable start time, another host or a failed query is never treated as gone,
-  and the lease is then refused with the owner's identity. Recovery is serialized (one recoverer
-  at a time, in place) and never displaces a live holder. Shared private state (store snapshot,
-  dependency install, generations) is recoverable by any command once its holder is proven gone;
-  workspace leases only by the same operation's own resume/remove/restore. Never delete a lease
-  while a light process may be running.
+- **Leases.** `list` also prints every lease (`locks/<name>.lock`, last acquired first) with its
+  operation, PID, boot id and state. Leases are **never taken over automatically**, not even by
+  the same operation's resume: a lease left by an interrupted command is refused with its owner
+  until you release it explicitly with the command `list` prints,
+  `npm run light -- recover <name> --token <token>`. Recovery succeeds only when that token still
+  holds the lease and its owner is proven gone: its recorded boot id differs from this boot's
+  (macOS `kern.bootsessionuuid`, Linux `boot_id`), or it is this boot and the kernel reports no such
+  PID (`ESRCH`). A running PID (even a reused one), a missing or invalid boot id or an unreadable
+  record is never gone; the hostname plays no part. The record is kept under
+  `locks/recovered/<name>.<token>`; exactly one concurrent recoverer wins and a replayed command
+  cannot clear a later holder. Then re-enter the interrupted operation with its printed
+  `--resume` command. Never delete a lease while a light process may be running.
 - **Removal.** `remove` (run from your clone) refuses staged, unstaged, untracked or ignored files
   and unknown paths, and never forces. Nothing is deleted: the workspace is moved (still a
   registered worktree on its branch) to `<root>/retired/<slug>-tree-<operation>`, and the owned

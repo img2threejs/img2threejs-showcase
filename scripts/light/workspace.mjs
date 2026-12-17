@@ -22,12 +22,12 @@ import {
 } from './selection.mjs';
 import {
   acquire, assertPrivateLayout, assertRetirable, assertSupportedDonor, branchTip, canonicalPath, createWorktree,
-  dirtyEntries, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
+  dirtyEntries, recoverLease, donorIdentity, donorOwnedPaths, ensureStore, git, hook, inside, journal, leaseOwner, leases, moveRetained,
   legacyRoot, openRoot, readJsonFile, readOp, registrations, resolveBase, resolveRoot, verifyDonorBase, retainedTreePath, treeIO, validateBranch, validateSlug,
   validateTarget, verifyOwnedWorktree, verifyRetained, writeJsonAtomic, gitEnv,
 } from './git-store.mjs';
 
-const valueFlags = new Set(['--base', '--branch', '--resume', '--deps', '--port', '--out']);
+const valueFlags = new Set(['--base', '--branch', '--resume', '--deps', '--port', '--out', '--token']);
 const placement = 'workspaces always live under the private root derived from this clone (npm run light -- list prints it); nothing was changed';
 export function parseArgs(argv) {
   const args = { _: [], install: true };
@@ -77,7 +77,7 @@ export function installDeps(ctx, op) {
   if (ready()) return depsDir;
   // Holders only write an unpublished .pending-* directory: a proven-gone holder is recoverable by
   // anyone, and its pending directory is left in place for inspection, never adopted.
-  const release = acquire(ctx.root, `deps-${key}`, 'npm ci', { waitMs: 600_000, takeover: { any: true } });
+  const release = acquire(ctx.root, `deps-${key}`, 'npm ci', { waitMs: 600_000 });
   try {
     if (ready()) return depsDir;
     const temp = path.join(ctx.root, 'deps', `.pending-${key}-${randomUUID()}`);
@@ -324,7 +324,7 @@ async function create(kind, args) {
       if (prior.fingerprint !== fingerprint) fail('resume-mismatch', 'resume inputs differ from the interrupted operation (npm run light -- list prints the exact command)');
       resumeFrom = 'journal';
     } else {
-      const intent = resolved.exists ? leaseOwner(resolved.root, `slug-${slug}`) : null;
+      const intent = resolved.exists ? leaseOwner(resolved.root, `slug-${slug}`) ?? recoveredIntent(resolved.root, slug, args.resume) : null;
       if (intent?.operation !== args.resume) fail('resume-mismatch', `no operation ${args.resume} for ${slug}`);
       if (intent.intent?.fingerprint !== fingerprint) fail('resume-mismatch', 'resume inputs differ from the interrupted operation (npm run light -- list prints the exact command)');
       if (prior && !terminal.has(prior.phase)) fail('resume-mismatch', `${slug} is journaled for operation ${prior.operation}, not ${args.resume}`);
@@ -343,8 +343,7 @@ async function create(kind, args) {
   // 2. Only now publish the namespace and take the operation-bound reservations. The slug lease
   //    carries the request (intent), so an interruption before the first journal record is listed.
   const ctx = openRoot(donor);
-  const takeover = args.resume ? { operation } : null;
-  const release = acquire(ctx.root, `slug-${slug}`, operation, { takeover, intent: { slug, fingerprint, options } });
+  const release = acquire(ctx.root, `slug-${slug}`, operation, { intent: { slug, fingerprint, options } });
   const held = [];
   try {
     hook('slug-leased', { slug, operation });
@@ -352,7 +351,7 @@ async function create(kind, args) {
     const target = resumeFrom === 'journal' ? op?.target : requested;
     // Canonical target and branch reservations: the same keys for default and explicit values,
     // case-folded, taken in a fixed order by every contender and by recovery.
-    for (const key of reservationKeys(target, branch)) held.push(acquire(ctx.root, key, operation, { takeover }));
+    for (const key of reservationKeys(target, branch)) held.push(acquire(ctx.root, key, operation));
     if (resumeFrom === 'journal') {
       if (!op || op.operation !== args.resume || op.fingerprint !== fingerprint) fail('resume-mismatch', 'operation changed while waiting for its lock');
       if (op.base !== base || op.branch !== branch || op.target !== target) fail('resume-mismatch', 'recorded base/branch/target differ from this invocation');
@@ -452,7 +451,8 @@ function list(args) {
       records.push({ ...readJsonFile(path.join(dir, entry.name)), archived: dir.endsWith('history') });
     }
   }
-  const held = leases(ctx.root);
+  // Last acquired first: the order in which interrupted claims are recovered.
+  const held = leases(ctx.root).sort((a, b) => String(b.owner?.startedAt ?? '').localeCompare(String(a.owner?.startedAt ?? '')));
   if (!records.length && !held.length) log(`light: no workspaces under ${ctx.root}`);
   const q = JSON.stringify;
   for (const op of records) {
@@ -478,12 +478,43 @@ function list(args) {
   for (const lease of held) {
     const o = lease.owner;
     const journaled = records.some((op) => !op.archived && op.operation === o?.operation);
-    let hint = lease.state === 'gone' ? 'owner proven gone; recovered by the next command of the same operation'
-      : lease.state === 'live' ? 'owner running' : 'owner state cannot be proven; it is never taken over automatically. If no light process is running on this host, inspect the owner record';
-    if (o?.intent?.options && !journaled && lease.state !== 'live') hint = `interrupted before its journal: ${resumeCommand(ctx, { ...o.intent.options, kind: o.intent.options.kind, options: o.intent.options, operation: o.operation, target: path.join(ctx.root, 'trees', o.intent.slug) })}`;
-    log(`lease\t${lease.name}\t${lease.state}${lease.recovering ? ' (recovery in progress)' : ''}\toperation ${o?.operation ?? '-'}\tpid ${o?.pid ?? '-'} on ${o?.host ?? '-'} since ${o?.startedAt ?? '-'}\t${hint}`);
+    let hint = lease.state === 'gone' ? `owner proven gone; recover: npm run light -- recover ${lease.name} --token ${o.token}`
+      : lease.state === 'live' ? 'owner running' : `owner cannot be proven gone; never taken over. Inspect ${path.join(ctx.root, 'locks', `${lease.name}.lock`, 'owner.json')}`;
+    if (o?.intent?.options && !journaled && lease.state !== 'live') hint += `; then interrupted before its journal: ${resumeCommand(ctx, { ...o.intent.options, kind: o.intent.options.kind, options: o.intent.options, operation: o.operation, target: path.join(ctx.root, 'trees', o.intent.slug) })}`;
+    log(`lease\t${lease.name}\t${lease.state}\toperation ${o?.operation ?? '-'}\tpid ${o?.pid ?? '-'} boot ${o?.boot ?? '-'} since ${o?.startedAt ?? '-'}\t${hint}`);
   }
   return records.length;
+}
+
+/**
+ * Explicit, checked recovery of one interrupted lease (run from the clone): the token printed by
+ * `list` must still hold it and its owner must be proven gone. The record is retained, then the
+ * interrupted operation is re-entered with its printed command.
+ */
+function recover(args) {
+  const name = args._[1];
+  if (!name || !/^[a-z0-9-]+$/.test(name) || !args.token) fail('usage', 'usage: npm run light -- recover <lease> --token <token>   (npm run light -- list prints both)');
+  const donor = donorIdentity(process.cwd());
+  const ctx = existingRoot(args, donor);
+  const held = recoverLease(ctx.root, name, args.token);
+  const next = held.intent?.options
+    ? resumeCommand(ctx, { ...held.intent.options, kind: held.intent.options.kind, options: held.intent.options, operation: held.operation, target: path.join(ctx.root, 'trees', held.intent.slug) })
+    : 'the command npm run light -- list prints';
+  log(`light: recovered ${name} from operation ${held.operation} (pid ${held.pid}); record kept at ${held.retained}. Re-enter the operation with: ${next}`);
+}
+
+/** The intent of an operation interrupted before its journal whose slug lease was recovered. */
+function recoveredIntent(root, slug, operation) {
+  const kept = path.join(root, 'locks', 'recovered');
+  let names = [];
+  try { names = readdirSync(kept); } catch { return null; }
+  for (const entry of names.filter((n) => n.startsWith(`slug-${slug}.`))) {
+    try {
+      const owner = readJsonFile(path.join(kept, entry, 'owner.json'));
+      if (owner?.operation === operation && owner.intent?.slug === slug) return owner;
+    } catch { /* unreadable record: not an intent */ }
+  }
+  return null;
 }
 
 /** Existing root for a lifecycle command on one slug (never creates anything). */
@@ -508,8 +539,7 @@ async function remove(args) {
   const first = readOp(ctx, slug);
   if (!first) fail('unknown-workspace', `no light workspace named ${slug}`);
   // A lease left by a process proven gone may be recovered for the same operation only.
-  const takeover = { operation: first.operation };
-  const release = acquire(ctx.root, `slug-${slug}`, first.operation, { takeover });
+  const release = acquire(ctx.root, `slug-${slug}`, first.operation);
   const held = [];
   try {
     const op = readOp(ctx, slug);
@@ -517,8 +547,8 @@ async function remove(args) {
     if (op.phase === 'retired') fail('already-retired', `${slug} is already retired; its workspace is retained at ${op.retirement.tree}. Restore it with npm run light -- restore ${slug}.`);
     if (!['ready', 'retiring'].includes(op.phase)) fail('not-ready', `${slug} is in phase ${op.phase}; inspect ${op.target} and resume it (npm run light -- list prints the exact command)`);
     // Generated storage, sync, builds and running servers hold these leases while they work.
-    held.push(acquire(ctx.root, `gen-${slug}`, op.operation, { takeover }));
-    held.push(acquire(ctx.root, `serve-${slug}`, op.operation, { takeover }));
+    held.push(acquire(ctx.root, `gen-${slug}`, op.operation));
+    held.push(acquire(ctx.root, `serve-${slug}`, op.operation));
     hook('retire-leased', { op });
     if (op.phase === 'ready') {
       assertRetirable(ctx, op);
@@ -575,15 +605,14 @@ async function restore(args) {
   const ctx = existingRoot(args, donor);
   const first = readOp(ctx, slug);
   if (!first) fail('unknown-workspace', `no light workspace named ${slug}`);
-  const takeover = { operation: first.operation };
-  const release = acquire(ctx.root, `slug-${slug}`, first.operation, { takeover });
+  const release = acquire(ctx.root, `slug-${slug}`, first.operation);
   const held = [];
   try {
     const op = readOp(ctx, slug);
     if (!op || op.operation !== first.operation) fail('operation-changed', `${slug} changed while waiting; nothing was changed`);
     if (!['retired', 'restoring'].includes(op.phase)) fail('not-retired', `${slug} is in phase ${op.phase}; only a retired workspace can be restored`);
     const { from, tree, generated } = op.retirement;
-    held.push(acquire(ctx.root, reservationKeys(from, op.branch).find((key) => key.startsWith('target-')), op.operation, { takeover }));
+    held.push(acquire(ctx.root, reservationKeys(from, op.branch).find((key) => key.startsWith('target-')), op.operation));
     hook('restore-leased', { op });
     const fromThere = Boolean(lstatSync(from, { throwIfNoEntry: false }));
     const treeThere = Boolean(lstatSync(tree, { throwIfNoEntry: false }));
@@ -679,7 +708,7 @@ async function inWorkspace(command, args) {
   if (command === 'dev' || command === 'preview') return serve(command, ctx, seen, deps, tools, port);
   const { typecheck } = await import('./typecheck.mjs');
   // Generation holders only write unpublished temporary paths: a proven-gone holder is recoverable.
-  const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true, takeover: { any: true } });
+  const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, releaseOnExit: true });
   try {
     const op = currentOp(ctx, seen);
     const { synced, gen, tsconfig } = await prepare(ctx, op, deps, tools);
@@ -727,11 +756,11 @@ async function serve(role, ctx, seen, deps, tools, port) {
   const { sealResponses, serveSnapshot } = await import('./static.mjs');
   const timings = {};
   const lap = (name, since) => { timings[name] = Date.now() - since; return Date.now(); };
-  const release = acquire(ctx.root, `serve-${seen.slug}`, seen.operation, { takeover: { operation: seen.operation }, releaseOnExit: true });
+  const release = acquire(ctx.root, `serve-${seen.slug}`, seen.operation, { releaseOnExit: true });
   let server = null;
   let sealed;
   try {
-    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000, takeover: { any: true } });
+    const lease = acquire(ctx.root, `gen-${seen.slug}`, seen.operation, { waitMs: 600_000 });
     try {
       let t = Date.now();
       const op = currentOp(ctx, seen);
@@ -789,6 +818,7 @@ export async function main(argv) {
     case 'list': return list(args);
     case 'remove': return remove(args);
     case 'restore': return restore(args);
+    case 'recover': return recover(args);
     case 'install': case 'sync': case 'dev': case 'build': case 'preview': case 'export': case 'typecheck':
       return inWorkspace(command, args);
     default:

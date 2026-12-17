@@ -69,6 +69,21 @@ export function light(fx, args, extra = {}) {
 export function lightHooked(fx, scenario, args, cwd = fx.cwd ?? fx.donor) {
   return sh(process.execPath, [harness, JSON.stringify({ home: fx.home, ...scenario }), ...args], cwd);
 }
+/**
+ * After a simulated crash: recover every lease `list` proves gone with the exact checked command it
+ * prints (last acquired first). Leases are never taken over by a resume, so this is the only way on.
+ */
+export function recoverInterrupted(fx) {
+  const listed = light(fx, ['list']).out;
+  const found = [...listed.matchAll(/recover: npm run light -- recover (\S+) --token ([0-9a-f-]+)/g)];
+  assert.ok(found.length > 0, `no recoverable lease listed:\n${listed}`);
+  for (const [, name, token] of found) {
+    const r = light(fx, ['recover', name, '--token', token]);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, new RegExp(`recovered ${name} from operation`));
+  }
+  return found.map(([, name]) => name);
+}
 /** argv for a spawned clone-side command (concurrency tests). */
 export const lightArgv = (fx, args, scenario = {}) => [harness, JSON.stringify({ home: fx.home, ...scenario }), ...args];
 export function lightIn(cwd, args, extra = {}) {

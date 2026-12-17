@@ -6,7 +6,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { light, lightHooked, lightIn, makeDonor, must, repo, sh, slotOf } from './fixture.mjs';
+import { light, lightHooked, lightIn, makeDonor, must, recoverInterrupted, repo, sh, slotOf } from './fixture.mjs';
 
 const opPath = (fx, slug) => path.join(fx.root, 'ops', `${slug}.json`);
 const readOp = (fx, slug) => JSON.parse(readFileSync(opPath(fx, slug), 'utf8'));
@@ -64,6 +64,12 @@ for (const [label, scenario] of [['after the retiring journal', { exitAfterPhase
     const where = existsSync(tree) ? tree : op.retirement.tree;
     assert.deepEqual(readFileSync(path.join(where, lens)), before, 'bytes lost by the interruption');
     assert.match(light(fx, ['list']).out, /zoom-lens\tretiring\t.*retirement paused .*Continue: npm run light -- remove zoom-lens/);
+    // Its leases stay until the checked recovery; the continue command is refused meanwhile.
+    const held = light(fx, ['remove', 'zoom-lens']);
+    assert.notEqual(held.status, 0, held.out);
+    assert.match(held.out, /locked.*recover slug-zoom-lens --token/);
+    assert.equal(readOp(fx, 'zoom-lens').phase, 'retiring');
+    assert.deepEqual(recoverInterrupted(fx).sort(), ['gen-zoom-lens', 'serve-zoom-lens', 'slug-zoom-lens']);
     const resumed = light(fx, ['remove', 'zoom-lens']);
     assert.equal(resumed.status, 0, resumed.out);
     assert.equal(readOp(fx, 'zoom-lens').phase, 'retired');
@@ -81,6 +87,7 @@ test('a retirement whose retained registration does not verify is never marked c
   const pointer = path.join(op.gitdir, 'gitdir');
   const good = readFileSync(pointer, 'utf8');
   writeFileSync(pointer, path.join(fx.parent, 'elsewhere/.git\n'));
+  recoverInterrupted(fx);
   const r = light(fx, ['remove', 'zoom-lens']);
   assert.notEqual(r.status, 0, r.out);
   assert.match(r.out, /foreign-workspace|retire-unverified/);
@@ -221,6 +228,7 @@ test('resume requires the full normalized request (install choice included)', ()
   // Positive control: the exact printed resume command completes.
   const cmd = /interrupted: npm run light -- (.*)$/m.exec(light(fx, ['list']).out)[1];
   assert.match(cmd, /--no-install/);
+  recoverInterrupted(fx);
   assert.equal(light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]).status, 0);
 });
 
@@ -231,6 +239,7 @@ test('resume re-verifies selected content before ready', () => {
   const file = path.join(op.target, lens);
   const good = readFileSync(file);
   writeFileSync(file, Buffer.concat([good, Buffer.from('\n// changed before ready\n')]));
+  recoverInterrupted(fx);
   const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
   assert.notEqual(r.status, 0, r.out);
   assert.match(r.out, /resume-unsafe/);
@@ -240,44 +249,64 @@ test('resume re-verifies selected content before ready', () => {
   assert.equal(light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]).status, 0);
 });
 
-/** A lease left by a process that no longer exists (a finished child's PID), for a given operation. */
+/** A lease left by a process that no longer exists (a finished child's PID, this boot), for a given operation. */
 function plantLease(fx, name, owner) {
   const dir = path.join(fx.root, 'locks', `${name}.lock`);
   mkdirSync(dir);
-  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ token: 'planted', host: os.hostname(), startedAt: 'then', ...owner }));
+  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ token: '00000000-0000-4000-8000-00000000d1ed', startedAt: 'then', ...owner }));
   return dir;
 }
 const deadPid = () => Number(must(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']));
 
-test('leases: no takeover for a different operation, even when its owner is gone', () => {
+test('leases: a resume never takes over a lease, not even a gone owner of another operation; recovery needs its token', () => {
   const fx = makeDonor();
   assert.equal(lightHooked(fx, { exitAfterPhase: 'registered' }, ['open', 'zoom-lens', '--no-install']).status, 75);
   const op = readOp(fx, 'zoom-lens');
   // The crashed process's own slug lease is replaced by one from another (dead) operation.
   const dir = path.join(fx.root, 'locks', 'slug-zoom-lens.lock');
+  const saved = JSON.parse(readFileSync(path.join(dir, 'owner.json'), 'utf8'));
   renameSync(dir, path.join(fx.parent, 'saved-lease'));
-  plantLease(fx, 'slug-zoom-lens', { pid: deadPid(), start: 'Thu Jan  1 00:00:00 1970', operation: 'another-operation' });
+  plantLease(fx, 'slug-zoom-lens', { pid: deadPid(), boot: saved.boot, operation: 'another-operation' });
   const r = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
   assert.notEqual(r.status, 0, r.out);
-  assert.match(r.out, /locked.*different operation/);
+  assert.match(r.out, /locked.*another-operation.*proven gone.*recover slug-zoom-lens --token 00000000-0000-4000-8000-00000000d1ed/);
   assert.equal(JSON.parse(readFileSync(path.join(dir, 'owner.json'), 'utf8')).operation, 'another-operation', 'foreign lease taken over');
   assert.equal(readOp(fx, 'zoom-lens').phase, 'registered');
+  // A recover naming the crashed operation's own token does not clear another holder.
+  const wrong = light(fx, ['recover', 'slug-zoom-lens', '--token', saved.token]);
+  assert.notEqual(wrong.status, 0, wrong.out);
+  assert.match(wrong.out, /recover-refused/);
+  assert.equal(JSON.parse(readFileSync(path.join(dir, 'owner.json'), 'utf8')).operation, 'another-operation');
+  // Positive control: the listed checked recovery retains the record, then the resume completes.
+  assert.ok(recoverInterrupted(fx).includes('slug-zoom-lens'));
+  assert.equal(JSON.parse(readFileSync(path.join(fx.root, 'locks', 'recovered', 'slug-zoom-lens.00000000-0000-4000-8000-00000000d1ed', 'owner.json'), 'utf8')).operation, 'another-operation');
+  const resumed = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
+  assert.equal(resumed.status, 0, resumed.out);
 });
 
-test('leases: a reused PID does not strand recovery; a live owner is never taken over', () => {
+test('leases: a running PID (reused or not) is never proven gone; another boot is, and only then recovers', () => {
   const fx = makeDonor();
   assert.equal(lightHooked(fx, { exitAfterPhase: 'registered' }, ['open', 'zoom-lens', '--no-install']).status, 75);
   const op = readOp(fx, 'zoom-lens');
   const dir = path.join(fx.root, 'locks', 'slug-zoom-lens.lock');
   const owner = JSON.parse(readFileSync(path.join(dir, 'owner.json'), 'utf8'));
-  // Live owner: this test process (PID alive, same start time) -> refused, nothing changed.
-  const self = must('ps', ['-o', 'lstart=', '-p', String(process.pid)], undefined, { TZ: 'UTC', LC_ALL: 'C' }).trim();
-  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: process.pid, start: self, startTz: 'UTC' }));
+  assert.match(owner.boot, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  // Live (or reused) PID on this boot: this test process -> refused, recovery refused, nothing changed.
+  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: process.pid }));
   const live = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
   assert.notEqual(live.status, 0, live.out);
   assert.match(live.out, /cannot be proven to have exited/);
-  // Reused PID: the PID is alive but belongs to a different incarnation -> proven gone, resumes.
-  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: process.pid, start: 'Thu Jan  1 00:00:00 1970', startTz: 'UTC' }));
+  const refused = light(fx, ['recover', 'slug-zoom-lens', '--token', owner.token]);
+  assert.notEqual(refused.status, 0, refused.out);
+  assert.match(refused.out, /recover-refused.*running/);
+  assert.ok(existsSync(path.join(dir, 'owner.json')));
+  // No boot recorded (or an invalid one): never gone, whatever the PID.
+  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: deadPid(), boot: undefined }));
+  assert.match(light(fx, ['recover', 'slug-zoom-lens', '--token', owner.token]).out, /recover-refused.*not provably gone/);
+  // Another boot: proven gone even though the PID now runs here; the checked recovery then resumes.
+  const other = `${owner.boot[0] === '0' ? '1' : '0'}${owner.boot.slice(1)}`;
+  writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ ...owner, pid: process.pid, boot: other }));
+  assert.ok(recoverInterrupted(fx).includes('slug-zoom-lens'));
   const resumed = light(fx, ['open', 'zoom-lens', '--no-install', '--resume', op.operation]);
   assert.equal(resumed.status, 0, resumed.out);
   assert.ok(!existsSync(dir), 'lease not released');

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { adminDigest, env, files, foreignText, light, lightArgv, lightHooked, lightIn, makeDonor, must, sh, slotOf } from './fixture.mjs';
+import { adminDigest, env, files, foreignText, light, lightArgv, lightHooked, lightIn, makeDonor, must, recoverInterrupted, sh, slotOf } from './fixture.mjs';
 
 const framework = JSON.parse(readFileSync(new URL('../../scripts/light/framework.json', import.meta.url), 'utf8'));
 
@@ -157,6 +157,12 @@ for (const phase of ['reserved', 'registered', 'materialized', 'scaffolded']) {
     assert.match(light(fx, args).out, /locked|slug-in-use/);
     assert.match(light(fx, [...args, '--resume', '00000000-0000-0000-0000-000000000000']).out, /resume-mismatch/);
     assert.match(light(fx, ['new', 'resume-box', 'Other Title', 'object', '--no-install', '--resume', op.operation]).out, /resume-mismatch/);
+    // The crashed process's leases are never taken over: refused until explicitly recovered.
+    const held = light(fx, [...args, '--resume', op.operation]);
+    assert.notEqual(held.status, 0, held.out);
+    assert.match(held.out, /locked.*proven gone.*recover slug-resume-box --token/);
+    assert.equal(JSON.parse(readFileSync(path.join(fx.root, 'ops/resume-box.json'), 'utf8')).phase, phase);
+    assert.ok(recoverInterrupted(fx).includes('slug-resume-box'));
     const resumed = light(fx, [...args, '--resume', op.operation]);
     assert.equal(resumed.status, 0, resumed.out);
     const tree = path.join(fx.root, 'trees/resume-box');
@@ -172,6 +178,7 @@ test('registered-phase resume refuses unknown data and keeps it byte-for-byte', 
   const op = JSON.parse(readFileSync(path.join(fx.root, 'ops/zoom-lens.json'), 'utf8'));
   const stray = path.join(op.target, 'notes.txt');
   writeFileSync(stray, 'mine');
+  recoverInterrupted(fx);
   const r = light(fx, [...args, '--resume', op.operation]);
   assert.notEqual(r.status, 0);
   assert.match(r.out, /resume-unsafe/);

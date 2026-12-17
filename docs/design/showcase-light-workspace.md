@@ -51,22 +51,24 @@ resuming a `ready` record verifies its identity (registration, selected index OI
 later author edits. An operation interrupted before its first record is listed from its slug
 lease intent and resumed with the same `--resume` command.
 
-**Leases.** A lease directory is assembled with its owner record (random token, operation UUID,
-PID, OS process start time read in UTC/C locale, host) and published by an atomic rename that fails
-on an existing non-empty name; release checks the token and renames the whole lease away.
-Recovery never moves or vacates the canonical lease: a recoverer publishes its own mutex inside it
-(`recovering/`, exclusive), re-reads `owner.json` under that mutex and replaces it in place only if
-the token is still the one it judged stale and that owner is still proven gone. All in-place owner
-changes happen under the mutex, so a second recoverer finds a different token and backs off; a
-live successor is never displaced. Proven gone means the kernel reports no such PID (`ESRCH`), or
-the PID's current start time differs from a start recorded the same way; an existing process whose
-start cannot be read, an equal start, another host or a failed query is never gone. Workspace
-leases (slug/target/branch/serve) are recovered only by the same operation's resume, remove or
-restore; shared private state whose holders only write unpublished temporary paths (`store`
-snapshot, `deps-<key>` install, `gen-<slug>`) is recoverable by any command once its holder is
-proven gone (their pending directories stay in place, never adopted). `list` prints every lease
-with its owner and state. Anything ambiguous is refused with nothing changed. A crash inside the
-microsecond recovery window leaves `recovering/` and is reported, never resolved automatically.
+**Leases (checked recovery, e9273 S3).** A lease directory is assembled with its owner record
+(random token, operation UUID, PID, boot id, start time, and for the slug lease the request
+intent) and published by an atomic rename that fails on an existing non-empty name; release checks
+the token and renames the whole lease away. There is no automatic takeover, for shared or
+workspace leases alike: an acquire that meets a held lease waits only while its owner is running,
+and otherwise refuses at once with the owner and, when proven gone, the exact
+`npm run light -- recover <name> --token <token>` command. Proven gone means the recorded boot id
+(macOS `kern.bootsessionuuid`, Linux `/proc/sys/kernel/random/boot_id`, validated as a UUID) is a
+different boot, or the same boot and `kill(pid, 0)` reports `ESRCH`; an existing PID (reused or
+not), `EPERM`, a missing/invalid boot id, an unreadable current boot or a malformed record is never
+gone, and the hostname is not consulted. `recover` re-checks token and state, re-reads the token
+immediately before one exclusive rename of the lease directory to `locks/recovered/<name>.<token>`
+(the record is retained, never deleted), so of concurrent recoverers exactly one wins and a replay
+finds the lease gone or held by another token. A slug lease recovered before the operation's first
+journal record keeps its intent there, and `--resume` accepts it; `recover` prints that resume
+command. `list` prints every lease, last acquired first, with its state and hint. Pending
+directories of interrupted store/deps/gen holders stay in place, never adopted. Not yet done
+(later gate): numbered append-only claim slots and child-writer journaling.
 In-workspace commands hold `gen-<slug>` for their whole run and
 re-read the operation (same UUID, target, `ready`, exact registration) under it; `install` does
 the same under the slug lease, so a delayed install cannot resurrect a retired operation. Leases
