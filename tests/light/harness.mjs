@@ -12,7 +12,9 @@
 //   failAt: { point, skip }          throw an injected failure at that point after <skip> passes
 //   holdChild: { label, ready }      the bound child with that label (e.g. "git worktree") writes its
 //                                    PID, touches <ready> and waits until killed (kill mid-child)
-//   mkdirAt: { point, path }         create an (empty, foreign) directory at that point
+//   killAt: { point, label }         SIGKILL this process at that point (only for a bound child whose
+//                                    label starts with <label>, when given)
+//   mkdirAt: { point, path }      create an (empty, foreign) directory at that point
 //   corruptAt: { point, file, skip } append bytes to <file> below the hook's data.dir (a tool-owned
 //                                    generation) after <skip> passes
 import { spawn, spawnSync } from 'node:child_process';
@@ -56,6 +58,12 @@ if (store.testHooks) {
       throw Object.assign(new Error(`injected failure at ${point}`), { code: 'injected' });
     }
     if (scenario.exitAt === point) crash(`at ${point}`);
+    // SIGKILL (no exit handlers, no further writes) at a point, optionally only for one bound child
+    // label prefix: e.g. right after a real `git read-tree` returned, before its journal record.
+    if (scenario.killAt?.point === point && (!scenario.killAt.label || String(data?.label ?? '').startsWith(scenario.killAt.label))) {
+      process.stderr.write(`harness: SIGKILL at ${point} ${data?.label ?? ''}\n`);
+      process.kill(process.pid, 'SIGKILL');
+    }
   };
 }
 const { run } = await import(pathToFileURL(cli).href);
