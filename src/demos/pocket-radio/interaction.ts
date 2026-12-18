@@ -8,6 +8,7 @@ export interface RadioStage {
   renderer: { domElement: HTMLCanvasElement };
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
+  selectPartFromHit: (hit: THREE.Object3D) => void;
 }
 
 const { degToRad, clamp } = THREE.MathUtils;
@@ -134,7 +135,17 @@ export function mountRadioInteraction(viewer: RadioStage, radio: PocketRadioMode
     }
   }, { signal });
 
-  let drag: { id: number; angle: number | undefined; orbitEnabled: boolean } | undefined;
+  let drag: {
+    id: number;
+    hit: THREE.Object3D;
+    x: number;
+    y: number;
+    tuning: boolean;
+    angle: number | undefined;
+    orbitEnabled: boolean;
+  } | undefined;
+  const withinClickSlop = (event: PointerEvent, start: { x: number; y: number }) =>
+    Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 4;
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const plane = new THREE.Plane();
@@ -181,13 +192,21 @@ export function mountRadioInteraction(viewer: RadioStage, radio: PocketRadioMode
     normal.set(0, 0, 1).transformDirection(radio.knob.matrixWorld);
     point.set(0, 0, parts.tuner.crownDepth - 0.5);
     plane.setFromNormalAndCoplanarPoint(normal, radio.knob.localToWorld(point));
-    drag = { id: event.pointerId, angle: angleAtRay(), orbitEnabled: controls.enabled };
+    drag = {
+      id: event.pointerId, hit: hit.object, x: event.clientX, y: event.clientY,
+      tuning: false, angle: angleAtRay(), orbitEnabled: controls.enabled,
+    };
     canvas.setPointerCapture(event.pointerId);
     controls.enabled = false;
   }, capture);
   stage.addEventListener('pointermove', event => {
     if (!drag || event.pointerId !== drag.id) return;
     claim(event);
+    if (!drag.tuning) {
+      if (withinClickSlop(event, drag)) return;
+      // Once tuning starts, returning to the press point cannot turn it back into a click.
+      drag.tuning = true;
+    }
     cast(event);
     const next = angleAtRay();
     if (next !== undefined && drag.angle !== undefined) {
@@ -200,7 +219,10 @@ export function mountRadioInteraction(viewer: RadioStage, radio: PocketRadioMode
     stage.addEventListener(type, event => {
       if (!drag || event.pointerId !== drag.id) return;
       claim(event);
+      const { hit } = drag;
+      const select = event.type === 'pointerup' && !drag.tuning && withinClickSlop(event, drag);
       finish();
+      if (select) viewer.selectPartFromHit(hit);
     }, capture);
   }
   window.addEventListener('blur', finish, { signal });

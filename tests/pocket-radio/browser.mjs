@@ -339,6 +339,88 @@ async function drag(page, points, touch, end = 'up') {
   }
 }
 
+async function crownGestures(browser, origin, touch) {
+  const { context, page } = await makePage(browser, origin, {
+    viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    hasTouch: touch, isMobile: touch,
+  });
+  try {
+    await page.goto(origin + canonical);
+    await ready(page);
+    await page.locator('#demo-canvas-mount .ldr').waitFor({ state: 'hidden', timeout: 45000 });
+    const title = page.locator('#part-card strong');
+    const click = ({ x, y }) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+    const crown = await coordinate(page, 'Tuning-knob-pivot', 0, 0, 4.45);
+    const off = await coordinate(page, model, -45, -4, 19.4);
+    const arc = [];
+    for (const angle of [70, 50, 30, 10, -10, -30]) {
+      const a = angle * Math.PI / 180;
+      arc.push(await coordinate(page, 'Tuning-knob-pivot', 11.5 * Math.cos(a), 11.5 * Math.sin(a), 4.45));
+    }
+
+    await click(off);
+    assert.doesNotMatch(await title.textContent({ timeout: 5000 }), /tuner/i,
+      'the generic canvas pick selects a non-tuner part');
+    const rest = await tuneState(page);
+    await click(crown);
+    assert.equal(await title.textContent(), 'Tuner crown face', 'stationary crown input replaces the inspector selection');
+    assert.deepEqual(await tuneState(page), rest, 'stationary selection neither tunes nor orbits');
+
+    await click(off);
+    await drag(page, [crown, { x: crown.x + 1, y: crown.y + 1 }], touch);
+    assert.equal(await title.textContent(), 'Tuner crown face', 'sub-threshold movement still selects');
+    assert.deepEqual(await tuneState(page), rest, 'sub-threshold movement does not tune');
+
+    await click(off);
+    const offPart = await title.textContent();
+    await drag(page, [...arc, ...arc.slice(0, -1).reverse()], touch);
+    assert.equal(await title.textContent(), offPart, 'a drag that returns to its start never becomes a selection');
+    assert.deepEqual((await tuneState(page)).camera, rest.camera, 'the return drag does not orbit');
+
+    await drag(page, arc, touch);
+    const tuned = await tuneState(page);
+    assert.ok(rest.needle - tuned.needle > 0.5, 'the drag moves the actual needle');
+    assert.equal(tuned.knob, tuned.needle);
+    assert.equal(await title.textContent(), offPart, 'tuning preserves the selected part');
+    assert.deepEqual(tuned.camera, rest.camera, 'tuning does not orbit');
+    assert.equal(tuned.orbit, true, 'finish restores orbit controls');
+
+    await drag(page, [crown], true, 'cancel');
+    assert.equal(await title.textContent(), offPart, 'cancelled tap does not select');
+    assert.deepEqual(await tuneState(page), tuned, 'cancel restores orbit without changing tuning');
+
+    if (touch) {
+      const session = await context.newCDPSession(page);
+      try {
+        const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+        const primary = { ...crown, id: 0 };
+        const secondary = { ...off, id: 1 };
+        await send('touchStart', [primary]);
+        assert.equal((await tuneState(page)).orbit, false, 'primary press owns the tuner');
+        await send('touchStart', [primary, secondary]);
+        await send('touchMove', [primary, { ...secondary, x: secondary.x + 40 }]);
+        const held = await tuneState(page);
+        assert.equal(held.needle, tuned.needle, 'secondary contact does not tune');
+        assert.deepEqual(held.camera, tuned.camera, 'secondary contact does not orbit');
+        assert.equal(held.orbit, false, 'secondary contact does not release the primary');
+        await send('touchCancel', []);
+      } finally { await session.detach(); }
+      assert.equal(await title.textContent(), offPart, 'multi-touch cancel does not select');
+      assert.deepEqual(await tuneState(page), tuned, 'multi-touch cancel restores orbit');
+    }
+
+    const range = page.getByRole('slider', { name: 'Tune' });
+    await range.focus();
+    await range.press('Home');
+    await range.press('ArrowRight');
+    assert.equal(await range.getAttribute('aria-valuetext'), '1% of travel');
+    await page.getByRole('button', { name: 'Reset tuning', exact: true }).click();
+    assert.equal((await tuneState(page)).needle, rest.needle, 'native reset still moves the needle');
+    await drag(page, [off, { x: off.x + 45, y: off.y + 10 }], touch);
+    assert.notDeepEqual((await tuneState(page)).camera, rest.camera, 'non-crown orbit still works');
+  } finally { await context.close(); }
+}
+
 async function walk(browser, origin, touch) {
   const mode = touch ? 'mobile' : 'desktop';
   const { context, page } = await makePage(browser, origin, {
@@ -856,6 +938,10 @@ async function regressions(browser, origin) {
 }
 
 const cases = {
+  gestures: t => runBrowser(async (browser, origin) => {
+    await t.test('mouse', () => crownGestures(browser, origin, false));
+    await t.test('touch', () => crownGestures(browser, origin, true));
+  }, { useDev: true }),
   views: () => runBrowser(views, { useDev: process.env.RADIO_DEV === '1' }),
   journey: () => runBrowser(async (browser, origin) => {
     if (mutation !== 'unbatched') {

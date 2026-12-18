@@ -918,6 +918,13 @@ export class Viewer {
     this.applySelection(name ? this.partList.find((p) => p.name === name) ?? null : null);
   }
 
+  /** Select a hit already resolved by a demo's own pointer gesture. */
+  selectPartFromHit(hit: THREE.Object3D): void {
+    if (!this.inspectRoot) return;
+    const owner = this.resolveOwner(hit);
+    if (owner) this.applySelection(this.describePart(owner));
+  }
+
   /** Hide everything except the selected part and frame the camera on it. */
   setIsolate(on: boolean): void {
     if (on && !this.selection) return;
