@@ -1460,6 +1460,17 @@ export function renderWorkbench(
       const active = Number(dot.dataset.sponsorDot) === sponsorIndex;
       dot.classList.toggle('is-active', active);
       dot.setAttribute('aria-pressed', String(active));
+      if (active) {
+        // The selector row scrolls when it does not fit; keep the active one in view without
+        // moving the page.
+        const row = dot.parentElement;
+        if (row) {
+          const left = dot.offsetLeft;
+          const right = left + dot.offsetWidth;
+          if (left < row.scrollLeft) row.scrollLeft = left;
+          else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+        }
+      }
     }
     if (announce) {
       sponsorStatus.textContent = `${SPONSORS[sponsorIndex].name}, sponsor ${sponsorIndex + 1} of ${SPONSORS.length}`;
