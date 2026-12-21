@@ -2187,6 +2187,9 @@ body.workbench-active.intro-active {
 
 .sponsor-dots {
   display: flex;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
 }
 
 .sponsor-dot {
@@ -2218,6 +2221,7 @@ body.workbench-active.intro-active {
 
 .sponsor-arrows {
   display: flex;
+  flex: 0 0 auto;
 }
 
 .sponsor-arrows button {

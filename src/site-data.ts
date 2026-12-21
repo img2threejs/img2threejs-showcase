@@ -193,6 +193,21 @@ export const SPONSORS: SponsorEntry[] = [
       'surface gates can actually be run against.',
     cta: 'Open Hyper3D Rodin',
   },
+  {
+    id: 'mozhenzhen',
+    name: 'Mozhenzhen',
+    url: 'https://mozhenzhen.com/go/img2threejs',
+    headline: 'Know what the tokens cost.',
+    logo: `${BASE}sponsors/mozhenzhen-logomark.webp`,
+    blurb:
+      'Stop overpaying for AI: compare API and coding-plan costs, verify whether a model is ' +
+      'genuine, claim free credits, and query all of it through a zero-key MCP for free.',
+    pairing:
+      'Every img2threejs gate rerun spends tokens, so what a plan really costs decides how much ' +
+      'verification the loop can afford. Checking the price — and whether the model is genuine — ' +
+      'before paying for that loop is the budget half of the same problem.',
+    cta: 'Open Mozhenzhen',
+  },
 ];
 
 export type RoadmapStatus = 'shipped' | 'latest' | 'in-progress' | 'planned';
