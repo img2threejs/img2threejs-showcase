@@ -109,6 +109,8 @@ export interface ProvenanceInfo {
 const isMesh = (o: THREE.Object3D): o is THREE.Mesh => (o as THREE.Mesh).isMesh === true;
 const isSkinnedMesh = (o: THREE.Object3D): o is THREE.SkinnedMesh =>
   (o as THREE.SkinnedMesh).isSkinnedMesh === true;
+const isInstancedMesh = (o: THREE.Object3D): o is THREE.InstancedMesh =>
+  (o as THREE.InstancedMesh).isInstancedMesh === true;
 
 /** Model geometry, excluding inspector overlays and procedural effect render bounds. */
 function isRealMesh(o: THREE.Object3D): o is THREE.Mesh {
@@ -1119,6 +1121,24 @@ export class Viewer {
         skinnedGlow.frustumCulled = false;
         glow = skinnedGlow;
         highlightParent = target.parent ?? target;
+      } else if (isInstancedMesh(target)) {
+        // An InstancedMesh's geometry is one unit instance; a plain Mesh over it
+        // draws a single phantom copy at the cluster origin. Share the source's
+        // instance transforms so the tint covers every instance and the
+        // selection's bounding box (isolate framing) stays the real one.
+        const source = target;
+        const instancedGlow = new THREE.InstancedMesh(source.geometry, this.highlightMat, source.count);
+        instancedGlow.instanceMatrix = source.instanceMatrix;
+        instancedGlow.count = source.count;
+        // Animated clusters grow and shrink their active count after selection
+        // (e.g. plates that appear during a preview), so follow the source's
+        // count at draw time. A cached bounding sphere would go stale with it,
+        // so the tint is never frustum-culled on its own.
+        instancedGlow.frustumCulled = false;
+        instancedGlow.onBeforeRender = () => {
+          instancedGlow.count = source.count;
+        };
+        glow = instancedGlow;
       } else {
         glow = new THREE.Mesh(target.geometry, this.highlightMat);
       }
