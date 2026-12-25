@@ -1,5 +1,6 @@
 import { demos, getDemo, loadDemo, type DemoEntry, type DemoMetadata } from '../demos/registry';
 import { pixiDemos } from '../pixi/registry';
+import { dragonRevolver } from '../dragon-revolver/exhibit';
 import { lensStudio } from '../eos-m6-lens-studio/exhibit';
 import { Viewer, type PartInfo, type SubjectStats } from '../scene';
 import { demoIdFromPath, parseRoute, replaceHashSilently } from '../router';
@@ -192,6 +193,7 @@ export function renderWorkbench(
 
   // Standalone product experiences share the archive card and filters while keeping their viewer.
   const archiveEntries = [
+    dragonRevolver,
     lensStudio,
     ...(import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ? [{
       id: 'robin-nami-sunny',
