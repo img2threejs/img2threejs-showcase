@@ -14,6 +14,7 @@ const shells = new Map([
   ['man-robot-studio', { root: '.robot-studio', canvas: '#robot-canvas canvas', ready: '#robot-header-state[data-state=ready]', bad: '#robot-header-state[data-state=error]' }],
   ['coffee-house', { root: '.pixi-showcase', canvas: '#pixi-canvas-root canvas', ready: '.pixi-showcase[data-state=ready]', bad: '.pixi-showcase[data-state=error]' }],
   ['eos-m6-lens-studio', { root: '#eos-m6-lens-studio', canvas: '#eos-m6-lens-studio #scene', ready: '#eos-m6-lens-studio[data-ready=yes]', bad: '#eos-m6-lens-studio #wait.error' }],
+  ['dragon-revolver', { root: '#dragon-revolver', canvas: '#dragon-revolver #stage canvas', ready: '#dragon-revolver[data-ready=yes]', bad: '#dragon-revolver #wait.error' }],
 ]);
 const standalone = new Map(Object.entries({ phoenix: '/phoenix/', 'skybound-adventure': '/skybound-adventure.html',
   'iphone-duo': '/iphone-duo.html#explore', 'warm-modern-house': '/warm-modern-house/', 'living-room': '/living-room/',

@@ -1,4 +1,5 @@
 import { demos, type DemoMetadata } from './demos/registry';
+import { dragonDocumentTitle, dragonRevolver } from './dragon-revolver/exhibit';
 import { lensDocumentTitle, lensStudio } from './eos-m6-lens-studio/exhibit';
 import { pixiDemos, pixiDocumentTitle } from './pixi/registry';
 
@@ -6,7 +7,7 @@ type ShareSource = Pick<DemoMetadata, 'id' | 'title' | 'blurb' | 'shareDescripti
   & { status: DemoMetadata['status'] | 'working'; author?: string };
 
 export type ShareEntry = ShareSource & {
-  catalog: 'three' | 'pixi' | 'lens';
+  catalog: 'three' | 'pixi' | 'lens' | 'dragon';
   documentTitle?: string;
 };
 
@@ -19,6 +20,7 @@ export const shareCatalog: ShareEntry[] = [
   ...demos.map((demo) => entry(demo, 'three')),
   ...pixiDemos.map((demo) => entry(demo, 'pixi', pixiDocumentTitle(demo))),
   entry(lensStudio, 'lens', lensDocumentTitle),
+  entry(dragonRevolver, 'dragon', dragonDocumentTitle),
 ];
 
 const ids = new Set(shareCatalog.map(({ id }) => id));
