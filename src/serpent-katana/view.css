@@ -111,7 +111,8 @@ button.main:hover { background: #a8d5ff; }
   text-align: center;
   pointer-events: none;
 }
-#wait.error { background: rgb(5 5 6 / 0.88); pointer-events: auto; }
+/* Above the dimmed controls, which would otherwise be painted over the message. */
+#wait.error { z-index: 1; background: rgb(5 5 6 / 0.88); pointer-events: auto; }
 #wait i {
   width: 34px;
   height: 34px;
@@ -123,8 +124,8 @@ button.main:hover { background: #a8d5ff; }
 }
 @keyframes spin { to { transform: rotate(1turn); } }
 
-/* On phones the controls sit under the picture instead of over it. */
-@media (max-width: 640px) {
+/* On phones, and on short screens too narrow for one row of controls, they sit under the picture instead of over it. */
+@media (max-width: 640px), (max-height: 480px) and (orientation: landscape) and (max-width: 739px) {
   :host { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
   #dock {
     position: static;
@@ -143,14 +144,21 @@ button.main:hover { background: #a8d5ff; }
   #panel { left: var(--gap); bottom: 240px; width: auto; }
 }
 
-/* Short landscape screens: one row, no credit line, clear of the picture's centre. */
-@media (max-height: 480px) and (min-width: 641px) {
-  #dock { flex-wrap: nowrap; gap: 8px; padding: 6px; bottom: 8px; }
-  #actions button { min-width: 0; padding: 0 10px; }
+/* Short landscape screens: compact controls that wrap, no credit line, and Notes over everything below the top buttons. */
+@media (max-height: 480px) and (orientation: landscape) {
+  #dock { gap: 6px 8px; padding: 6px; bottom: max(8px, env(safe-area-inset-bottom)); }
+  #actions, #views { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: center; }
+  #actions button { flex: 0 1 auto; min-width: 0; padding: 0 10px; }
   #views { gap: 2px; }
   #views button { padding: 0 8px; }
   #credit { display: none; }
-  #panel { bottom: 72px; }
+  /* Opaque: it lies over the controls, whose labels would show through the text. */
+  #panel { bottom: max(8px, env(safe-area-inset-bottom)); background: #0c1018; }
+}
+
+/* The single overlaid row needs 733px: leave it only a sliver of margin. */
+@media (max-height: 480px) and (min-width: 740px) {
+  #dock { max-width: calc(100% - 4px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

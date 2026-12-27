@@ -26,6 +26,7 @@ export function renderSerpentKatana(mount: HTMLElement, id: string, current: () 
     view.host.dataset.demoId = id;
     let stage: Stage | undefined;
     const loading = new AbortController();
+    let retry = enter;
 
     stop = () => {
       loading.abort();
@@ -39,11 +40,15 @@ export function renderSerpentKatana(mount: HTMLElement, id: string, current: () 
       console.error('Serpent Katana could not run', error);
       stage?.dispose();
       stage = undefined;
-      view.fail(enter);
+      view.fail(retry);
     };
 
     async function load(): Promise<void> {
-      const { Stage, loadHead } = await import('./stage');
+      // A browser remembers a module that failed to download, so only a new page can ask for it again.
+      const { Stage, loadHead } = await import('./stage').catch((error: unknown) => {
+        retry = () => location.reload();
+        throw error;
+      });
       await loadHead(loading.signal);
       // Building blocks the main thread for a moment: let the loading message paint first.
       await nextPaint();
