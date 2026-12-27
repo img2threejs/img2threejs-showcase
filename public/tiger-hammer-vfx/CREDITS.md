@@ -1,6 +1,6 @@
-# Tiger Hammer — film v3 credits
+# Tiger Hammer — film v4 credits
 
-**VFX engine:** MiniMax M4. **Tiger Hammer model:** img2threejs showcase team, Tiger Hammer `7916f6df269fac810f1086ed35a9a6d91bd2ef0a`. **Recipes, choreography, environment, viewer, camera, edit, original score and sound design:** img2threejs production team. No other film’s sound or effects were used.
+**VFX engine:** MiniMax M4 (original and crater/contact/lightning upgrade). **Tiger Hammer model:** img2threejs showcase team, Tiger Hammer `7916f6df269fac810f1086ed35a9a6d91bd2ef0a`. **Recipes, choreography, environment, viewer, camera, edit, original score and sound design:** img2threejs production team. This edit retimes our v3 score, Foley, and ambience and adds a pre-strike stop-down; it uses no new recordings or tracks from other films.
 
 ## Original music
 

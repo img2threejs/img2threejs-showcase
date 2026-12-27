@@ -1,22 +1,30 @@
 {
-  "source_file_sha256": "374abf7b1dd2811c4c40fe2c52b29037a569ca18cf18446c3fb7a7b104decbd1",
+  "source_file_sha256": {
+    "forge/effects/vfx4_engine.py": "24b556f6262aa5f59a7410a05af53e1d31fd551d23abd23bd7a9a0212155f3f6",
+    "forge/effects/vfx3_engine.py": "374abf7b1dd2811c4c40fe2c52b29037a569ca18cf18446c3fb7a7b104decbd1"
+  },
   "parts": {
     "arcTree": {
       "component": "Lightning",
-      "sha256": "2c296fad392753352824763ea294f1265c3e656b0f34daab7998be280ba54b7f",
-      "id": "leader-strike-2",
-      "path": "forge/effects/vfx3_engine.py",
+      "sha256": "961993a1808b70c6869decb234578fa8ae2f4b7b7065556566ef30e1050cddc3",
+      "id": "native-impact",
+      "path": "forge/effects/vfx4_engine.py",
       "lines": [
-        1128,
-        1142
+        490,
+        499,
+        504,
+        505
       ],
       "code": [
-        "vertices[1:segments] += displacement",
-        "taper = self.tip_width + (1.0 - self.tip_width) * (1.0 - np.abs(2.0 * fractions - 1.0))"
+        "end = start + direction * chord_len",
+        "shape = np.sin(math.pi * fractions)",
+        "child_width = 0.62 * pmax",
+        "widths = child_width * profile"
       ],
-      "parameters": "16 segments \u00b7 amplitude 0.017 H \u00b7 re-seed every 6 ticks",
-      "v2_count": 1088,
+      "parameters": "Sky root: 64 segments \u00b7 3 levels \u00b7 3 forks / parent",
+      "explanation": "Each fork grows from its parent, with a thinner, tapered profile.",
       "v3_count": 1728,
+      "v4_count": 1599,
       "paired_tick": 113,
       "output_first": 0
     },
@@ -26,16 +34,19 @@
       "id": "first-contact-hot-spall",
       "path": "forge/effects/vfx3_engine.py",
       "lines": [
-        776,
-        141
+        139,
+        141,
+        142
       ],
       "code": [
-        "vel = self.velocity[None, :] + (2.0 * uniforms[:, 3:6] - 1.0) * self.jitter[None, :]",
-        "new_vel = target + drift * e + acc * step"
+        "step = dt3 * a_factor",
+        "new_vel = target + drift * e + acc * step",
+        "new_pos = pos + target * dt3 + drift * step + acc * (dt3 * dt3 * b_factor)"
       ],
       "parameters": "Birth v [-2.92, 0.37, 1.13] H/s \u00b7 life 28 ticks \u00b7 rate 0/s",
-      "v2_count": 803,
+      "explanation": "Acceleration and drag update both velocity and position each step.",
       "v3_count": 803,
+      "v4_count": 803,
       "paired_tick": 108,
       "output_first": 114
     },
@@ -45,111 +56,129 @@
       "id": "hot-embers-from-rim",
       "path": "forge/effects/vfx3_engine.py",
       "lines": [
-        776,
+        837,
         842
       ],
       "code": [
-        "vel = self.velocity[None, :] + (2.0 * uniforms[:, 3:6] - 1.0) * self.jitter[None, :]",
+        "self._spawn(1, tick, max(0.0, (n - tick) / self.engine.step_hz))",
         "keep = (n - self.store.get(\"birth\")) < self.store.get(\"life\")"
       ],
       "parameters": "Birth v [-0.32, 0.52, -0.32] H/s \u00b7 life 56 ticks \u00b7 rate 62/s",
-      "v2_count": 0,
+      "explanation": "Emit between ticks and remove each ember when its lifetime expires.",
       "v3_count": 143,
+      "v4_count": 143,
       "paired_tick": 113,
       "output_first": 228
     },
     "rock": {
       "component": "Rock fragments",
-      "sha256": "45f487b590150df14113edcdd8bbef891e36339976bc5fffb3e19132d88300ca",
-      "id": "excavated-bricks-and-chip",
-      "path": "forge/effects/vfx3_engine.py",
+      "sha256": "961993a1808b70c6869decb234578fa8ae2f4b7b7065556566ef30e1050cddc3",
+      "id": "native-impact",
+      "path": "forge/effects/vfx4_engine.py",
       "lines": [
-        1537,
-        1545
+        575,
+        580,
+        703,
+        705
       ],
       "code": [
-        "post = vc - (1.0 + self.restitution) * vn_c[:, None] * normal[None, :]",
-        "pb = pc[b] + post[b] * remaining[b, None] + 0.5 * acc[None, :] * (remaining[b] ** 2)[:, None]"
+        "vn = (rel * normal).sum(axis=1)",
+        "impulse = -(1.0 + self.restitution) * vn / (inv_i + inv_j)",
+        "weights = 0.35 + 0.65 * u[1:1 + children]",
+        "masses = parent_mass * weights"
       ],
-      "parameters": "e 0.374 \u00b7 rest 0.133 H/s \u00b7 base width 0.055 H",
-      "v2_count": 151,
+      "parameters": "e 0.34 \u00b7 break at 1.48 H/s \u00b7 1 chip generation",
+      "explanation": "Contact exchanges momentum; hard floor hits split mass into chips.",
       "v3_count": 224,
+      "v4_count": 93,
       "paired_tick": 113,
       "output_first": 342
     },
     "brick": {
       "component": "Bricks / slabs",
-      "sha256": "45f487b590150df14113edcdd8bbef891e36339976bc5fffb3e19132d88300ca",
-      "id": "excavated-bricks-and-chip",
-      "path": "forge/effects/vfx3_engine.py",
+      "sha256": "961993a1808b70c6869decb234578fa8ae2f4b7b7065556566ef30e1050cddc3",
+      "id": "native-impact",
+      "path": "forge/effects/vfx4_engine.py",
       "lines": [
-        1432,
-        1577
+        256,
+        257,
+        795,
+        798
       ],
       "code": [
-        "omega = self.angular[None, :] + (2.0 * uniforms[:, 6:9] - 1.0) * self.angular_jitter[None, :]",
-        "self.quat[sidx] = _quat_mul_batch(dq, self.quat[sidx])"
+        "vx = (self.dir_x * cos_p - self.dir_z * sin_p) * magnitude",
+        "vz = (self.dir_x * sin_p + self.dir_z * cos_p) * magnitude",
+        "q = q + 0.5 * dt * dq",
+        "self.q[moving] = q / norm[:, None]"
       ],
-      "parameters": "e 0.440 \u00b7 rest 0.115 H/s \u00b7 base width 0.103 H",
-      "v2_count": 0,
+      "parameters": "Kick 1.17 H/s \u00b7 lift 1.38 H/s \u00b7 slab radii 0.034\u20130.068 H",
+      "explanation": "Kick the slabs downrange, then integrate and normalize their rotation.",
       "v3_count": 49,
+      "v4_count": 34,
       "paired_tick": 113,
       "output_first": 456
     },
     "smoke": {
       "component": "Smoke",
-      "sha256": "fa87d591db82aa07421ade178d04430940893e04e54b4d9f54f6a511695f07ed",
+      "sha256": "d507d251178d9598df3e20665f9ec89e969282ec833bf25e3306bac3b965803e",
       "id": "smoke-impact-plume-1",
       "path": "forge/effects/vfx3_engine.py",
       "lines": [
         609,
-        624
+        624,
+        627
       ],
       "code": [
         "new_dens = self._gather(self.dens.reshape(-1), weights) * math.exp(-self.decay * dt)",
-        "self.u[..., 1] += self.buoyancy * self.temp * dt"
+        "self.u[..., 1] += self.buoyancy * self.temp * dt",
+        "self.project()"
       ],
       "parameters": "[27, 43, 29] cells \u00b7 buoyancy 0.94 \u00b7 decay 0.87/s",
-      "v2_count": 0,
+      "explanation": "Advect and decay density; heat adds upward flow before pressure projection.",
       "v3_count": 3775,
+      "v4_count": 4175,
       "paired_tick": 122,
       "output_first": 570
     },
     "dust": {
       "component": "Dust",
-      "sha256": "7d7e58e1a10d0670daae6b410368642ca49a44151a61059cc4124743f0a69e0e",
+      "sha256": "6c409235e036a9b38baac44a4eb21e8a9c75c0119fef237ea3812684643f209f",
       "id": "shear-dust-front-1",
       "path": "forge/effects/vfx3_engine.py",
       "lines": [
-        509,
+        510,
         539
       ],
       "code": [
-        "radius = source[\"radius\"]",
+        "return np.exp(-0.5 * (dx * dx + dy * dy + dz * dz) / (radius * radius))",
         "self.dens += source[\"density\"] * multiplier * weight * dt"
       ],
-      "parameters": "[40, 18, 36] cells \u00b7 source \u03c3 0.038 H \u00b7 density 11.10/s",
-      "v2_count": 4532,
+      "parameters": "[40, 18, 36] cells \u00b7 source \u03c3 0.037 H \u00b7 density 14.43/s",
+      "explanation": "A soft source adds density fastest at its centre, then rolls outward in the flow.",
       "v3_count": 8850,
+      "v4_count": 8223,
       "paired_tick": 121,
       "output_first": 684
     },
     "trace": {
       "component": "Cracks",
-      "sha256": "b36652fee57e2b12288bf7dabc07091326e58c7867cb0254acce5e882975a550",
+      "sha256": "4ce72e7f55d945600cc89fb1f3c092435c1cfe7c5276ab756d298a0579121ee4",
       "id": "radial-faults-1",
       "path": "forge/effects/vfx3_engine.py",
       "lines": [
         1033,
-        1038
+        1038,
+        1042
       ],
       "code": [
         "x = np.maximum(0.0, now - reveal)",
-        "rgb, alpha, width = _look_values(self.look, self.style, x)"
+        "rgb, alpha, width = _look_values(self.look, self.style, x)",
+        "rows[\"width\"] = width"
       ],
       "parameters": "Reveal in 7 ticks \u00b7 0.067 H base width \u00b7 5 cool keys",
-      "v2_count": 890,
+      "explanation": "At each point, use time since reveal to cool colour and change width.",
       "v3_count": 793,
+      "v4_count": 793,
       "paired_tick": 113,
       "output_first": 798
     },
@@ -160,15 +189,18 @@
       "path": "forge/effects/vfx3_engine.py",
       "lines": [
         1339,
+        1356,
         1362
       ],
       "code": [
         "return self.speed * (n - self.start) / self.engine.step_hz",
+        "hit &= np.abs(distance - radius) <= 0.5 * self.thickness",
         "vel[hit] = vel[hit] + self.impulse * direction[hit]"
       ],
       "parameters": "Speed 2.66 H/s \u00b7 shell 0.078 H \u00b7 impulse 1.19 H/s",
-      "v2_count": 1,
+      "explanation": "The expanding shell applies one outward impulse as it crosses a particle.",
       "v3_count": 1,
+      "v4_count": 1,
       "paired_tick": 105,
       "output_first": 912
     }

@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id);
 const viewport=$('player-view'), scrub=$('scrub'), quality=$('quality'), displayTime=$('time');
 const play=$('play'), replay=$('replay'), fx=$('effects'), raw=$('raw'), reset=$('reset'), sound=$('sound'), component=$('component');
 const progress=$('progress'), message=$('load-message'), hint=$('hint');
-const help=hint.textContent, duration=timing.duration, inspectAt=timing.freeze[0]+1.45;
+const help=hint.textContent, duration=timing.duration, inspectAt=(timing.freeze[0]+timing.freeze[1])/2;
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const pressed=(button,on)=>button.setAttribute('aria-pressed',String(on));
 let audio=null, playing=false, time=0, previous=0, active=true, decoded=false, moved=false, view=[0,0,1];
@@ -36,7 +36,7 @@ if(parts){
     if(selected){
       setRaw(false);
       const number=n=>Number(n).toLocaleString('en-US');
-      $('component-count').textContent=`At simulation tick ${selected.paired_tick}: v2 ${number(selected.v2_count)} → v3 ${number(selected.v3_count)}.`;
+      $('component-count').textContent=`At simulation tick ${selected.paired_tick}: v3 ${number(selected.v3_count)} → v4 ${number(selected.v4_count)}. ${selected.explanation}`;
       $('component-code').textContent=`${selected.path}:${selected.lines.join(', ')}`;
       $('component-formula').textContent=selected.code.join('\n');
       $('component-values').textContent=selected.parameters;

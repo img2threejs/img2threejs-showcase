@@ -7,7 +7,7 @@ import {f32,vec} from './motion.js';
 export const palette={segments:'#87eaff',sparks:'#ffc15a',rocks:'#d8abff',cracks:'#ff7774',dustCells:'#67e5b2'};
 
 // No generated trajectory or object: each marker maps to a decoded record.
-export function frozenSlice(scene,data,frames,height){
+export function frozenSlice(scene,data,frames,height,native,floor){
   const layer=new T.Group(), counts={sparks:0,segments:0,rocks:0,cracks:0,dustCells:0};
   const points={bolts:[],sparks:[],rocks:[],dust:[]}, strokes={bolts:[],velocity:[],cracks:[],axes:[]};
   const densities=[],time=[];
@@ -74,6 +74,24 @@ export function frozenSlice(scene,data,frames,height){
         const x=j%nx,y=Math.floor(j/nx)%ny,z=Math.floor(j/(nx*ny));
         points.dust.push(origin[0]+(x+.5)*cell,origin[1]+(y+.5)*cell,origin[2]+(z+.5)*cell);
         densities.push(density);counts.dustCells++;
+      }
+    }
+  }
+  if(native){
+    for(const arc of native.arcs){
+      let last;
+      for(const [x,y,z] of arc.vertices){
+        const p=[x,y+floor,z];add3(points.bolts,p);
+        if(last){line(strokes.bolts,last,p);counts.segments++;}
+        last=p;
+      }
+    }
+    for(const b of native.bodies){
+      const p=[b.p[0],b.p[1]+floor,b.p[2]];
+      quat.fromArray(b.q);counts.rocks++;add3(points.rocks,p);point.set(...p);
+      for(let axis=0;axis<3;axis++){
+        dir.set(0,0,0).setComponent(axis,b.r*(1.45-.18*axis)).applyQuaternion(quat).add(point);
+        line(strokes.axes,p,dir.toArray());
       }
     }
   }

@@ -57,11 +57,11 @@ void main(){
       vec3 pL=p+l*(float(j)*1.7*cell);
       if(all(greaterThan(pL,boxMin))&&all(lessThan(pL,boxMax)))shadow+=sampleField(pL).x;
     }
-    float shade=exp(-shadow*cell*extinction*5.2);
+    float shade=exp(-shadow*cell*extinction*6.3);
     vec4 c=curve(type==2.?d:t);
     float sigma=pow(max(0.,d-(type==2. ? .029 : .013)),type==2.?1.49:1.38);
     float smokeA=1.-exp(-extinction*sigma*c.a*dt);
-    vec3 lit=tint*(.025+.88*shade)+hue*(.015+.095*shade)*pow(d,.6);
+    vec3 lit=tint*(.046+.93*shade)+hue*(.015+.11*shade)*pow(d,.6);
     if(type==2.)lit*=mix(1.15,.49,smoothstep(.14,.79,d));
     for(int l=0;l<3;l++){
       vec3 delta=lampPos[l]-p;
@@ -118,6 +118,9 @@ export class Volume {
     }
   }
   update(grid){
+    if(grid===this.previous){
+      this.mesh.visible=this.stats.nonempty>0;return this.stats;
+    }
     let nonempty=0,hot=0,x=0,y=0,z=0;
     const [nx,ny]=this.meta.size, output=this.tex.image.data;
     for(let i=0,k=0;i<grid.length;i+=2,k++){
@@ -128,6 +131,7 @@ export class Volume {
     }
     this.tex.needsUpdate=nonempty>0;this.mesh.visible=nonempty>0;
     const p=new T.Vector3(x,y,z).multiplyScalar(hot?this.meta.cell/hot:0).add(this.u.boxMin.value);
-    return {nonempty,hot,p};
+    this.previous=grid;this.stats={nonempty,hot,p};
+    return this.stats;
   }
 }

@@ -33,8 +33,8 @@ export function createRig(name,scene,camera){
     weapon.updateWorldMatrix(true,true);
     const swing=ss(2.89,3.25,t), orbit=ss(2.60,6.95,t), settle=ss(3.62,6.95,t);
     const rise=ss(2.90,3.045,t)*(1-ss(3.12,3.24,t));
-    const at=V(-.08-.21*ss(.62,2.71,t)+.325*swing,.035+.050*ss(.25,1.03,t)-.365*swing-.027*settle+.23*rise,-.008+.12*swing);
-    const offset=V(.32-.84*orbit,.16+.13*ss(.7,2.70,t)+.014*swing-.035*settle,1.64+.13*(1-ss(.25,1.03,t))-.32*swing-.040*settle+.065*rise);
+    const at=V(-.08-.21*ss(.62,2.71,t)+.325*swing,-.012+.051*ss(.25,1.03,t)-.30*swing+.023*settle+.23*rise,-.008+.12*swing);
+    const offset=V(.32-.96*orbit,.16+.13*ss(.7,2.70,t)-.131*swing-.112*settle,1.64+.13*(1-ss(.25,1.03,t))-.26*swing-.092*settle+.065*rise);
     for(const [when,amp] of [[beat,.032],[3.64,.014],[4.20,.009]]){
       if(t>=when)offset.y+=amp*Math.sin(71*(t-when))*Math.exp(-19*(t-when));
     }

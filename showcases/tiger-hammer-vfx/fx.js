@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {ConvexGeometry} from 'three/addons/geometries/ConvexGeometry.js';
 import {color,f32,u16,vec} from './motion.js';
 import {Volume} from './volume.js';
 
@@ -56,20 +57,22 @@ class Paths {
     if(this.n>=this.max)throw Error('path renderer capacity');const a=this.g.attributes,i=this.n++;
     a.position.setXYZ(i,p.x,p.y,p.z);a.pigment.setXYZW(i,...c);a.crossR.setX(i,edge);
   }
-  line(d,paths,kind,camera,molten=false){
+  line(d,paths,kind,camera,molten=false,height=null){
     const rows=[];
     for(const path of paths)for(let i=rows.length?1:0;i<path.count;i++){
       const o=path.o+i*20,c=color(d,o+16),f=i/(path.count-1);
       const w=f32(d,o+12);
       const fork=path.parent>=0;
       // Retire the tip before the attachment as the baked alpha falls.
-      if(fork)c[3]*=.68*(1-.59*f)*T.MathUtils.smoothstep(c[3],.06+.53*f,.26+.67*f);
+      if(fork)c[3]*=.92*(1-.70*f)*T.MathUtils.smoothstep(c[3],.036+.40*f,.23+.57*f);
       if(molten){
         const [x,,z]=vec(d,o);
         const veins=.35+.65*T.MathUtils.smoothstep(Math.sin(79*x+57*z)*.53+Math.sin(146*z-78*x)*.47,-.65,.42);
-        c[3]*=veins*(.67+.33*Math.sin(.52+Math.PI*f*.76))*.69;
+        c[3]*=veins*(.54+.44*Math.sin(.52+Math.PI*f*.76))*.55;
       }
-      rows.push({p:V(...vec(d,o)),c,w:w*(fork?.60*(1-.69*f):molten?Math.max(.16,1-.83*f*f):1)});
+      const point=V(...vec(d,o));
+      if(molten&&height)point.y+=height(point.x,point.z);
+      rows.push({p:point,c,w:w*(fork?.70*(1-.77*f):molten?Math.max(.17,1-.89*f):1)});
     }
     const points=rows.map(({p,w,c},i)=>{
       const a=rows[Math.max(0,i-1)].p,b=rows[Math.min(rows.length-1,i+1)].p;
@@ -79,7 +82,7 @@ class Paths {
       // Cross-section shading follows the exported centerline; the trunk is widest at the contact.
       const u=i/Math.max(1,rows.length-1), profile=paths.length>1&&kind==='arcTree'?
         (.84-.43*u)+.18*Math.sin(u*22.5)+.21*Math.exp(-u*18):1;
-      const width=w*(molten?.64:kind==='arcTree'?Math.min(1,.011/Math.max(w,.0001)):1);
+      const width=w*(molten?.43:kind==='arcTree'?Math.min(1,.009/Math.max(w,.0001)):1);
       side.normalize().multiplyScalar(half(width*Math.max(.38,profile),kind));
       return [p.clone().add(side),p.clone().sub(side),c];
     });
@@ -117,6 +120,21 @@ class Paths {
       this.push(b[0],b[2],left);this.push(a[1],a[2],right);this.push(b[1],b[2],right);
     }
   }
+  nativeArc(path,camera,floor){
+    const rows=path.vertices,scope=1/(1+path.depth*1.23);
+    const points=rows.map(([x,y,z,w],i)=>{
+      const a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)], p=V(x,y+floor,z);
+      tan.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);view.copy(camera.position).sub(p);side.crossVectors(view,tan);
+      if(side.lengthSq()<1e-12)side.set(0,1,0);
+      const t=i/(rows.length-1),trunk=path.depth===0;
+      const neck=.81+.13*Math.sin(t*28+path.depth)+.14*Math.exp(-1.8*t);
+      side.normalize().multiplyScalar(w*(trunk?1.04:neck));
+      const alpha=trunk?.98:.87*T.MathUtils.smoothstep(1-t,0,.26);
+      const c=[3.25*scope+.39,2.9*scope+.46,4.2*scope+.71,alpha];
+      return [p.clone().add(side),p.clone().sub(side),c];
+    });
+    this.strip(points,1,-1);
+  }
   show(){this.g.setDrawRange(0,this.n);this.mesh.visible=this.n>0;for(const a of Object.values(this.g.attributes))a.needsUpdate=true;}
 }
 
@@ -131,16 +149,18 @@ export class Presentation {
       p.setXYZ(i,j*(x*1.16+z*.19),j*(y*.58+x*.14),j*(z*.78-y*.22));
     }
     rock.computeVertexNormals();
-    const shape=new T.Shape().moveTo(-.65,-.38).lineTo(.50,-.40).lineTo(.62,-.18).lineTo(.56,.37)
-      .lineTo(-.38,.41).lineTo(-.62,.22);
-    const slab=new T.ExtrudeGeometry(shape,{depth:.39,bevelEnabled:true,bevelThickness:.055,bevelSize:.049,bevelSegments:1,steps:1});
-    slab.translate(0,0,-.2);slab.rotateX(Math.PI/2);
-    const p2=slab.attributes.position;
-    for(let i=0;i<p2.count;i++){
-      const x=p2.getX(i),y=p2.getY(i),z=p2.getZ(i);
-      p2.setXYZ(i,x+.15*z,y+.06*Math.sin(x*3+z*.43),z-.13*x);
-    }
-    slab.computeVertexNormals();
+    // Static chipped silhouettes; the engine, not the viewer, supplies all motion.
+    const shards=Array.from({length:4},(_,i)=>{
+      const n=[5,8,6,7][i],corners=[];
+      for(let j=0;j<n;j++){
+        const a=j*Math.PI*2/n+.37*Math.sin(2.4*j+.8*i);
+        const r=.48+.17*Math.sin(4.71*j+2.1*i)+.07*Math.cos(3.13*j);
+        const x=r*Math.cos(a)*(i===1?1.3:1),z=r*Math.sin(a)*(i===2?.55:.87);
+        corners.push(V(x,.10+.13*Math.sin(j*2.2+i),z));
+        if((j+i)%4!==1)corners.push(V(x*.84+.07,-.17+.11*Math.cos(1.72*j),z*.79));
+      }
+      return new ConvexGeometry(corners);
+    });
     const stone=new T.MeshStandardMaterial({color:0x655f56,roughness:.87,metalness:.027,flatShading:true});
     stone.onBeforeCompile=s=>{
       s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 localStone;')
@@ -152,15 +172,16 @@ export class Presentation {
           diffuseColor.rgb*=mix(vec3(.56,.60,.64),vec3(1.04,1.00,.89),mineral);`);
     };
     this.chips=new T.InstancedMesh(rock,stone,3000);
-    this.bricks=new T.InstancedMesh(slab,stone,768);
-    for(const mesh of [this.chips,this.bricks]){
+    this.shards=shards.map(g=>new T.InstancedMesh(g,stone,768));
+    for(const mesh of [this.chips,...this.shards]){
       mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true;mesh.layers.set(1);stage.scene.add(mesh);
     }
     this.lights=Array.from({length:6},()=>{const l=new T.PointLight(0xffffff,0,3.6,2);stage.scene.add(l);return l;});
     this.loaded=loaded;
   }
-  at(frames,enabled,isolated){
-    const {stage}=this, lamps=[],shock=[],facts={};this.emit.forEach(a=>a.n=0);this.paths.n=0;let pieces=0,bricks=0;
+  at(frames,enabled,isolated,impact,height){
+    const {stage}=this, lamps=[],shock=[],facts={};this.emit.forEach(a=>a.n=0);this.paths.n=0;
+    let pieces=0;const shards=this.shards.map(()=>0);
     const p=V(),q=new T.Quaternion(),sz=V(),m=new T.Matrix4();
     for(let i=0;i<this.loaded.length;i++){
       const {asset,entry}=this.loaded[i], f=frames[i], vol=this.volumes[i];
@@ -171,7 +192,7 @@ export class Presentation {
       let energy=0;const where=V(),lightC=new T.Color(0,0,0);
       for(let j=0;j<f.nh;j++){
         const o=f.heads+j*40,b=asset.meta.blocks[u16(d,o+4)],c=color(d,o+36), point=vec(d,o+8),v=vec(d,o+20),w=f32(d,o+32);
-        if(isolated&&isolated!==(entry.id==='hot-embers-from-rim'?'embers':'sparks'))continue;
+        if(isolated&&isolated!==(['hot-embers-from-rim','cooling-embers'].includes(entry.id)?'embers':'sparks'))continue;
         this.emit[b.blend==='add'?1:0].push(point,v,w,c);
         const power= Math.max(...c.slice(0,3))*c[3]*w*w*650;
         energy+=power;where.addScaledVector(temp.set(...point),power);lightC.r+=c[0]*power;lightC.g+=c[1]*power;lightC.b+=c[2]*power;
@@ -182,7 +203,7 @@ export class Presentation {
         if(isolated&&isolated!==block.type)continue;
         const group=path.parent<0&&entry.chains?.find(prefix=>block.id.startsWith(prefix));
         if(group){if(!chains.has(group))chains.set(group,[]);chains.get(group).push(path);}
-        else if(path.kind)this.paths.line(d,[path],block.type,stage.camera,entry.molten);
+        else if(path.kind)this.paths.line(d,[path],block.type,stage.camera,entry.molten,height);
         else this.paths.path(d,path,block.type,stage.camera);
         for(let j=0;j<path.count;j+=2){
           const o=path.o+j*(path.kind?20:36),c=color(d,o+(path.kind?16:32)),w=f32(d,o+(path.kind?12:24)),power=Math.max(...c.slice(0,3))*c[3]*w*.82;
@@ -203,7 +224,8 @@ export class Presentation {
         if(isolated&&isolated!==(slab?'brick':'rock'))continue;
         const id=d.getUint32(o,true), variation=.71+(id%23)/45;
         sz.multiply(V(.70+(id%7)*.087,1.0+(id%4)*.084,.81+(id%9)*.067)).multiplyScalar(slab?.78:1);
-        const mesh=slab?this.bricks:this.chips,k=slab?bricks++:pieces++;
+        const family=(id*3+u16(d,o+4))%this.shards.length;
+        const mesh=slab?this.shards[family]:this.chips,k=slab?shards[family]++:pieces++;
         mesh.setMatrixAt(k,m.compose(p,q,sz));const c=color(d,o+52);mesh.setColorAt(k,new T.Color(c[0],c[1],c[2]).multiplyScalar(variation));
       }
       for(let j=0;j<f.ns;j++){
@@ -215,14 +237,38 @@ export class Presentation {
         stage.shockPower[shock.length-1]=Math.min(.026,imp*.019);
       }
     }
+    if(enabled&&impact){
+      const floor=stage.floorY;
+      for(const b of impact.bodies){
+        const slab=b.r>=.034;
+        if(isolated&&isolated!==(slab?'brick':'rock'))continue;
+        p.set(b.p[0],b.p[1]+floor,b.p[2]);q.fromArray(b.q);
+        sz.set(b.r*2.19,b.r*1.98,b.r*2.09);
+        const family=b.id%this.shards.length;
+        const mesh=slab?this.shards[family]:this.chips,k=slab?shards[family]++:pieces++;
+        mesh.setMatrixAt(k,m.compose(p,q,sz));
+        const shade=.69+(b.id%13)*.036;
+        mesh.setColorAt(k,new T.Color(.30,.294,.28).multiplyScalar(shade));
+      }
+      if(!isolated||isolated==='arcTree'){
+        for(const arc of impact.arcs){
+          this.paths.nativeArc(arc,stage.camera,floor);
+          if(arc.parent==null&&arc.vertices.length){
+            const x=arc.vertices[0],power=Math.min(4.4,arc.vertices.reduce((sum,v)=>sum+v[3],0)*16);
+            lamps.push({p:V(x[0],x[1]+floor+.093,x[2]),e:power,c:new T.Color(0xdbd7ff),flash:true});
+          }
+        }
+      }
+      facts.nativeImpact={pieces:impact.bodies.length,arcs:impact.arcs.length,contacts:impact.contacts.length,tick:impact.tick};
+    }
     this.emit.forEach(a=>a.show());this.paths.show();
-    for(const [mesh,count] of [[this.chips,pieces],[this.bricks,bricks]]){
+    for(const [mesh,count] of [[this.chips,pieces],...this.shards.map((mesh,i)=>[mesh,shards[i]])]){
       mesh.count=count;mesh.visible=count>0;mesh.instanceMatrix.needsUpdate=count>0;
       if(mesh.instanceColor)mesh.instanceColor.needsUpdate=count>0;
     }
     lamps.sort((a,b)=>b.e-a.e);
     for(let i=0;i<this.lights.length;i++){
-      const L=this.lights[i],f=lamps[i];L.intensity=f?f.e*(f.flash ? .145 : .30):0;if(f){L.position.copy(f.p);L.color.copy(f.c);}
+      const L=this.lights[i],f=lamps[i];L.intensity=f?f.e*(f.flash ? .103 : .30):0;if(f){L.position.copy(f.p);L.color.copy(f.c);}
     }
     const flash=lamps.find(x=>x.flash);
     if(flash){const p=vertex.copy(flash.p).project(stage.camera);stage.skyFlash.value.set(p.x,p.y,Math.min(1.6,flash.e*.21));}

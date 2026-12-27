@@ -10,16 +10,18 @@ import {decode,sample} from './motion.js';
 import {fetchPack} from './packed.js';
 import {Presentation} from './fx.js';
 import {frozenSlice,palette} from './raw.js';
+import {loadImpact,impactFrame,traceHeight} from './impact-view.js';
 import timing from './timing.json';
+import engine from './engine-id.json';
 
-const SHA='8447e45c4e1ec852b4fb4bdffc32b82e496bfae51aebe522d93c7c3656917071';
+const SHA=engine.sha;
 const q=new URLSearchParams(location.search), weapon='tiger-hammer';
 const interactive=document.querySelector('#player-view');
 const rough=q.get('size')==='rough',dim=interactive?[960,540]:rough?[768,432]:[1920,1080];
 let [ow,oh]=dim;
 const [w,h]=dim.map(x=>rough||interactive?x:1.5*x);
 const noFX=q.has('bare'), set=SETTINGS[weapon];
-const base=interactive?'data/':`${q.has('compare-v2')?'../':''}${weapon}/data/`;
+const base=interactive?'data/':`${weapon}/data/`;
 async function loadManifest(){
   const r=await fetch(`${base}manifest.json`,interactive?{signal:AbortSignal.timeout(35000)}:undefined);
   if(!r.ok)throw Error(`${r.status}: missing shot bake`);
@@ -27,7 +29,16 @@ async function loadManifest(){
   return m;
 }
 // Fail on a missing manifest before allocating WebGL resources for the local player.
-const initialManifest=interactive&&!noFX?await loadManifest():null;
+const initialManifest=await loadManifest();
+let impactModel,packed;
+if(interactive){
+  if(initialManifest.format!=='vfx3-showcase-1')throw Error('Unsupported showcase bake');
+  let count=0;
+  [impactModel,packed]=await Promise.all([
+    loadImpact(base,initialManifest.impact),
+    fetchPack(initialManifest,()=>interactive.dispatchEvent(new CustomEvent('bakeprogress',{detail:{count:++count,total:2}}))),
+  ]);
+}else impactModel=await loadImpact(base,initialManifest.impact);
 const output=document.createElement('canvas');output.width=ow;output.height=oh;
 const ctx=output.getContext('2d',{alpha:false});ctx.imageSmoothingQuality='high';
 function makeStage(){
@@ -38,7 +49,7 @@ function makeStage(){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(36,w/h,.035,80);
   const shell=new T.Mesh(new T.SphereGeometry(1,36,24),new T.MeshBasicMaterial({color:0x8ed2fe,wireframe:true,transparent:true,opacity:.32,depthWrite:false}));
   shell.visible=false;shell.layers.set(1);scene.add(shell);
-  const {key,skyFlash,stageRes}=studio(renderer,scene,weapon,set.floor);
+  const {key,skyFlash,stageRes,setGround,floorY}=studio(renderer,scene,weapon,set.floor,impactModel.grid);
   const depth=new T.WebGLRenderTarget(w,h,{depthBuffer:true,depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)});
   const size=new T.Vector2(w,h),clipToWorld=new T.Matrix4();
   const shockUniform={value:0},shockVectors=Array.from({length:4},()=>new T.Vector4()),shockPower=new Float32Array(4);
@@ -52,8 +63,9 @@ function makeStage(){
         gl_FragColor=texture2D(tDiffuse,clamp(v+vec2(delta.x,delta.y*aspect),vec2(.0),vec2(1.)));}` }));
   // ShaderPass clones values; reference the bound uniforms, not the setup object.
   const shock=composer.passes[1].uniforms;
-  composer.addPass(new UnrealBloomPass(size,.27,.29,1.40));composer.addPass(new OutputPass());
-  return {renderer,scene,camera,key,skyFlash,stageRes,depth,size,clipToWorld,composer,shell,shockUniform:shock.count,shockVectors:shock.waves.value,shockPower:shock.power.value,shockAspect:shock.aspect};
+  const bloom=new UnrealBloomPass(size,.19,.33,1.73);composer.addPass(bloom);composer.addPass(new OutputPass());
+  return {renderer,scene,camera,key,skyFlash,stageRes,setGround,floorY,depth,size,clipToWorld,composer,bloom,shell,
+    shockUniform:shock.count,shockVectors:shock.waves.value,shockPower:shock.power.value,shockAspect:shock.aspect};
 }
 const stage=makeStage(),rig=createRig(weapon,stage.scene,stage.camera);
 const {renderer,scene,camera,depth,key,composer,clipToWorld}=stage;
@@ -91,7 +103,7 @@ function caption(line,sub,alpha){
 function draw(t,enabled=true,control){
   const isolated=control?.isolated;
   const sim=control?.sim??atTime(t);rig.pose(sim);
-  const orbit=.36*ss(freeze-.05,thaw+.2,t)*(1-.91*ss(thaw+.35,timing.duration-.65,t));
+  const orbit=.21*ss(freeze-.06,thaw+.18,t)*(1-.65*ss(thaw+.24,timing.duration-.08,t));
   const look=camera.getWorldDirection(new T.Vector3()).multiplyScalar(1.85).add(camera.position);
   camera.position.sub(centre).applyAxisAngle(axis,orbit).add(centre);
   camera.lookAt(look.sub(centre).applyAxisAngle(axis,orbit).add(centre));
@@ -103,24 +115,35 @@ function draw(t,enabled=true,control){
     angles.radius*=zoom;
     camera.position.setFromSpherical(angles).add(look);camera.lookAt(look);
   }
-  let shake=0;
+  let shake=0,flashClock=0;
+  const strikes=timing.cues.filter(c=>c.id==='strike'||c.id.startsWith('restrike'));
   if(!isolated&&control?.sim==null){
-    const strikes=timing.cues.filter(c=>c.id==='strike'||c.id.startsWith('restrike'));
     for(const [i,c] of strikes.entries()){
       const age=t-c.t;
-      if(age>=0)shake+=(i===0?.073:i===1?.061:.034)*Math.sin(age*44)*Math.exp(-11*age);
+      if(age>=0){
+        shake+=(i===0?.104:i===1?.078:.052)*Math.sin(age*39)*Math.exp(-9.5*age);
+        flashClock=Math.max(flashClock,ss(-.004,.034,age)*Math.exp(-6.25*age));
+      }
     }
-    camera.position.sub(look).multiplyScalar(1+.065*ss(2.84,3.32,t)).add(look);
+    const drawAway=.083*ss(2.87,3.19,t)-.114*ss(5.1,11.4,t);
+    camera.position.sub(look).multiplyScalar(1+drawAway).add(look);
     camera.position.y+=shake;
+    camera.position.x+=shake*.46-.16*ss(8.54,11.4,t);
     camera.lookAt(look);
   }
   camera.updateMatrixWorld(true);
-  key.intensity=1.146*(1-.35*ss(1.86,3.03,t)*(1-ss(3.32,3.52,t)));
+  const stop=ss(2.84,2.97,t)*(1-ss(3.13,3.22,t));
+  key.intensity=1.146*(1-.57*stop);
+  // Photographic response to the authored contact cues; never light from invented particles.
+  renderer.toneMappingExposure=1-.18*stop-.19*flashClock;
+  stage.bloom.strength=.19+.093*flashClock;
   key.target.position.set(Math.max(0,camera.position.x)*.27,0,0);key.target.updateMatrixWorld(true);
-  const active=enabled&&fx,frames=getFrames(sim);
-  const reveal=active&&!isolated?(control?.raw?1:ss(freeze+.12,freeze+.68,t)*(1-ss(thaw-.53,thaw-.03,t))):0;
+  const active=enabled&&fx,frames=getFrames(sim),native=impactFrame(impactModel,sim);
+  const reveal=active&&!isolated?(control?.raw?1:ss(freeze+.036,freeze+.18,t)*(1-ss(thaw-.20,thaw-.035,t))):0;
   const renderLook=!(control?.raw&&active);
-  const facts=fx?.at(frames,Boolean(active&&renderLook),isolated)??{};
+  stage.setGround(active&&(!isolated||isolated==='trace')?native:null);
+  const displaced=native?(x,z)=>traceHeight(impactModel.grid,native.heights,x,z):null;
+  const facts=fx?.at(frames,Boolean(active&&renderLook),isolated,native,displaced)??{};
   stage.shell.visible=false;
   if(isolated==='shock')for(const [i,f] of frames.entries()){
     if(!f?.ns)continue;
@@ -148,14 +171,18 @@ function draw(t,enabled=true,control){
       ['cracks',cracks,'crack seg.'],['dustCells',dustCells,'dust cells'],
     ],reveal);
   }
-  const end=ss(timing.title[0],timing.title[0]+.50,t);
-  if(end>0&&enabled&&!isolated)caption('VFX engine coded by MiniMax M4','img2threejs',end);
+  const end=ss(timing.title[0],timing.title[0]+.36,t)*(1-ss(timing.title[1]-.40,timing.title[1]+.34,t));
+  if(end>0&&enabled&&!isolated){
+    ctx.save();ctx.translate(0,oh*.033*(1-ss(timing.title[0],timing.title[0]+.50,t)));
+    caption('VFX engine coded by MiniMax M4','img2threejs',end);ctx.restore();
+  }
   return {ms:t*1000,sim,shake,reveal,size:[ow,oh],camera:camera.matrixWorld.toArray(),projection:camera.projectionMatrix.toArray(),model:rig.object.matrixWorld.toArray(),
     exposure:renderer.toneMappingExposure,key:key.intensity,facts,engine:active?SHA:null};
 }
 async function load(){
   if(!noFX){
-    const m=initialManifest??await loadManifest();
+    const m=initialManifest;
+    const native=impactModel.frozen??impactFrame(impactModel,atTime(freeze));
     // Limit simultaneous reads against the local static server's accept queue.
     const loadAsset=async entry=>{
       const response=await fetch(`${base}${entry.id}.vfx`,interactive?{signal:AbortSignal.timeout(45000)}:undefined)
@@ -167,16 +194,15 @@ async function load(){
       return {entry,asset};
     };
     if(interactive){
-      if(m.format!=='vfx3-showcase-1')throw Error('Unsupported showcase bake');
-      let count=0;
-      const [motion,frozen]=await fetchPack(m,()=>interactive.dispatchEvent(new CustomEvent('bakeprogress',{detail:{count:++count,total:2}})));
-      data=motion;raw=frozenSlice(scene,frozen,frozen.map(a=>a.asset.frames[0]),h);
+      const [motion,frozen]=packed;
+      data=motion;raw=frozenSlice(scene,frozen,frozen.map(a=>a.asset.frames[0]),h,native,set.floor);
     }else{
       for(let i=0;i<m.effects.length;i+=3)data.push(...await Promise.all(m.effects.slice(i,i+3).map(loadAsset)));
-      raw=frozenSlice(scene,data,getFrames(atTime(freeze)),h);
+      raw=frozenSlice(scene,data,getFrames(atTime(freeze)),h,native,set.floor);
     }
     fx=new Presentation(stage,data);
-    window.frozenEvidence={counts:raw.counts,samples:raw.time,dustThreshold:raw.dustThreshold,velocityVectorSeconds:raw.velocityVectorSeconds,sim:atTime(freeze)};
+    window.frozenEvidence={counts:raw.counts,samples:raw.time,dustThreshold:raw.dustThreshold,
+      velocityVectorSeconds:raw.velocityVectorSeconds,sim:atTime(freeze),native:{tick:native.tick,sha256:m.impact.source_sha256??m.impact.sha256}};
   }
   window.drawShot=draw;
   if(interactive)window.sizeShot=(width,height,scale)=>{
