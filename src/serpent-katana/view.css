@@ -1,0 +1,163 @@
+:host {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template: 1fr / 1fr;
+  overflow: hidden;
+  background: #050506;
+  color: #eef2f8;
+  color-scheme: dark;
+  font: 500 14px/1.45 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-align: left;
+  --ice: #7fc0ff;
+  --glass: rgb(12 16 24 / 0.82);
+  --line: rgb(190 215 255 / 0.18);
+  --gap: max(16px, env(safe-area-inset-left));
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+
+#stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#stage canvas { position: absolute; inset: 0; display: block; touch-action: none; cursor: grab; }
+#stage canvas:active { cursor: grabbing; }
+#stage canvas:focus-visible { outline-offset: -3px; }
+
+button, #back {
+  min-height: 44px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.06);
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s, border-color 0.15s;
+}
+button:hover, #back:hover { background: rgb(255 255 255 / 0.13); }
+button[aria-pressed='true'] { border-color: var(--ice); color: var(--ice); }
+button.main { border-color: transparent; background: var(--ice); color: #04121f; font-weight: 650; }
+button.main:hover { background: #a8d5ff; }
+:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+
+#back, #toggle {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  z-index: 2;
+  background: var(--glass);
+}
+#back { left: var(--gap); }
+#toggle { right: var(--gap); }
+
+#dock {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 20px;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--gap));
+  padding: 12px 16px 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--glass);
+}
+#dock[inert] { opacity: 0.4; }
+#actions, #views { display: flex; gap: 8px; }
+#play { min-width: 160px; }
+#serpent { min-width: 160px; }
+#views button { padding: 0 12px; }
+#credit { flex: 1 0 100%; margin: 0; text-align: center; color: #93a1b8; font-size: 12px; }
+
+#panel {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 56px);
+  right: var(--gap);
+  bottom: 176px;
+  z-index: 1;
+  width: 330px;
+  padding: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgb(12 16 24 / 0.93);
+}
+#panel h1 { margin: 0; font-size: 21px; line-height: 1.2; }
+#panel h2 { margin: 22px 0 8px; font-size: 15px; }
+#panel p { margin: 8px 0 0; color: #bfc9da; }
+#panel a { display: inline-block; margin-top: 14px; color: var(--ice); text-underline-offset: 3px; }
+
+#wait {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 24px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+#wait.error { background: rgb(5 5 6 / 0.88); pointer-events: auto; }
+#wait i {
+  width: 34px;
+  height: 34px;
+  border: 3px solid var(--line);
+  border-top-color: var(--ice);
+  border-radius: 50%;
+  /* A composited spin keeps moving while the main thread builds the geometry. */
+  animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+
+/* On phones the controls sit under the picture instead of over it. */
+@media (max-width: 640px) {
+  :host { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+  #dock {
+    position: static;
+    width: auto;
+    max-width: none;
+    transform: none;
+    padding: 10px 12px max(8px, env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: #0a0d14;
+  }
+  #actions, #views { flex: 1 1 100%; }
+  #actions button { flex: 1; min-width: 0; }
+  #views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  #views button { padding: 0 6px; }
+  #panel { left: var(--gap); bottom: 240px; width: auto; }
+}
+
+/* Short landscape screens: one row, no credit line, clear of the picture's centre. */
+@media (max-height: 480px) and (min-width: 641px) {
+  #dock { flex-wrap: nowrap; gap: 8px; padding: 6px; bottom: 8px; }
+  #actions button { min-width: 0; padding: 0 10px; }
+  #views { gap: 2px; }
+  #views button { padding: 0 8px; }
+  #credit { display: none; }
+  #panel { bottom: 72px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button, #back { transition: none; }
+  #wait i { animation-duration: 3s; }
+}
+
+:host([data-capture]) { display: block; }
+:host([data-capture]) #stage { position: absolute; inset: 0; }
+:host([data-capture]) :is(#back, #toggle, #dock, #wait, #panel) { display: none !important; }

@@ -5,6 +5,7 @@ import { initAnalytics, reportableLocation, trackPageView } from './analytics';
 import { getPixiDemo } from './pixi/registry';
 import { dragonRevolver } from './dragon-revolver/exhibit';
 import { lensStudio } from './eos-m6-lens-studio/exhibit';
+import { serpentKatana } from './serpent-katana/exhibit';
 import { needsDemoCatalog, planNavigation } from './share';
 import { BASE } from './site-data';
 
@@ -27,6 +28,7 @@ const loadWorkbenchPage = () => import('./pages/workbench');
 async function loadRenderer(id: string) {
   if (id === lensStudio.id) return (await import('./eos-m6-lens-studio')).renderLensStudio;
   if (id === dragonRevolver.id) return (await import('./dragon-revolver')).renderDragonRevolver;
+  if (id === serpentKatana.id) return (await import('./serpent-katana')).renderSerpentKatana;
   const pixi = getPixiDemo(id);
   return pixi ? (await pixi.loadRenderer()).renderPixiDemo : (await import('./pages/demo')).renderDemo;
 }
@@ -119,6 +121,7 @@ const DRAWER_ROUTE_TITLES: Record<DrawerKey, string> = {
 function routeTitle(route: Route): string {
   if (route.name === 'demo' && route.id === lensStudio.id) return lensStudio.title;
   if (route.name === 'demo' && route.id === dragonRevolver.id) return dragonRevolver.title;
+  if (route.name === 'demo' && route.id === serpentKatana.id) return serpentKatana.title;
   if (route.name === 'demo') return `Viewer — ${readableId(route.id) || route.id}`;
   if (route.name === 'workbench') return `Workbench — ${readableId(route.id) || route.id}`;
   if (route.name === 'drawer') return DRAWER_ROUTE_TITLES[route.key];

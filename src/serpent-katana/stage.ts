@@ -1,0 +1,249 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import headUrl from './data/head.bin?url';
+import {
+  CLAY, MODEL_VIEWS, U, buildScene, loadClay, makeRender, makeSetCamera, makeStills, setPalette,
+  type CameraState, type PictureState, type Scene,
+} from './engine.js';
+import { VIEWS, frameFor, pixelRatio, type ViewId } from './framing';
+import { createPlayback } from './playback';
+
+/** A frozen frame for thumbnails and picture comparisons: a model view by name, `sword` or `film`. */
+export interface Shot {
+  view: string;
+  time: number;
+}
+
+export interface StageOptions {
+  capture: Shot | null;
+  reducedMotion: boolean;
+}
+
+export interface StageEvents {
+  /** What is on screen changed, or the performance reached its end. */
+  change(view: ViewId | 'film', ended: boolean): void;
+  frame(): void;
+  lost(): void;
+}
+
+const DEGREES = 180 / Math.PI;
+
+/** Fetch and unpack the sculpted head. It is kept, so a second visit does not fetch it again. */
+export async function loadHead(signal: AbortSignal): Promise<void> {
+  if (CLAY) return;
+  const response = await fetch(headUrl, { signal });
+  if (!response.ok) throw new Error(`The head data did not load: ${response.status}`);
+  await loadClay(await response.arrayBuffer());
+}
+
+export class Stage {
+  private readonly model: Scene;
+  private readonly render: (state: PictureState) => void;
+  private readonly stills: ReturnType<typeof makeStills>;
+  private readonly controls: OrbitControls;
+  private readonly observer: ResizeObserver;
+  private readonly listeners = new AbortController();
+  private readonly playback: ReturnType<typeof createPlayback>;
+  /** Where the model's camera last looked, in world space. */
+  private readonly target = new THREE.Vector3();
+  /** Set once the visitor takes the camera: the lens they left the composed shot with. */
+  private free: { fov: number; roll: number } | null = null;
+  private roll = 0;
+  /**
+   * Frames a still picture still has to draw after a change. It takes two: the model's haze reads
+   * the shadow matrix before the scene redraws the shadows, so the first frame has the old one.
+   */
+  private pending = 2;
+  private last: number | null = null;
+  private shown = '';
+  private disposed = false;
+
+  /** `loadHead` must have finished first. */
+  constructor(
+    private readonly mount: HTMLElement,
+    private readonly options: StageOptions,
+    private readonly events: StageEvents,
+  ) {
+    setPalette('ice');
+    this.model = buildScene(mount);
+    const { renderer, camera } = this.model;
+    const setCamera = makeSetCamera(this.model);
+    this.render = makeRender({
+      ...this.model,
+      setCamera: (state: CameraState) => {
+        const looked = setCamera(state);
+        this.target.copy(looked);
+        return looked;
+      },
+    });
+    this.stills = makeStills(this.model);
+    this.playback = createPlayback(options.reducedMotion);
+
+    const canvas = renderer.domElement;
+    canvas.tabIndex = 0;
+    canvas.setAttribute('role', 'application');
+    canvas.setAttribute('aria-label', 'Serpent Katana. Drag to orbit, scroll or pinch to zoom. '
+      + 'With a keyboard, the arrow keys orbit, plus and minus zoom, and 0 returns to the composed view.');
+
+    this.controls = new OrbitControls(camera, canvas);
+    this.controls.enablePan = false;
+    this.controls.minDistance = 3;
+    this.controls.maxDistance = 400;
+    this.controls.addEventListener('change', () => this.take());
+
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(mount);
+    this.resize();
+    this.listen(canvas);
+    renderer.setAnimationLoop((now) => this.frame(now));
+  }
+
+  play(): void {
+    this.playback.play();
+    this.release();
+  }
+
+  look(view: ViewId): void {
+    this.playback.look(view);
+    this.release();
+  }
+
+  setSerpent(on: boolean): void {
+    this.playback.setSerpent(on);
+    this.pending = 2;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    const { renderer, scene, post } = this.model;
+    this.listeners.abort();
+    this.observer.disconnect();
+    renderer.setAnimationLoop(null);
+    this.controls.dispose();
+    scene.traverse((object) => {
+      const { geometry, material } = object as THREE.Mesh;
+      geometry?.dispose();
+      for (const each of [material ?? []].flat()) {
+        for (const value of Object.values(each)) if (value instanceof THREE.Texture) value.dispose();
+        each.dispose();
+      }
+      if (object instanceof THREE.InstancedMesh) object.dispose();
+      if (object instanceof THREE.Light) object.dispose();
+    });
+    scene.environment?.dispose();
+    // Also frees the full-screen triangle that every pass shares.
+    post.bloom.dispose();
+    U.uSoulTex.value = null;
+    renderer.dispose();
+    // The remaining render targets and programs go with the context.
+    renderer.forceContextLoss();
+    renderer.domElement.remove();
+  }
+
+  private release(): void {
+    this.free = null;
+    this.last = null;
+    this.pending = 2;
+  }
+
+  /** The visitor moved the camera: from now on it stays where they put it. */
+  private take(): void {
+    this.free ??= { fov: this.model.camera.fov, roll: this.roll };
+    this.pending = 2;
+  }
+
+  private resize(): void {
+    const width = Math.max(2, this.mount.clientWidth);
+    const height = Math.max(2, this.mount.clientHeight);
+    this.model.renderer.setPixelRatio(pixelRatio(width, height, window.devicePixelRatio));
+    this.model.resize(width, height);
+    this.pending = 2;
+  }
+
+  private listen(canvas: HTMLCanvasElement): void {
+    const { signal } = this.listeners;
+    canvas.addEventListener('dblclick', () => this.release(), { signal });
+    canvas.addEventListener('webglcontextlost', () => this.events.lost(), { signal });
+    canvas.addEventListener('keydown', (event) => {
+      const turns: Record<string, [number, number]> = {
+        ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.07], ArrowDown: [0, 0.07],
+      };
+      const zoom = { '+': 0.9, '=': 0.9, '-': 1 / 0.9 }[event.key];
+      if (event.key === '0') this.release();
+      else if (turns[event.key] || zoom) this.orbit(turns[event.key] ?? [0, 0], zoom ?? 1);
+      else return;
+      event.preventDefault();
+    }, { signal });
+  }
+
+  private orbit([around, over]: [number, number], zoom: number): void {
+    const { camera } = this.model;
+    const offset = new THREE.Spherical().setFromVector3(camera.position.clone().sub(this.controls.target));
+    offset.theta += around;
+    offset.phi += over;
+    offset.makeSafe();
+    offset.radius = THREE.MathUtils.clamp(offset.radius * zoom, this.controls.minDistance, this.controls.maxDistance);
+    camera.position.setFromSpherical(offset).add(this.controls.target);
+    this.take();
+  }
+
+  private state(): PictureState {
+    const { coil, film } = this.model;
+    const { capture } = this.options;
+    if (capture) {
+      if (capture.view === 'film') return film.state(capture.time);
+      if (capture.view === 'sword') return coil.loop(capture.time, 'hero');
+      return this.stills.stillState(MODEL_VIEWS[capture.view] ?? MODEL_VIEWS.hero);
+    }
+    const { view, clock, serpent } = this.playback;
+    coil.on = serpent;
+    if (view === 'film') return film.state(clock);
+    if (view === 'sword') {
+      const state = coil.loop(clock, 'hero');
+      if (!serpent) delete state.coil;
+      return state;
+    }
+    const still = MODEL_VIEWS[VIEWS[view].model ?? 'hero'];
+    const state = this.stills.stillState({ ...still, time: still.time + clock });
+    // Not where the great serpent holds the frame.
+    if (serpent && still.spirit === 'none') state.coil = { t: clock % coil.PERIOD };
+    return state;
+  }
+
+  private draw(): void {
+    const { camera } = this.model;
+    const state = this.state();
+    const framing = frameFor(this.options.capture ? 'film' : this.playback.view, camera.aspect);
+    camera.zoom = framing.zoom;
+    this.roll = (state.camera.roll ?? 0) + framing.roll;
+    if (this.free) {
+      const offset = new THREE.Spherical().setFromVector3(camera.position.clone().sub(this.controls.target));
+      state.camera = {
+        az: offset.theta * DEGREES, el: 90 - offset.phi * DEGREES, dist: offset.radius,
+        target: this.controls.target.toArray(), fov: this.free.fov, roll: this.free.roll,
+      };
+    } else {
+      state.camera = { ...state.camera, roll: this.roll };
+    }
+    this.render(state);
+    if (!this.free) this.controls.target.copy(this.target);
+  }
+
+  private frame(now: number): void {
+    const seconds = this.last === null ? 0 : Math.min(0.25, (now - this.last) / 1000);
+    this.last = now;
+    const moving = !this.options.capture && this.playback.animating;
+    // A still picture is only drawn again when something changes it.
+    if (!moving && this.pending === 0) return;
+    if (this.pending > 0) this.pending--;
+    if (moving) this.playback.tick(seconds);
+    this.draw();
+    const shown = `${this.playback.view} ${this.playback.ended}`;
+    if (shown !== this.shown) {
+      this.shown = shown;
+      this.events.change(this.playback.view, this.playback.ended);
+    }
+    this.events.frame();
+  }
+}
