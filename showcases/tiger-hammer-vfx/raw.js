@@ -1,0 +1,87 @@
+import * as T from 'three';
+import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
+import {LineSegments2} from 'three/addons/lines/LineSegments2.js';
+import {LineSegmentsGeometry} from 'three/addons/lines/LineSegmentsGeometry.js';
+import {f32,vec} from './motion.js';
+
+export const palette={segments:'#87eaff',sparks:'#ffc15a',rocks:'#d8abff',cracks:'#ff7774',dustCells:'#67e5b2'};
+
+// No generated trajectory or object: each marker maps to a decoded record.
+export function frozenSlice(scene,data,frames,height){
+  const layer=new T.Group(), counts={sparks:0,segments:0,rocks:0,cracks:0,dustCells:0};
+  const points={bolts:[],sparks:[],rocks:[],dust:[]}, strokes={bolts:[],velocity:[],cracks:[],axes:[]};
+  const densities=[],time=[];
+  const add3=(array,p)=>array.push(...p), line=(array,a,b)=>array.push(...a,...b);
+  const point=new T.Vector3(),dir=new T.Vector3(),quat=new T.Quaternion();
+  const glyphs=[];
+  const scale=height/1080;
+  function addLines(rows,color,width,opacity){
+    if(!rows.length)return;
+    const g=new LineSegmentsGeometry().setPositions(rows);
+    const m=new LineMaterial({color,linewidth:width*scale,transparent:true,opacity,depthWrite:false,toneMapped:false});
+    glyphs.push(next=>{m.linewidth=width*next/1080;});
+    const o=new LineSegments2(g,m);o.layers.set(2);o.frustumCulled=false;layer.add(o);
+  }
+  function addPoints(rows,color,size,opacity,density=null){
+    if(!rows.length)return;
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(rows,3));
+    if(density)g.setAttribute('density',new T.Float32BufferAttribute(density,1));
+    const m=new T.ShaderMaterial({transparent:true,depthWrite:false,toneMapped:false,
+      uniforms:{ink:{value:new T.Color(color)},size:{value:size*scale},opacity:{value:opacity}},
+      vertexShader:`${density?'attribute float density;':''}uniform float size;varying float d;
+        void main(){d=${density?'sqrt(density)':'1.'};gl_PointSize=size*(.72+.28*d);
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:`uniform vec3 ink;uniform float opacity;varying float d;void main(){
+        float a=1.-smoothstep(.32,.5,length(gl_PointCoord-.5));
+        gl_FragColor=vec4(ink,a*opacity*(.39+.61*d));}`});
+    glyphs.push(next=>{m.uniforms.size.value=size*next/1080;});
+    const o=new T.Points(g,m);o.layers.set(2);o.frustumCulled=false;layer.add(o);
+  }
+  for(let i=0;i<frames.length;i++){
+    const f=frames[i];if(!f)continue;
+    const {asset,entry}=data[i],d=asset.d;
+    time.push({id:entry.id,tick:entry.sourceTick??f.tick,offset:entry.offset,stepHz:entry.sourceStepHz??asset.meta.stepHz,sha256:entry.sha256});
+    for(let j=0;j<f.nh;j++){
+      const o=f.heads+j*40,p=vec(d,o+8),v=vec(d,o+20);counts.sparks++;
+      add3(points.sparks,p);line(strokes.velocity,p,p.map((value,axis)=>value+v[axis]*.070));
+    }
+    for(const path of f.paths){
+      const type=asset.meta.blocks[path.block].type;
+      if(type!=='arcTree'&&type!=='trace')continue;
+      counts[type==='arcTree'?'segments':'cracks']+=path.count-1;
+      const lines=type==='arcTree'?strokes.bolts:strokes.cracks;
+      let prev;
+      for(let j=0;j<path.count;j++){
+        const p=vec(d,path.o+j*20);
+        if(type==='arcTree')add3(points.bolts,p);
+        if(prev)line(lines,prev,p);prev=p;
+      }
+    }
+    for(let j=0;j<f.nr;j++){
+      const o=f.rigid+j*56,p=vec(d,o+8),scale=f32(d,o+48);
+      quat.fromArray([f32(d,o+32),f32(d,o+36),f32(d,o+40),f32(d,o+44)]);
+      counts.rocks++;add3(points.rocks,p);point.set(...p);
+      for(let axis=0;axis<3;axis++){
+        dir.set(0,0,0).setComponent(axis,scale*(.95-.16*axis)).applyQuaternion(quat).add(point);
+        line(strokes.axes,p,dir.toArray());
+      }
+    }
+    if(asset.volume&&f.data){
+      const {origin,size:[nx,ny],cell}=asset.volume;
+      for(let j=0;j<f.data.length/2;j++){
+        const density=f.data[j*2]/65535;
+        if(density<.0625)continue;
+        const x=j%nx,y=Math.floor(j/nx)%ny,z=Math.floor(j/(nx*ny));
+        points.dust.push(origin[0]+(x+.5)*cell,origin[1]+(y+.5)*cell,origin[2]+(z+.5)*cell);
+        densities.push(density);counts.dustCells++;
+      }
+    }
+  }
+  addPoints(points.dust,palette.dustCells,7,.28,densities);
+  addLines(strokes.bolts,palette.segments,6.0,.91);addPoints(points.bolts,palette.segments,7.3,.90);
+  addLines(strokes.velocity,palette.sparks,3.2,.72);addPoints(points.sparks,palette.sparks,7.0,.90);
+  addLines(strokes.cracks,palette.cracks,4.5,.88);
+  addLines(strokes.axes,palette.rocks,4.2,.91);addPoints(points.rocks,palette.rocks,11,.96);
+  layer.visible=false;scene.add(layer);
+  return {layer,counts,time,resize:next=>glyphs.forEach(resize=>resize(next)),dustThreshold:.0625,velocityVectorSeconds:.070};
+}

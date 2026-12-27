@@ -1,0 +1,7 @@
+# Tiger Hammer: anatomy of the impact
+
+This is a standalone showcase at `/tiger-hammer-vfx/`; it is not a new entry in the model gallery. From the repo root, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` and open `http://127.0.0.1:8000/tiger-hammer-vfx/`. Use an up-to-date browser with WebGL 2. No third-party network requests are made while running the viewer.
+
+Use **Show component** to isolate one element and see the code, parameters and matching v2/v3 record counts at its evidence tick. **Raw data** shows the full, exactly decoded frozen sample. Standard playback uses lower-resolution volume fields; particles, paths and rigid transforms are unchanged. This viewer does not run the simulation. The model and scene are the img2threejs team's work; MiniMax M4 wrote the engine. Engine source hash: `8447e45c4e1ec852b4fb4bdffc32b82e496bfae51aebe522d93c7c3656917071`. See `tiger-hammer/source.json` for model provenance and [`CREDITS.md`](../../public/tiger-hammer-vfx/CREDITS.md) for media credits.
+
+The Vite main site copies `public/` as-is. To update the self-contained viewer bundle from these sources, run `npm ci` and `npm run bundle` in this directory; its renderer version is pinned independently from the gallery. Update page markup at `public/tiger-hammer-vfx/index.html`. The two versioned `.vfx.gz` packs and manifest are offline exports, not JS or executable content. Replace them atomically; do not hand-edit the binary data or the generated inspector receipts. The raw sample stays independent of the presentation pack.
