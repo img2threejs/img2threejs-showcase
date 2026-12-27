@@ -49,7 +49,7 @@ void main(){
     if(i>=steps||trans<.012)break;
     vec3 p=eye+dir*(lo+(float(i)+phase)*dt);vec2 den=sampleField(p);
     vec3 margin=min(p-boxMin,boxMax-p);
-    float edge=.35*cell;
+    float edge=2.1*cell;
     float d=den.x*smoothstep(0.,edge,min(margin.x,min(margin.y,margin.z))), t=den.y;
     if(d<.0017&&t<.025)continue;
     float shadow=0.;
@@ -61,12 +61,13 @@ void main(){
     vec4 c=curve(type==2.?d:t);
     float sigma=pow(max(0.,d-(type==2. ? .029 : .013)),type==2.?1.49:1.38);
     float smokeA=1.-exp(-extinction*sigma*c.a*dt);
-    vec3 lit=tint*(.046+.93*shade)+hue*(.015+.11*shade)*pow(d,.6);
+    vec3 lit=tint*(.047+.55*shade)+hue*(.013+.07*shade)*pow(d,.6);
     if(type==2.)lit*=mix(1.15,.49,smoothstep(.14,.79,d));
     for(int l=0;l<3;l++){
       vec3 delta=lampPos[l]-p;
-      float localDepth=sampleField(clamp(p+.30*delta,boxMin,boxMax)).x;
-      lit+=lampRgb[l]*exp(-localDepth*cell*extinction*3.5)/(.29+dot(delta,delta)*11.);
+      float localDepth=.62*sampleField(clamp(p+.23*delta,boxMin,boxMax)).x+
+        .38*sampleField(clamp(p+.53*delta,boxMin,boxMax)).x;
+      lit+=lampRgb[l]*exp(-localDepth*cell*extinction*2.7)/(.23+dot(delta,delta)*8.);
     }
     vec3 plume=lit*smokeA;
     if(type==0.){
@@ -113,7 +114,7 @@ export class Volume {
     const pos=this.u.lampPos.value,rgb=this.u.lampRgb.value;
     for(let i=0;i<3;i++){
       const l=lamps[i];
-      if(l){pos[i].copy(l.p);rgb[i].set(l.c.r,l.c.g*.79,l.c.b*.50).multiplyScalar(l.e*.021);}
+      if(l){pos[i].copy(l.p);rgb[i].set(l.c.r,l.c.g,l.c.b).multiplyScalar(l.e*(l.impact?.042:.016));}
       else rgb[i].set(0,0,0);
     }
   }

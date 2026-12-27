@@ -10,7 +10,7 @@ import {decode,sample} from './motion.js';
 import {fetchPack} from './packed.js';
 import {Presentation} from './fx.js';
 import {frozenSlice,palette} from './raw.js';
-import {loadImpact,impactFrame,traceHeight} from './impact-view.js';
+import {loadImpact,impactFrame} from './impact-view.js';
 import timing from './timing.json';
 import engine from './engine-id.json';
 
@@ -49,7 +49,7 @@ function makeStage(){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(36,w/h,.035,80);
   const shell=new T.Mesh(new T.SphereGeometry(1,36,24),new T.MeshBasicMaterial({color:0x8ed2fe,wireframe:true,transparent:true,opacity:.32,depthWrite:false}));
   shell.visible=false;shell.layers.set(1);scene.add(shell);
-  const {key,skyFlash,stageRes,setGround,floorY}=studio(renderer,scene,weapon,set.floor,impactModel.grid);
+  const litStage=studio(renderer,scene,weapon,set.floor,impactModel.grid);
   const depth=new T.WebGLRenderTarget(w,h,{depthBuffer:true,depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)});
   const size=new T.Vector2(w,h),clipToWorld=new T.Matrix4();
   const shockUniform={value:0},shockVectors=Array.from({length:4},()=>new T.Vector4()),shockPower=new Float32Array(4);
@@ -64,7 +64,7 @@ function makeStage(){
   // ShaderPass clones values; reference the bound uniforms, not the setup object.
   const shock=composer.passes[1].uniforms;
   const bloom=new UnrealBloomPass(size,.19,.33,1.73);composer.addPass(bloom);composer.addPass(new OutputPass());
-  return {renderer,scene,camera,key,skyFlash,stageRes,setGround,floorY,depth,size,clipToWorld,composer,bloom,shell,
+  return {renderer,scene,camera,...litStage,impactMark:impactModel.entry.mark,depth,size,clipToWorld,composer,bloom,shell,
     shockUniform:shock.count,shockVectors:shock.waves.value,shockPower:shock.power.value,shockAspect:shock.aspect};
 }
 const stage=makeStage(),rig=createRig(weapon,stage.scene,stage.camera);
@@ -122,7 +122,7 @@ function draw(t,enabled=true,control){
       const age=t-c.t;
       if(age>=0){
         shake+=(i===0?.104:i===1?.078:.052)*Math.sin(age*39)*Math.exp(-9.5*age);
-        flashClock=Math.max(flashClock,ss(-.004,.034,age)*Math.exp(-6.25*age));
+        flashClock=Math.max(flashClock,[1.13,1.22,.78][i]*ss(-.016,.038,age)*Math.exp(-4.7*age));
       }
     }
     const drawAway=.083*ss(2.87,3.19,t)-.114*ss(5.1,11.4,t);
@@ -133,17 +133,17 @@ function draw(t,enabled=true,control){
   }
   camera.updateMatrixWorld(true);
   const stop=ss(2.84,2.97,t)*(1-ss(3.13,3.22,t));
-  key.intensity=1.146*(1-.57*stop);
-  // Photographic response to the authored contact cues; never light from invented particles.
-  renderer.toneMappingExposure=1-.18*stop-.19*flashClock;
-  stage.bloom.strength=.19+.093*flashClock;
+  key.intensity=1.037*(1-.71*stop);
+  // Exposure opens on the impact, then recovers with the authored flash envelope.
+  renderer.toneMappingExposure=.88-.26*stop+.115*flashClock+.16*ss(6.15,11.4,t);
+  stage.bloom.strength=.195+.24*flashClock;
+  stage.bloom.threshold=1.60-.16*flashClock;
   key.target.position.set(Math.max(0,camera.position.x)*.27,0,0);key.target.updateMatrixWorld(true);
   const active=enabled&&fx,frames=getFrames(sim),native=impactFrame(impactModel,sim);
-  const reveal=active&&!isolated?(control?.raw?1:ss(freeze+.036,freeze+.18,t)*(1-ss(thaw-.20,thaw-.035,t))):0;
+  const reveal=active&&!isolated?(control?.raw?1:ss(freeze+.18,freeze+.28,t)*(1-ss(thaw-.18,thaw-.09,t))):0;
   const renderLook=!(control?.raw&&active);
   stage.setGround(active&&(!isolated||isolated==='trace')?native:null);
-  const displaced=native?(x,z)=>traceHeight(impactModel.grid,native.heights,x,z):null;
-  const facts=fx?.at(frames,Boolean(active&&renderLook),isolated,native,displaced)??{};
+  const facts=fx?.at(frames,Boolean(active&&renderLook),isolated,native,flashClock)??{};
   stage.shell.visible=false;
   if(isolated==='shock')for(const [i,f] of frames.entries()){
     if(!f?.ns)continue;
@@ -161,12 +161,16 @@ function draw(t,enabled=true,control){
   }else {ctx.fillStyle='#07090f';ctx.fillRect(0,0,ow,oh);}
   if(reveal>0&&raw){
     fx.at(frames,false);raw.layer.visible=true;camera.layers.set(0);camera.layers.enable(2);
-    const env=scene.environmentIntensity;
-    scene.environmentIntensity=env*.48;key.intensity*=.43;composer.render();
+    const env=scene.environmentIntensity,glow=stage.bloom.strength;
+    const fullProof=Boolean(control?.raw);
+    raw.boltsOnly(!fullProof);
+    stage.bloom.strength=.075;
+    scene.environmentIntensity=env*.66;key.intensity*=.65;composer.render();
     ctx.globalAlpha=reveal;ctx.drawImage(renderer.domElement,0,0,ow,oh);ctx.globalAlpha=1;
-    scene.environmentIntensity=env;key.intensity/=.43;raw.layer.visible=false;
+    scene.environmentIntensity=env;key.intensity/=.65;stage.bloom.strength=glow;raw.layer.visible=false;
     const {sparks,segments,rocks,cracks,dustCells}=raw.counts;
-    caption('Every spark, bolt and rock is computed',[
+    if(!fullProof)caption('Baked lightning',[[ 'segments',segments,'segments' ]],reveal);
+    else caption('Frozen engine sample',[
       ['sparks',sparks,'sparks'],['segments',segments,'bolt seg.'],['rocks',rocks,'rocks'],
       ['cracks',cracks,'crack seg.'],['dustCells',dustCells,'dust cells'],
     ],reveal);

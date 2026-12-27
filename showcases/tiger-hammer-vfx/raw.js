@@ -13,7 +13,7 @@ export function frozenSlice(scene,data,frames,height,native,floor){
   const densities=[],time=[];
   const add3=(array,p)=>array.push(...p), line=(array,a,b)=>array.push(...a,...b);
   const point=new T.Vector3(),dir=new T.Vector3(),quat=new T.Quaternion();
-  const glyphs=[];
+  const glyphs=[],boltObjects=[];
   const scale=height/1080;
   function addLines(rows,color,width,opacity){
     if(!rows.length)return;
@@ -21,6 +21,7 @@ export function frozenSlice(scene,data,frames,height,native,floor){
     const m=new LineMaterial({color,linewidth:width*scale,transparent:true,opacity,depthWrite:false,toneMapped:false});
     glyphs.push(next=>{m.linewidth=width*next/1080;});
     const o=new LineSegments2(g,m);o.layers.set(2);o.frustumCulled=false;layer.add(o);
+    if(rows===strokes.bolts)boltObjects.push(o);
   }
   function addPoints(rows,color,size,opacity,density=null){
     if(!rows.length)return;
@@ -36,6 +37,7 @@ export function frozenSlice(scene,data,frames,height,native,floor){
         gl_FragColor=vec4(ink,a*opacity*(.39+.61*d));}`});
     glyphs.push(next=>{m.uniforms.size.value=size*next/1080;});
     const o=new T.Points(g,m);o.layers.set(2);o.frustumCulled=false;layer.add(o);
+    if(rows===points.bolts)boltObjects.push(o);
   }
   for(let i=0;i<frames.length;i++){
     const f=frames[i];if(!f)continue;
@@ -101,5 +103,7 @@ export function frozenSlice(scene,data,frames,height,native,floor){
   addLines(strokes.cracks,palette.cracks,4.5,.88);
   addLines(strokes.axes,palette.rocks,4.2,.91);addPoints(points.rocks,palette.rocks,11,.96);
   layer.visible=false;scene.add(layer);
-  return {layer,counts,time,resize:next=>glyphs.forEach(resize=>resize(next)),dustThreshold:.0625,velocityVectorSeconds:.070};
+  return {layer,counts,time,resize:next=>glyphs.forEach(resize=>resize(next)),
+    boltsOnly:on=>layer.children.forEach(o=>{o.visible=!on||boltObjects.includes(o);}),
+    dustThreshold:.0625,velocityVectorSeconds:.070};
 }

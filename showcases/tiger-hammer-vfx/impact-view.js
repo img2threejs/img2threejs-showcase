@@ -49,19 +49,29 @@ export function createImpactGround(scene,floorY,material,grid){
     const mesh=new T.Mesh(g,material);mesh.receiveShadow=true;scene.add(mesh);return mesh;
   };
   make(floor,tri);
-  const p=new Float32Array(nx*nz*3),idx=[];
-  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
-    const k=j*nx+i;p.set([left+i*cell,floorY,near+j*cell],k*3);
-    if(i<nx-1&&j<nz-1)idx.push(k,k+nx,k+1,k+1,k+nx,k+nx+1);
+  // Tessellate the heightfield for surface relief. The collider and raw proof stay unchanged.
+  const ix=2*(nx-1)+1,iz=2*(nz-1)+1;
+  const p=new Float32Array(ix*iz*3),idx=[],roughness=new Float32Array(ix*iz);
+  for(let j=0;j<iz;j++)for(let i=0;i<ix;i++){
+    const k=j*ix+i,x=left+i*cell*.5,z=near+j*cell*.5;
+    p.set([x,floorY,z],k*3);
+    const warp=.82*Math.sin(23.1*x-13.4*z)+.66*Math.cos(25.7*z+18.4*x);
+    const plate=Math.tanh(2.6*(.65*Math.sin(52*x+27*z+warp)+.55*Math.cos(44*z-36*x+1.9*warp)));
+    roughness[k]=.64*plate+.23*Math.sin(111*x+61*z+warp)+.13*Math.cos(72*x-87*z);
+    if(i<ix-1&&j<iz-1)idx.push(k,k+ix,k+1,k+1,k+ix,k+ix+1);
   }
   const mesh=make(p,idx),g=mesh.geometry,pos=g.attributes.position;
   pos.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;
   let previous;
   return frame=>{
     const h=frame?.heights;
-    if(h===previous)return;
+    if(h===previous||h&&previous&&h.every((n,i)=>n===previous[i]))return;
     previous=h;
-    for(let i=0;i<pos.count;i++)pos.setY(i,floorY+(h?.[i]??0));
+    for(let i=0;i<pos.count;i++){
+      const y=traceHeight(grid,h,pos.getX(i),pos.getZ(i));
+      const fracture=Math.min(.026,Math.abs(y)*.48)*roughness[i];
+      pos.setY(i,floorY+y+fracture);
+    }
     pos.needsUpdate=true;g.computeVertexNormals();
   };
 }

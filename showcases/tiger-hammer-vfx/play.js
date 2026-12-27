@@ -36,7 +36,7 @@ if(parts){
     if(selected){
       setRaw(false);
       const number=n=>Number(n).toLocaleString('en-US');
-      $('component-count').textContent=`At simulation tick ${selected.paired_tick}: v3 ${number(selected.v3_count)} → v4 ${number(selected.v4_count)}. ${selected.explanation}`;
+      $('component-count').textContent=`At simulation tick ${selected.paired_tick}: v4 ${number(selected.v4_count)} → v5 ${number(selected.v5_count)}. ${selected.explanation}`;
       $('component-code').textContent=`${selected.path}:${selected.lines.join(', ')}`;
       $('component-formula').textContent=selected.code.join('\n');
       $('component-values').textContent=selected.parameters;

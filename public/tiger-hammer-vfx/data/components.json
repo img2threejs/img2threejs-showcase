@@ -6,7 +6,7 @@
   "parts": {
     "arcTree": {
       "component": "Lightning",
-      "sha256": "961993a1808b70c6869decb234578fa8ae2f4b7b7065556566ef30e1050cddc3",
+      "sha256": "c43678ba13e4f994142f9ee4f29b4c4210e64bf90a06b42a66521189a1c3559a",
       "id": "native-impact",
       "path": "forge/effects/vfx4_engine.py",
       "lines": [
@@ -23,8 +23,8 @@
       ],
       "parameters": "Sky root: 64 segments \u00b7 3 levels \u00b7 3 forks / parent",
       "explanation": "Each fork grows from its parent, with a thinner, tapered profile.",
-      "v3_count": 1728,
       "v4_count": 1599,
+      "v5_count": 1818,
       "paired_tick": 113,
       "output_first": 0
     },
@@ -45,8 +45,8 @@
       ],
       "parameters": "Birth v [-2.92, 0.37, 1.13] H/s \u00b7 life 28 ticks \u00b7 rate 0/s",
       "explanation": "Acceleration and drag update both velocity and position each step.",
-      "v3_count": 803,
       "v4_count": 803,
+      "v5_count": 803,
       "paired_tick": 108,
       "output_first": 114
     },
@@ -65,14 +65,14 @@
       ],
       "parameters": "Birth v [-0.32, 0.52, -0.32] H/s \u00b7 life 56 ticks \u00b7 rate 62/s",
       "explanation": "Emit between ticks and remove each ember when its lifetime expires.",
-      "v3_count": 143,
       "v4_count": 143,
+      "v5_count": 143,
       "paired_tick": 113,
       "output_first": 228
     },
     "rock": {
       "component": "Rock fragments",
-      "sha256": "961993a1808b70c6869decb234578fa8ae2f4b7b7065556566ef30e1050cddc3",
+      "sha256": "c43678ba13e4f994142f9ee4f29b4c4210e64bf90a06b42a66521189a1c3559a",
       "id": "native-impact",
       "path": "forge/effects/vfx4_engine.py",
       "lines": [
@@ -89,14 +89,14 @@
       ],
       "parameters": "e 0.34 \u00b7 break at 1.48 H/s \u00b7 1 chip generation",
       "explanation": "Contact exchanges momentum; hard floor hits split mass into chips.",
-      "v3_count": 224,
       "v4_count": 93,
+      "v5_count": 93,
       "paired_tick": 113,
       "output_first": 342
     },
     "brick": {
       "component": "Bricks / slabs",
-      "sha256": "961993a1808b70c6869decb234578fa8ae2f4b7b7065556566ef30e1050cddc3",
+      "sha256": "c43678ba13e4f994142f9ee4f29b4c4210e64bf90a06b42a66521189a1c3559a",
       "id": "native-impact",
       "path": "forge/effects/vfx4_engine.py",
       "lines": [
@@ -113,8 +113,8 @@
       ],
       "parameters": "Kick 1.17 H/s \u00b7 lift 1.38 H/s \u00b7 slab radii 0.034\u20130.068 H",
       "explanation": "Kick the slabs downrange, then integrate and normalize their rotation.",
-      "v3_count": 49,
       "v4_count": 34,
+      "v5_count": 34,
       "paired_tick": 113,
       "output_first": 456
     },
@@ -135,8 +135,8 @@
       ],
       "parameters": "[27, 43, 29] cells \u00b7 buoyancy 0.94 \u00b7 decay 0.87/s",
       "explanation": "Advect and decay density; heat adds upward flow before pressure projection.",
-      "v3_count": 3775,
       "v4_count": 4175,
+      "v5_count": 4175,
       "paired_tick": 122,
       "output_first": 570
     },
@@ -155,14 +155,14 @@
       ],
       "parameters": "[40, 18, 36] cells \u00b7 source \u03c3 0.037 H \u00b7 density 14.43/s",
       "explanation": "A soft source adds density fastest at its centre, then rolls outward in the flow.",
-      "v3_count": 8850,
       "v4_count": 8223,
+      "v5_count": 8877,
       "paired_tick": 121,
       "output_first": 684
     },
     "trace": {
       "component": "Cracks",
-      "sha256": "4ce72e7f55d945600cc89fb1f3c092435c1cfe7c5276ab756d298a0579121ee4",
+      "sha256": "842cef186c28eca77a6a551881cc9da04fb99bec4760163f7fae117eebb680aa",
       "id": "radial-faults-1",
       "path": "forge/effects/vfx3_engine.py",
       "lines": [
@@ -177,8 +177,8 @@
       ],
       "parameters": "Reveal in 7 ticks \u00b7 0.067 H base width \u00b7 5 cool keys",
       "explanation": "At each point, use time since reveal to cool colour and change width.",
-      "v3_count": 793,
       "v4_count": 793,
+      "v5_count": 793,
       "paired_tick": 113,
       "output_first": 798
     },
@@ -199,8 +199,8 @@
       ],
       "parameters": "Speed 2.66 H/s \u00b7 shell 0.078 H \u00b7 impulse 1.19 H/s",
       "explanation": "The expanding shell applies one outward impulse as it crosses a particle.",
-      "v3_count": 1,
       "v4_count": 1,
+      "v5_count": 1,
       "paired_tick": 105,
       "output_first": 912
     }
