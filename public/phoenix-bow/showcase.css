@@ -1,14 +1,108 @@
-:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#131014;color:#f5eee4}
-*{box-sizing:border-box}body{margin:0}main{max-width:76rem;margin:auto;padding:clamp(1rem,4vw,3.25rem)}
-header{display:grid;gap:clamp(1.45rem,3vw,2.25rem)}.back,footer a{color:#edbd80;text-underline-offset:.22em}
-a:focus-visible,button:focus-visible,video:focus-visible{outline:2px solid #fcd9a6;outline-offset:4px}
-h1{font-size:clamp(2.4rem,6.2vw,4.6rem);line-height:1.02;letter-spacing:-.035em;margin:0;color:#f5eee4}
-p{margin:.6rem 0 0;color:#dbccbd}.intro p{max-width:62ch}.modes{display:flex;gap:.55rem;flex-wrap:wrap;margin:1.5rem 0 .65rem}
-button{font:inherit;font-weight:650;min-height:44px;cursor:pointer;padding:.48rem 1rem;border:1px solid #a67848;border-radius:8px;background:#2d231f;color:#ffe5be}
-button[aria-pressed=true]{background:#e2b471;color:#281708;border-color:#e2b471}button:hover{filter:brightness(1.12)}
-.screen{background:#1b1b1d;border-radius:12px;overflow:hidden;width:100%;aspect-ratio:16/9;min-height:0;position:relative}
-#film,#scene,#scene iframe{display:block;width:100%;height:100%;border:0}#film,#scene{position:absolute;inset:0}#film{object-fit:contain}#film[hidden],#scene[hidden]{display:none}
-.screen:has(#scene:not([hidden])){min-height:290px}#screen-status{font-size:.875rem;color:#d2bb9f;min-height:1.5em}
-footer{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin-top:1.6rem}
-@media(max-width:400px){main{padding-inline:1rem}button{padding-inline:.7rem}.modes{margin-top:1.2rem}}
-@media(orientation:landscape) and (max-height:500px){header{gap:.8rem}.screen{max-height:68vh}.screen:has(#scene:not([hidden])){min-height:245px}}
+:root {
+  color-scheme: dark;
+  font: 16px/1.5 system-ui, sans-serif;
+  background: #1b1b1e;
+  color: #ffe2b0;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
+#stage { position: fixed; inset: 0 }
+#stage canvas { display: block; touch-action: none }
+.probe .viewer-ui { display: none }
+
+.viewer-ui { position: fixed; z-index: 1 }
+.toolbar {
+  inset: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto max(12px, env(safe-area-inset-left));
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+.toolbar > * { pointer-events: auto }
+.back { margin-inline-end: auto }
+.control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px clamp(10px, 2vw, 18px);
+  color: inherit;
+  background: #2a1a12f5;
+  border: 1px solid #b78240;
+  border-radius: 999px;
+  font: 600 14px/1.15 system-ui, sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .control:not(:disabled):hover { background: #4a2814 }
+}
+a:focus-visible, button:focus-visible { outline: 2px solid #ffcf84; outline-offset: 2px }
+.control:disabled { opacity: .55; cursor: default }
+.icon { width: 44px; padding: 0 }
+.icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.icon:not([aria-pressed="true"]) .collapse, .icon[aria-pressed="true"] .expand { display: none }
+
+.action-dock {
+  inset: auto max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  text-align: center;
+  pointer-events: none;
+}
+#bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 4px }
+#bar button { pointer-events: auto }
+.viewer-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 999px;
+  padding-inline: 10px;
+  background: #1b1b1edb;
+  font-size: 13px;
+}
+.viewer-note a { display: inline-grid; align-items: center; min-height: 44px; pointer-events: auto }
+a { color: inherit; text-underline-offset: .2em }
+.touch-hint { display: none }
+@media (pointer: coarse) {
+  .mouse-hint { display: none }
+  .touch-hint { display: inline }
+}
+
+.viewer-state {
+  inset: max(64px, calc(env(safe-area-inset-top) + 54px)) max(16px, env(safe-area-inset-right)) max(62px, calc(env(safe-area-inset-bottom) + 54px)) max(16px, env(safe-area-inset-left));
+  display: grid;
+  align-content: safe center;
+  justify-items: center;
+  overflow: auto;
+  text-align: center;
+}
+.viewer-state p { margin: 0 0 12px }
+#viewer-fallback img {
+  display: block;
+  width: min(100%, 520px);
+  height: auto;
+  max-height: 37vh;
+  object-fit: contain;
+  margin: 0 auto 12px;
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+/* Leave the full height of the bow visible between the controls. */
+@media (min-aspect-ratio: 6/5) {
+  .action-dock { text-align: left }
+  #bar {
+    position: fixed;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    flex-direction: column;
+    margin: 0;
+  }
+  .viewer-note { padding-inline: 4px; gap: 16px }
+}
+@media (min-aspect-ratio: 6/5) and (max-width: 900px) {
+  #input-hint { display: none }
+}
+@media (max-width: 360px) {
+  #bar { gap: 4px }
+  #bar button { padding-inline: 8px; font-size: 13px }
+  .viewer-note { font-size: 12px }
+}
