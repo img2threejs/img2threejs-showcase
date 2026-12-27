@@ -1,0 +1,15 @@
+Phoenix Bow
+Original procedural Three.js bow, phoenix, animation and effects. The feather and horn maps use generated material specimens, baked into the viewer. The cover is rendered from the scene. No private reference image or raw sound recording is included.
+
+Sound effects only; no music or dialogue.
+Raptor calls: 1888software, red-tailed-hawk.wav and red-tailed-hawk-flying-away.wav, CC0 1.0. Cut, retimed, filtered and mixed for this film.
+https://freesound.org/people/1888software/sounds/575524/
+https://freesound.org/people/1888software/sounds/575525/
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Other effects rendered locally with Earshot 1.0.0, whose rendered designs are free to use. Catalogue: wind/open, fire/camp, door/creak, bow/shot, swish/stick, cloth/flag, wings/flap, fire/whoosh, broom/sweep, break/rock, step/gravel and bag/drop. Earshot attributes its public-domain recording inputs here:
+https://github.com/Leonxlnx/earshot#licence
+https://github.com/Leonxlnx/earshot/blob/main/earshot/data/resyn/CREDITS.md
+https://github.com/Leonxlnx/earshot/blob/main/earshot/data/textures/CREDITS.md
+
+Three.js is distributed under the MIT license; see three-license.txt.

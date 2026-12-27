@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Explore the Phoenix Bow in a continuous 360-degree film with sound and an interactive 3D model.">
+<title>Phoenix Bow | img2threejs</title>
+<link rel="stylesheet" href="showcase.css">
+<script type="module" src="showcase.js"></script>
+</head>
+<body>
+<main>
+<header>
+  <a class="back" href="../">All showcases</a>
+  <div class="intro"><h1>Phoenix Bow</h1><p>A full-circle view of the bow, from feather inlay to amber core. Then watch it release the phoenix.</p></div>
+</header>
+<div class="modes" role="group" aria-label="Showcase mode">
+  <button id="watch" type="button" aria-controls="film" aria-pressed="true">Play with sound</button>
+  <button id="inspect" type="button" aria-controls="scene" aria-pressed="false">Inspect in 3D</button>
+</div>
+<div class="screen">
+  <video id="film" controls playsinline preload="none" poster="../references/phoenix-bow.webp" aria-label="Phoenix Bow film with sound">
+    <!-- Keep the full-resolution asset outside Pages' 1 GB artifact. -->
+    <source src="https://raw.githubusercontent.com/img2threejs/img2threejs-showcase/main/showcases/phoenix-bow/media/preview-v5-sound.mp4" type="video/mp4">
+  </video>
+  <div id="scene" hidden></div>
+</div>
+<p id="screen-status" role="status">42 s · Original sound design · No dialogue</p>
+<footer><a href="https://raw.githubusercontent.com/img2threejs/img2threejs-showcase/main/showcases/phoenix-bow/media/preview-v5-sound.mp4">Open full-resolution film</a><a href="viewer.html">Open standalone viewer</a><a href="credits.txt">Credits</a></footer>
+</main>
+</body>
+</html>
