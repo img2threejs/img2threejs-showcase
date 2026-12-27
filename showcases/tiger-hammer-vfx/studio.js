@@ -19,7 +19,7 @@ vec3 storm(vec2 p,vec3 flash){
 const panels=[[14,3,0,8,4,0xfff4e6,4.2],[2.6,12,-9,1,5,0xdbe6ff,2.6],[2.6,11,9,2,3,0xffd9b0,2.3],
  [12,1.4,0,3,-10,0xd3dcf6,2.8],[12,2,0,-8,5,0xb08a70,.9],[5,5,-7,6,7,0xffffff,1.3],
  [3,9,8,0,-6,0xe2e6f4,1.6],[3,9,-8,0,-6,0xffe0c0,1.4],[11,8,2,1,12,0x8a8f9c,.62]];
-export function studio(renderer,scene,weapon,floorY,grid){
+export function studio(renderer,scene,weapon,floorY,grid,impactCenter){
   const env=new T.Scene(), skyFlash={value:new T.Vector3()};
   env.add(new T.Mesh(new T.SphereGeometry(20),new T.MeshBasicMaterial({color:0x14141a,side:T.BackSide})));
   for(const [w,h,x,y,z,c,i] of panels){const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({color:new T.Color(c).multiplyScalar(i),side:T.DoubleSide}));m.position.set(x,y,z);m.lookAt(0,0,0);env.add(m);}
@@ -78,7 +78,7 @@ export function studio(renderer,scene,weapon,floorY,grid){
         outgoingLight=mix(storm(q,flash),outgoingLight,exp(-max(0.,length(vViewPosition)-2.0)*1.41));
         #include <opaque_fragment>`);
   };
-  const setGround=grid?createImpactGround(scene,floorY,basalt,grid):null;
+  const setGround=grid?createImpactGround(scene,floorY,basalt,grid,impactCenter):null;
   if(!setGround){
     const mesh=new T.Mesh(new T.PlaneGeometry(400,400),basalt);
     mesh.rotation.x=-Math.PI/2;mesh.position.y=floorY;mesh.receiveShadow=true;scene.add(mesh);

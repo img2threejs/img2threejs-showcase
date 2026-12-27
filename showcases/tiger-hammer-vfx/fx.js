@@ -37,6 +37,20 @@ class Heads {
   show(){this.g.instanceCount=this.n;this.mesh.visible=this.n>0;for(const a of Object.values(this.g.attributes))a.needsUpdate=true;}
 }
 
+// One bounded Hermite midpoint per span. The curve still passes through every
+// baked knot, including branch attachments; Raw uses the untouched vertices.
+function roundLead(rows){
+  const arc=[];
+  for(let i=0;i<rows.length-1;i++){
+    const a=rows[i],b=rows[i+1],d=a.p.distanceTo(b.p);
+    const da=rows[Math.max(0,i-1)].p,db=rows[Math.min(rows.length-1,i+2)].p;
+    const bend=b.p.clone().sub(da).setLength(d*.09).addScaledVector(db.clone().sub(a.p).setLength(d*.09),-1);
+    const c=a.c&&a.c.map((v,j)=>(v+b.c[j])*.5);
+    arc.push(a,{p:a.p.clone().lerp(b.p,.5).add(bend),w:(a.w+b.w)*.5,c});
+  }
+  arc.push(rows.at(-1));return arc;
+}
+
 class Paths {
   constructor(scene,max){
     const geometry=new T.BufferGeometry();this.g=geometry;this.n=0;this.max=max;
@@ -59,7 +73,7 @@ class Paths {
     if(this.n>=this.max)throw Error('path renderer capacity');const a=this.g.attributes,i=this.n++;
     a.position.setXYZ(i,p.x,p.y,p.z);a.pigment.setXYZW(i,...c);a.crossR.setX(i,edge);
   }
-  line(d,paths,kind,camera){
+  line(d,paths,kind,camera,roundCorners=false){
     const rows=[];
     for(const path of paths)for(let i=rows.length?1:0;i<path.count;i++){
       const o=path.o+i*20,c=color(d,o+16),f=i/(path.count-1);
@@ -69,13 +83,14 @@ class Paths {
       if(fork)c[3]*=.92*(1-.70*f)*T.MathUtils.smoothstep(c[3],.036+.40*f,.23+.57*f);
       rows.push({p:V(...vec(d,o)),c,w:w*(fork?.70*(1-.77*f):1)});
     }
-    const points=rows.map(({p,w,c},i)=>{
-      const a=rows[Math.max(0,i-1)].p,b=rows[Math.min(rows.length-1,i+1)].p;
+    const curved=roundCorners?roundLead(rows):rows;
+    const points=curved.map(({p,w,c},i)=>{
+      const a=curved[Math.max(0,i-1)].p,b=curved[Math.min(curved.length-1,i+1)].p;
       view.copy(camera.position).sub(p);
       tan.copy(b).sub(a);side.crossVectors(view,tan);
       if(side.lengthSq()<1e-12)side.set(0,1,0);
       // Cross-section shading follows the exported centerline; the trunk is widest at the contact.
-      const u=i/Math.max(1,rows.length-1), profile=paths.length>1&&kind==='arcTree'?
+      const u=i/Math.max(1,curved.length-1), profile=paths.length>1&&kind==='arcTree'?
         (.84-.43*u)+.18*Math.sin(u*22.5)+.21*Math.exp(-u*18):1;
       const width=w*(kind==='arcTree'?Math.min(1,.013/Math.max(w,.0001)):1);
       side.normalize().multiplyScalar(half(width*Math.max(.38,profile),kind));
@@ -116,11 +131,13 @@ class Paths {
     }
   }
   nativeArc(path,camera,floor,tick){
-    const rows=path.vertices,scope=Math.pow(.61,path.depth);
+    const rounded=path.depth<=1&&tick>=18&&tick<=32;
+    const verts=path.vertices.map(([x,y,z,w])=>({p:V(x,y+floor,z),w}));
+    const rows=rounded?roundLead(verts):verts,scope=Math.pow(.61,path.depth);
     const shimmer=.87+.17*Math.sin(tick*6.43+path.id*.19)+.085*Math.cos(tick*17.3+path.id);
-    const points=rows.map(([x,y,z,w],i)=>{
-      const a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)], p=V(x,y+floor,z);
-      tan.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);view.copy(camera.position).sub(p);side.crossVectors(view,tan);
+    const points=rows.map(({p,w},i)=>{
+      const a=rows[Math.max(0,i-1)].p,b=rows[Math.min(rows.length-1,i+1)].p;
+      tan.copy(b).sub(a);view.copy(camera.position).sub(p);side.crossVectors(view,tan);
       if(side.lengthSq()<1e-12)side.set(0,1,0);
       const t=i/(rows.length-1),trunk=path.depth===0;
       const bend=.30+.70*Math.abs(Math.sin(t*18.2+path.id));
@@ -128,7 +145,7 @@ class Paths {
       const neck=(.88+.19*bend+1.0*knot)*(1-.25*t);
       side.normalize().multiplyScalar(w*neck*(trunk?1.30:path.depth===1?.77:.78));
       const alpha=(trunk?.98:.82*T.MathUtils.smoothstep(1-t,0,.29))*shimmer;
-      const power=(trunk?3.83:3.97*scope)*(.66+.63*knot+.23*bend);
+      const power=(trunk?3.32:3.77*scope)*(.58+.85*knot+.24*bend);
       const c=[1.29*power,.88*power,.44*power,alpha];
       return [p.clone().add(side),p.clone().sub(side),c];
     });
@@ -204,7 +221,7 @@ export class Presentation {
           energy+=power;where.addScaledVector(temp.set(...vec(d,o)),power);lightC.r+=c[0]*power;lightC.g+=c[1]*power;lightC.b+=c[2]*power;
         }
       }
-      for(const segments of chains.values())this.paths.line(d,segments,'arcTree',stage.camera);
+      for(const segments of chains.values())this.paths.line(d,segments,'arcTree',stage.camera,entry.id.startsWith('peak-crown-'));
       if(energy>0){
         where.multiplyScalar(1/energy);lightC.multiplyScalar(1/Math.max(lightC.r,lightC.g,lightC.b,1e-8));
         if(entry.lightAt)where.set(...entry.lightAt);
@@ -256,12 +273,12 @@ export class Presentation {
       if(!isolated&&impact.tick>=stage.impactMark.tick){
         const [x,z]=stage.impactMark.at;
         const age=(impact.tick-stage.impactMark.tick)/30;
-        const e=flash*3.35+.83*Math.exp(-age*.23),source=V(x-.13,floor+.131,z+.103);
+        const e=flash*2.12+.71*Math.exp(-age*.23),source=V(x-.14,floor+.116,z+.127);
         lamps.push({p:source,e,c:flash>.04?tungsten:lowHeat,impact:true,flash:flash>.04});
         const spot=stage.impactKey;
         spot.position.set(x-.52,floor+.62,z+.46);
         spot.target.position.set(x+.17,floor+.26,z-.13);
-        spot.intensity=flash*2.8;
+        spot.intensity=flash*1.72;
         if(flash>.025)spot.shadow.needsUpdate=true;
       }
       facts.nativeImpact={pieces:impact.bodies.length,arcs:impact.arcs.length,contacts:impact.contacts.length,tick:impact.tick};

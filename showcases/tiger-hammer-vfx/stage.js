@@ -49,7 +49,7 @@ function makeStage(){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(36,w/h,.035,80);
   const shell=new T.Mesh(new T.SphereGeometry(1,36,24),new T.MeshBasicMaterial({color:0x8ed2fe,wireframe:true,transparent:true,opacity:.32,depthWrite:false}));
   shell.visible=false;shell.layers.set(1);scene.add(shell);
-  const litStage=studio(renderer,scene,weapon,set.floor,impactModel.grid);
+  const litStage=studio(renderer,scene,weapon,set.floor,impactModel.grid,impactModel.entry.mark.at);
   const depth=new T.WebGLRenderTarget(w,h,{depthBuffer:true,depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)});
   const size=new T.Vector2(w,h),clipToWorld=new T.Matrix4();
   const shockUniform={value:0},shockVectors=Array.from({length:4},()=>new T.Vector4()),shockPower=new Float32Array(4);
@@ -135,15 +135,18 @@ function draw(t,enabled=true,control){
   const stop=ss(2.84,2.97,t)*(1-ss(3.13,3.22,t));
   key.intensity=1.037*(1-.71*stop);
   // Exposure opens on the impact, then recovers with the authored flash envelope.
-  renderer.toneMappingExposure=.88-.26*stop+.115*flashClock+.16*ss(6.15,11.4,t);
-  stage.bloom.strength=.195+.24*flashClock;
-  stage.bloom.threshold=1.60-.16*flashClock;
+  const hitAge=t-strikes[0].t;
+  const firstFlash=ss(-.013,.030,hitAge)*Math.exp(-Math.max(0,hitAge)*5);
+  const strikeExposure=flashClock*(1-.78*firstFlash);
+  renderer.toneMappingExposure=.88-.26*stop+.022*strikeExposure-.29*firstFlash+.16*ss(6.15,11.4,t);
+  stage.bloom.strength=.195+.14*strikeExposure;
+  stage.bloom.threshold=1.60+.32*firstFlash-.10*strikeExposure;
   key.target.position.set(Math.max(0,camera.position.x)*.27,0,0);key.target.updateMatrixWorld(true);
   const active=enabled&&fx,frames=getFrames(sim),native=impactFrame(impactModel,sim);
   const reveal=active&&!isolated?(control?.raw?1:ss(freeze+.18,freeze+.28,t)*(1-ss(thaw-.18,thaw-.09,t))):0;
   const renderLook=!(control?.raw&&active);
   stage.setGround(active&&(!isolated||isolated==='trace')?native:null);
-  const facts=fx?.at(frames,Boolean(active&&renderLook),isolated,native,flashClock)??{};
+  const facts=fx?.at(frames,Boolean(active&&renderLook),isolated,native,flashClock*(1-.58*firstFlash))??{};
   stage.shell.visible=false;
   if(isolated==='shock')for(const [i,f] of frames.entries()){
     if(!f?.ns)continue;
@@ -162,17 +165,14 @@ function draw(t,enabled=true,control){
   if(reveal>0&&raw){
     fx.at(frames,false);raw.layer.visible=true;camera.layers.set(0);camera.layers.enable(2);
     const env=scene.environmentIntensity,glow=stage.bloom.strength;
-    const fullProof=Boolean(control?.raw);
-    raw.boltsOnly(!fullProof);
-    stage.bloom.strength=.075;
+    stage.bloom.strength=.050;
     scene.environmentIntensity=env*.66;key.intensity*=.65;composer.render();
     ctx.globalAlpha=reveal;ctx.drawImage(renderer.domElement,0,0,ow,oh);ctx.globalAlpha=1;
     scene.environmentIntensity=env;key.intensity/=.65;stage.bloom.strength=glow;raw.layer.visible=false;
-    const {sparks,segments,rocks,cracks,dustCells}=raw.counts;
-    if(!fullProof)caption('Baked lightning',[[ 'segments',segments,'segments' ]],reveal);
-    else caption('Frozen engine sample',[
+    const {sparks,segments,rocks,cracks,dustCells,shocks}=raw.counts;
+    caption('Frozen engine sample',[
       ['sparks',sparks,'sparks'],['segments',segments,'bolt seg.'],['rocks',rocks,'rocks'],
-      ['cracks',cracks,'crack seg.'],['dustCells',dustCells,'dust cells'],
+      ['cracks',cracks,'crack seg.'],['dustCells',dustCells,'volume cells'],['shocks',shocks,'shock'],
     ],reveal);
   }
   const end=ss(timing.title[0],timing.title[0]+.36,t)*(1-ss(timing.title[1]-.40,timing.title[1]+.34,t));

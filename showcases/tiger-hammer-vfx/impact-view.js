@@ -1,4 +1,5 @@
 import * as T from 'three';
+import faults from './rim-faults.json';
 
 // Presentation bridge. No integration, collision, excavation, tessellation of arc paths, or motion here.
 export async function loadImpact(base,entry){
@@ -35,7 +36,26 @@ export function traceHeight(grid,h,x,z){
     h[k+nx+1]*(u+v-1)+h[k+nx]*(1-u)+h[k+1]*(1-v);
 }
 
-export function createImpactGround(scene,floorY,material,grid){
+// Set relief only: the engine still owns excavation, piece poses and contacts.
+export function rimRelief(x,z,y,center){
+  if(!y)return 0;
+  const dx=x-center[0],dz=z-center[1],r=Math.hypot(dx,dz),a=Math.atan2(dz,dx);
+  const collapse=Math.max(.07,.44+.32*Math.sin(a+.64)+.19*Math.cos(a*3-1.14));
+  const breach=Math.pow(Math.max(0,Math.cos(a-2.50)),5);
+  let cut=0;
+  for(const [angle,depth] of faults){
+    const bend=angle+.10*Math.sin(r*35+angle)+.032*Math.sin(r*67);
+    const fromFault=Math.atan2(Math.sin(a-bend),Math.cos(a-bend));
+    const valley=Math.exp(-Math.pow(fromFault*r/.042,2));
+    const span=T.MathUtils.smoothstep(r,.23,.42)*(1-T.MathUtils.smoothstep(r,.73,1.18));
+    cut=Math.max(cut,depth*valley*span);
+  }
+  const progress=Math.min(1,Math.abs(y)/.017);
+  const uneven=y<0 ? y*(1+.29*Math.sin(1.9*a+.5)+.15*Math.sin(a*3+1.4)) : y*collapse*(1-.87*breach);
+  return uneven-cut*progress;
+}
+
+export function createImpactGround(scene,floorY,material,grid,center){
   const [left,near]=grid.origin,[nx,nz]=grid.size,cell=grid.cell;
   const right=left+(nx-1)*cell,far=near+(nz-1)*cell;
   const xy=[-200,left,right,200], zz=[-200,near,far,200], floor=[],tri=[];
@@ -68,8 +88,9 @@ export function createImpactGround(scene,floorY,material,grid){
     if(h===previous||h&&previous&&h.every((n,i)=>n===previous[i]))return;
     previous=h;
     for(let i=0;i<pos.count;i++){
-      const y=traceHeight(grid,h,pos.getX(i),pos.getZ(i));
-      const fracture=Math.min(.026,Math.abs(y)*.48)*roughness[i];
+      const x=pos.getX(i),z=pos.getZ(i);
+      const y=rimRelief(x,z,traceHeight(grid,h,x,z),center);
+      const fracture=Math.min(.025,Math.abs(y)*.67)*roughness[i];
       pos.setY(i,floorY+y+fracture);
     }
     pos.needsUpdate=true;g.computeVertexNormals();
