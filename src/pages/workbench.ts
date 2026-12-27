@@ -218,7 +218,7 @@ export function renderWorkbench(
       updatedAt: '2026-12-27',
       title: 'Phoenix Bow',
       subjectClass: 'object',
-      blurb: 'Circle the engraved war bow, then follow its arrow as it becomes a phoenix. Watch the one-shot film with sound, or inspect the bow in interactive 3D.',
+      blurb: 'Orbit the engraved bow, zoom in on its feather inlay and amber core, then shoot an arrow or wake the phoenix spirit.',
       referenceImage: `${import.meta.env.BASE_URL}references/phoenix-bow.webp`,
       imageAlt: 'A crimson feathered bow with gold engravings and a glowing amber setting',
       imageLabel: 'Rendered scene',
@@ -228,7 +228,7 @@ export function renderWorkbench(
       generatedWith: 'Three.js',
       referenceLabel: 'Scene Preview',
       linkLabel: 'Explore Phoenix Bow',
-      viewLabel: 'Sound film and interactive 3D',
+      viewLabel: 'Interactive 3D on open',
     },
     {
       id: 'phoenix',
