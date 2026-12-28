@@ -106,7 +106,8 @@ export class Stage {
       new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }),
     );
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.5, 1.25));
+    // Squared, because the bloom pass used to apply its strength a second time when it blended.
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26 ** 2, 0.5, 1.25));
     this.composer.addPass(new OutputPass());
 
     this.controls = new OrbitControls(this.camera, canvas);
