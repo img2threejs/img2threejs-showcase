@@ -56,7 +56,8 @@ export function renderSerpentKatana(mount: HTMLElement, id: string, current: () 
       const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
       let drawn = false;
       const built: Stage = new Stage(view.stage, { capture, reducedMotion }, {
-        change(shown, ended) { view.show(shown, ended); },
+        change(shown, ended, paused, serpent) { view.show(shown, ended, paused, serpent); },
+        time(clock) { view.time(clock); },
         frame() {
           if (drawn) return;
           drawn = true;
@@ -68,10 +69,18 @@ export function renderSerpentKatana(mount: HTMLElement, id: string, current: () 
         lost() { fail(new Error('The WebGL context was lost')); },
       });
       stage = built;
+      view.specs(built.counts);
       view.connect({
-        play: () => built.play(),
+        play: () => {
+          if (built.warmed) return built.play();
+          view.preparing();
+          // Let the label paint before the first run holds the page.
+          nextPaint().then(() => { if (stage === built) built.play(); });
+        },
         look: (name) => built.look(name),
         serpent: (on) => built.setSerpent(on),
+        pause: () => built.pause(),
+        resume: () => built.resume(),
       });
     }
 

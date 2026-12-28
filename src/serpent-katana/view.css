@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template: 1fr / 1fr;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   overflow: hidden;
   background: #050506;
   color: #eef2f8;
@@ -11,7 +11,6 @@
   letter-spacing: normal;
   text-align: left;
   --ice: #7fc0ff;
-  --glass: rgb(12 16 24 / 0.82);
   --line: rgb(190 215 255 / 0.18);
   --gap: max(16px, env(safe-area-inset-left));
 }
@@ -24,6 +23,7 @@
 #stage canvas:focus-visible { outline-offset: -3px; }
 
 button, #back {
+  min-width: 44px;
   min-height: 44px;
   padding: 0 16px;
   display: inline-flex;
@@ -47,57 +47,108 @@ button.main { border-color: transparent; background: var(--ice); color: #04121f;
 button.main:hover { background: #a8d5ff; }
 :focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 
-#back, #toggle {
-  position: absolute;
-  top: max(16px, env(safe-area-inset-top));
-  z-index: 2;
-  background: var(--glass);
-}
-#back { left: var(--gap); }
-#toggle { right: var(--gap); }
+.short { display: none; }
+/* Above the error message's backdrop: leaving must work when the study does not. */
+#back { position: relative; z-index: 2; }
 
+#stage, #caption, #panel, #dock { grid-column: 1; }
+#stage, #caption, #panel { grid-row: 1; }
+
+/* Every control has its place in a strip of its own, so none lies over the sword or the serpents. */
 #dock {
-  position: absolute;
-  left: 50%;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 10px var(--gap) max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: #0a0d14;
+}
+[inert] { opacity: 0.4; }
+/* Both modes share one cell, so the picture keeps its size when they change places. */
+#explorebar, #transport {
+  grid-area: 1 / 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  align-content: center;
   align-items: center;
-  gap: 8px 20px;
-  width: max-content;
-  max-width: calc(100% - 2 * var(--gap));
-  padding: 12px 16px 8px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--glass);
+  gap: 8px 16px;
+  min-width: 0;
 }
-#dock[inert] { opacity: 0.4; }
-#actions, #views { display: flex; gap: 8px; }
-#play { min-width: 160px; }
-#serpent { min-width: 160px; }
+#transport { gap: 8px; }
+:host(:not([data-watching])) #transport,
+:host([data-watching]) #explorebar { visibility: hidden; }
+:host([data-watching]) #stage canvas { cursor: default; }
+#views { display: flex; gap: 8px; }
 #views button { padding: 0 12px; }
-#credit { flex: 1 0 100%; margin: 0; text-align: center; color: #93a1b8; font-size: 12px; }
+/* Wide enough that the other label does not move its neighbours. */
+#play { min-width: 210px; }
+#serpent, #pause { min-width: 92px; }
+#serpent { min-width: 160px; }
+button:disabled { opacity: 0.45; cursor: default; }
+#timeline { display: flex; align-items: center; gap: 12px; flex: 0 1 520px; min-width: 0; }
+#progress {
+  flex: 1;
+  min-width: 80px;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--line);
+}
+#progress::-webkit-progress-bar { background: var(--line); }
+#progress::-webkit-progress-value { background: var(--ice); }
+#progress::-moz-progress-bar { background: var(--ice); }
+#time { color: #bfc9da; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#credit { margin: 0; text-align: center; color: #93a1b8; font-size: 12px; }
+
+#caption {
+  z-index: 1;
+  align-self: end;
+  justify-self: end;
+  margin: 0 5% 5% 0;
+  display: grid;
+  justify-items: end;
+  color: #f2e6d0;
+  font-family: 'Avenir Next', system-ui, sans-serif;
+  text-shadow: 0 1px 8px #000;
+  pointer-events: none;
+  opacity: 0;
+}
+#caption b { font-size: clamp(17px, 2.2vw, 42px); font-weight: 600; line-height: 1.2; }
+#caption span { font-size: clamp(11px, 1.15vw, 22px); font-weight: 400; opacity: 0.8; }
 
 #panel {
-  position: absolute;
-  top: calc(max(16px, env(safe-area-inset-top)) + 56px);
-  right: var(--gap);
-  bottom: 176px;
-  z-index: 1;
-  width: 330px;
+  z-index: 2;
+  justify-self: end;
+  width: min(360px, 100% - 2 * var(--gap));
+  min-height: 0;
+  margin: max(12px, env(safe-area-inset-top)) var(--gap) 12px;
   padding: 20px;
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: rgb(12 16 24 / 0.93);
+  background: rgb(12 16 24 / 0.94);
 }
 #panel h1 { margin: 0; font-size: 21px; line-height: 1.2; }
-#panel h2 { margin: 22px 0 8px; font-size: 15px; }
+#panel h2 { margin: 22px 0 8px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #93a1b8; }
 #panel p { margin: 8px 0 0; color: #bfc9da; }
-#panel a { display: inline-block; margin-top: 14px; color: var(--ice); text-underline-offset: 3px; }
+#panel ul { margin: 0; padding: 0; list-style: none; }
+#profile { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px !important; }
+#profile li { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
+/* The first badge is written as it should read. */
+#profile li + li { text-transform: capitalize; }
+#metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+#metrics div { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+#metrics dt { color: #93a1b8; font-size: 12px; }
+#metrics dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; }
+#panel p.note { font-size: 12px; color: #93a1b8; }
+#parts li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+#parts span { color: #bfc9da; font-size: 12px; font-variant-numeric: tabular-nums; }
+#panel a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; color: var(--ice); text-underline-offset: 3px; }
 
 #wait {
   position: absolute;
@@ -124,41 +175,49 @@ button.main:hover { background: #a8d5ff; }
 }
 @keyframes spin { to { transform: rotate(1turn); } }
 
-/* On phones, and on short screens too narrow for one row of controls, they sit under the picture instead of over it. */
-@media (max-width: 640px), (max-height: 480px) and (orientation: landscape) and (max-width: 739px) {
-  :host { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
-  #dock {
-    position: static;
-    width: auto;
-    max-width: none;
-    transform: none;
-    padding: 10px 12px max(8px, env(safe-area-inset-bottom));
-    border-width: 1px 0 0;
-    border-radius: 0;
-    background: #0a0d14;
-  }
-  #actions, #views { flex: 1 1 100%; }
-  #actions button { flex: 1; min-width: 0; }
-  #views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+/* Phones: the main action over a grid of views, then leaving, the serpent and the specs. */
+@media (max-width: 640px) {
+  :host { --gap: max(12px, env(safe-area-inset-left)); }
+  #explorebar { gap: 6px; }
+  #play { order: -2; flex: 1 1 100%; }
+  #views { order: -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; flex: 1 1 100%; }
   #views button { padding: 0 6px; }
-  #panel { left: var(--gap); bottom: 240px; width: auto; }
+  #back, #toggle { padding: 0 12px; }
+  #serpent { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
+  #back .long { display: none; }
+  #back .short { display: inline; }
+  #transport > button { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+  #timeline { order: -1; flex: 1 1 100%; }
 }
 
-/* Short landscape screens: compact controls that wrap, no credit line, and Notes over everything below the top buttons. */
+/* Short landscape screens: compact controls and no credit line. */
 @media (max-height: 480px) and (orientation: landscape) {
-  #dock { gap: 6px 8px; padding: 6px; bottom: max(8px, env(safe-area-inset-bottom)); }
-  #actions, #views { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: center; }
-  #actions button { flex: 0 1 auto; min-width: 0; padding: 0 10px; }
-  #views { gap: 2px; }
+  #dock { gap: 0; padding: 6px max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-bottom)); }
+  #explorebar { gap: 6px; }
+  #explorebar > :is(a, button) { flex: 0 1 auto; min-width: 44px; padding: 0 10px; }
+  /* Back stays first, also on the screens narrow enough for the phone rules. */
+  #play { order: 0; }
+  /* Below the other controls, which share a row. */
+  #views { order: 1; display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: center; gap: 2px; }
   #views button { padding: 0 8px; }
+  #back .long { display: none; }
+  #back .short { display: inline; }
+  #transport > button { flex: 0 1 auto; }
+  #timeline { order: 0; flex: 1 1 160px; }
   #credit { display: none; }
-  /* Opaque: it lies over the controls, whose labels would show through the text. */
-  #panel { bottom: max(8px, env(safe-area-inset-bottom)); background: #0c1018; }
+  #panel { margin-block: max(6px, env(safe-area-inset-top)) 6px; padding: 14px 16px; }
 }
 
-/* The single overlaid row needs 733px: leave it only a sliver of margin. */
-@media (max-height: 480px) and (min-width: 740px) {
-  #dock { max-width: calc(100% - 4px); }
+/* Wide enough for a single row, with the short wording. */
+@media (max-height: 480px) and (orientation: landscape) and (min-width: 740px) {
+  #explorebar { gap: 4px; }
+  #views { order: 0; flex-wrap: nowrap; }
+  #views button { padding: 0 5px; }
+  #explorebar .long, #back .short { display: none; }
+  #explorebar :is(#play, #serpent) .short { display: inline; }
+  /* Wide enough that the other label does not move its neighbours. */
+  #explorebar > #play { min-width: 90px; }
+  #explorebar > #serpent { min-width: 104px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -168,4 +227,4 @@ button.main:hover { background: #a8d5ff; }
 
 :host([data-capture]) { display: block; }
 :host([data-capture]) #stage { position: absolute; inset: 0; }
-:host([data-capture]) :is(#back, #toggle, #dock, #wait, #panel) { display: none !important; }
+:host([data-capture]) :is(#back, #toggle, #dock, #wait, #panel, #caption) { display: none !important; }
