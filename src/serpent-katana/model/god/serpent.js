@@ -25,7 +25,7 @@ export function createSerpent({
   const tex = new THREE.DataTexture(data, NS, 4, THREE.RGBAFormat, THREE.FloatType);
   tex.needsUpdate = true; uni.uSp.value = tex;
   const M = godMats(uni), group = new THREE.Group();
-  const { SPINES } = growBody(group, M, maxU, seed, detail);
+  const { SPINES, trimHidden } = growBody(group, M, maxU, seed, detail);
 
   const head = buildHead(M), headPivot = new THREE.Group();
   head.group.scale.setScalar(HEAD_SCALE);
@@ -37,7 +37,11 @@ export function createSerpent({
     bodyLength: BODY_LEN, radius: u => radius(u),
     // state: {path, head, time, look, lookK, gape, fang, tongue, coil, coilLen, wave, wavePhase,
     //         in0, out1, flare (hood), throat, eyeGlow, slit, mark, rage, rattle, swell, lash, pitch}
-    update: drive.update, light: drive.light, eyeWorld: drive.eyeWorld, fangWorld: drive.fangWorld,
+    update(state) {
+      drive.update(state);
+      trimHidden(data);
+    },
+    light: drive.light, eyeWorld: drive.eyeWorld, fangWorld: drive.fangWorld,
     spine: drive.spine, at: drive.at, vis: drive.vis, headInfo: drive.headInfo,
     get state() { return drive.state; },
   };
