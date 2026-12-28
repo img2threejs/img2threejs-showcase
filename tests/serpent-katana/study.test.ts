@@ -127,11 +127,20 @@ test('the gallery never loads the model or its data, and only the stage fetches'
 });
 
 test('the page carries the agreed credit and says it was not made with the pipeline', async () => {
-  assert.match(await read('exhibit.ts'), /generatedWith: 'Built in Three\.js by Ling-3\.3-flash · img2threejs showcase'/);
+  assert.match(await read('exhibit.ts'), /generatedWith: 'Built in Three\.js · img2threejs showcase'/);
   const view = await read('view.ts');
-  assert.ok(view.includes('Ling-3.3-flash rewrote the sword, serpent, materials, effects and motion modules from sample code.'));
+  assert.ok(view.includes('<p id="caption" aria-hidden="true"><b>img2threejs</b></p>'));
   assert.ok(view.includes('This study was not made with the img2threejs pipeline.'));
   for (const name of await readdir(study, { recursive: true })) {
     if (/\.(ts|js|css)$/.test(name)) assert.doesNotMatch(await read(name), /opus|claude|sonnet/i, name);
+  }
+});
+
+test('neither the katana nor the dragon revolver mentions Ling', async () => {
+  for (const folder of [study, new URL('../dragon-revolver/', study)]) {
+    for (const name of await readdir(folder, { recursive: true })) {
+      if (!/\.(ts|js|css)$/.test(name)) continue;
+      assert.doesNotMatch(await readFile(new URL(name, folder), 'utf8'), /\bling(?:\b|[-_ .]?3)/i, `${folder.pathname}${name}`);
+    }
   }
 });
