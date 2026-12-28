@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
@@ -95,6 +96,23 @@ test('the sculpted head is one gzip file of the sizes the model reads', async ()
   assert.equal(loaded.low.attributes.position.count, SIZES[7] / 3);
   assert.equal(loaded.up.index.count, SIZES[4]);
   assert.equal(loaded.upScales.M.length, SIZES[5]);
+});
+
+// Recorded from the loader and the 3,638,492-byte file first published (commit 51c59fd), before repacking.
+const APPROVED_GEOMETRY = '0ca205ded8a76eee2ab685808990ae314c91e015b27b7d1f32fc7876395b5f45';
+
+test('the repacked head gives the model the same bytes as the first published file, in under 1.8 MB', async () => {
+  const packed = await head();
+  assert.ok(packed.byteLength < 1_800_000, `head.bin is ${packed.byteLength} bytes`);
+  await loadClay(packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength));
+  const { CLAY: loaded } = await import('../../src/serpent-katana/model/god/clay-data-unpack.js' as string);
+  const hash = createHash('sha256');
+  for (const [geometry, scales] of [[loaded.up, loaded.upScales], [loaded.low, loaded.lowScales]]) {
+    const arrays = [...['position', 'normal', 'aData', 'aMore'].map((name) => geometry.attributes[name].array),
+      geometry.index.array, scales.M, scales.A];
+    for (const a of arrays) hash.update(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+  }
+  assert.equal(hash.digest('hex'), APPROVED_GEOMETRY);
 });
 
 test('the gallery never loads the model or its data, and only the stage fetches', async () => {
