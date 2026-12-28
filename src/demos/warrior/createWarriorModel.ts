@@ -10,6 +10,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import { installWarriorRig, WARRIOR_TRIPO_MOTION_4_HIDE } from './warriorRig';
 import { WARRIOR_TRIPO4_CLEARANCE } from './tripo4ClearanceData';
 import { unpackSurfaceStream } from './surfaceStream';
+import { offerReload } from './offerReload';
 
 export type WarriorQuality = 'high' | 'medium' | 'low';
 
@@ -102,7 +103,10 @@ export function prewarmWarrior(): Promise<void> {
     // reduced ones rather than the full measured set.
     implicitSurfaces = await simplifyWarriorSurfaces(decoded, WARRIOR_QUALITY);
   });
-  return implicitPromise;
+  return implicitPromise.catch((error: unknown) => {
+    offerReload();
+    throw error;
+  });
 }
 
 /** Centripetal Catmull-Rom (alpha 0.5), used because its knot spacing limits corner overshoot. */

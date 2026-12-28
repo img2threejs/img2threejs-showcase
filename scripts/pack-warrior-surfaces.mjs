@@ -1,5 +1,7 @@
 // Stores the Warrior's encoded surfaces compressed, without changing a byte of what the model reads.
-//   git show e1e1b7e2:src/demos/warrior/surfaceData.ts > surface-original.ts
+// The original is in the commit before this script; a shallow clone must fetch that commit first:
+//   git fetch --depth=1 origin c513a4acbaca8cc71aeda085c15d0be2b05ca7ec
+//   git show c513a4acbaca8cc71aeda085c15d0be2b05ca7ec:src/demos/warrior/surfaceData.ts > surface-original.ts
 //   node scripts/pack-warrior-surfaces.mjs surface-original.ts src/demos/warrior/surfaceData.ts
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
