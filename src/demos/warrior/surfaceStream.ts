@@ -1,6 +1,6 @@
 const CHUNK = 0x6000; // a multiple of three, so the base64 of the chunks joins without padding
 
-/** Safari and iOS before 16.4 have WebGL2 but no DecompressionStream, so they load Three's own unzipper. */
+/** Safari and iOS before 16.4 have WebGL2 but no DecompressionStream, so they use Three's own unzipper. */
 async function gunzip(zipped: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
     const { gunzipSync } = await import('three/examples/jsm/libs/fflate.module.js');
