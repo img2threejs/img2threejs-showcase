@@ -134,6 +134,25 @@ test('each button plays its skill and its sound; mute, leaving and a lost graphi
     assert.deepEqual(captures[2], captures[0], 'Requiem → Storm → Wheel must not leave queued strikes');
     assert.deepEqual(loud().map(s => s.buffer.name), ['wheel.m4a']);
   });
+  await t.test('a move taken over leaves over several frames, not in one', async () => {
+    const { st } = raven, { apply } = st, lens = () => ({ at: st.camera.matrixWorld.toArray().slice(12, 15), light: st.env.light, raven: st.env.giant?.morph ?? 0, stones: st.targets.mesh.visible, cuts: st.rifts.filter(r => r.mesh.visible).length, feathers: st.feathers.mesh.visible ? st.feathers.mesh.geometry.instanceCount : 0 }), far = (a, b) => Math.hypot(...a.at.map((v, i) => v - b.at[i]));
+    let shot, due = []; st.apply = function (frame) { const env = apply.call(this, frame); shot = lens(); due = frame.cues.filter(c => c.at > frame.time); return env; };
+    // The moment `next` is pressed `at` seconds into `id`: the two pictures before it and the first thirty after it.
+    const over = async (id, at, next) => { reset.click(); raven.still('wheel', 0); raven.go(); press(id); await play(at - 1 / 60); const seen = [shot]; await play(1 / 60); seen.push(shot); await next(); for (let i = 0; i < 30; i++) { await play(1 / 60); seen.push(shot); } return seen; };
+    try {
+      for (const [how, next] of Object.entries({ 'another move': () => press('wheel'), 'the same move': () => press('requiem'), reset: () => reset.click(), 'two presses at once': () => { press('storm'); press('wheel'); }, 'back from hidden': async () => { page.hidden = true; await play(.2); press('wheel'); await play(.2); page.hidden = false; } })) {
+        const [, was, first, ...later] = await over('requiem', 3.5, next); assert.ok(was.light < .25 && was.raven === 1 && was.stones, 'Requiem is dark, with its raven and its stones');
+        assert.ok(first.light < .25, `${how}: the night stays for the first frame (${first.light.toFixed(2)})`); assert.ok(first.raven > .85, `${how}: so does the raven (${first.raven.toFixed(2)})`); assert.ok(first.stones, `${how}: and the stones`);
+        const birds = later.map(s => s.raven), lights = later.map(s => s.light); if (how !== 'the same move') { assert.ok(birds.filter(v => v > .1 && v < .9).length > 12, `${how}: the raven comes apart over many frames`); assert.equal(birds.at(-1), 0, `${how}: and is gone`); assert.ok(lights.at(-1) > .9, `${how}: the light is back`); }
+        lights.reduce((a, b) => { assert.ok(Math.abs(b - a) < .12, `${how}: the light never jumps`); return b; }, first.light);
+      }
+      { const [, was, first, ...later] = await over('harvest', 3.5, () => press('step')); assert.equal(was.cuts, 3); assert.equal(first.cuts, 3, 'the open cuts stay'); assert.equal(later.at(-1).cuts, 0, 'and close'); }
+      { const [before, was, first] = await over('storm', 3.2, () => press('chain')); assert.ok(first.feathers >= was.feathers - 5 && was.feathers > 100, 'the thrown feathers stay'); assert.ok(far(was, first) < Math.max(.3, 2 * far(before, was)), `the shake of the last hit rings out (${far(was, first).toFixed(2)} m)`); }
+      // Quick taps: each press starts from what the one before it had left on screen.
+      { const seen = await over('requiem', 3.5, async () => { press('storm'); await play(6 / 60); press('chain'); await play(6 / 60); press('wheel'); }); assert.ok(seen[2].raven > .2 && seen[2].raven < .9, 'the raven goes on leaving'); assert.equal(seen.at(-1).raven, 0); }
+      { await over('requiem', 4.0, () => reset.click()); assert.equal(due.length, 0, 'nothing is left to strike after a reset'); assert.deepEqual(raven.casts(), []); }
+    } finally { st.apply = apply; press('wheel'); await until(() => loud().some(s => s.buffer.name === 'wheel.m4a'), 'sound'); }
+  });
   await t.test('leaving', () => { win.dispatchEvent({ type: 'pagehide' }); assert.equal(loud().length, 0); });
   await t.test('graphics card lost', async () => {
     buttons[1].click(); await until(() => loud().length, 'sound'); let told = 0; page.addEventListener('raven-lost', () => told++); raven.st.renderer.domElement.dispatchEvent({ type: 'webglcontextlost', preventDefault() {} }); const n = raven.stats.n; await play(.5);
