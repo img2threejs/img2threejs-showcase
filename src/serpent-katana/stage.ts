@@ -6,6 +6,7 @@ import {
   type CameraState, type PictureState, type Scene,
 } from './engine.js';
 import { VIEWS, frameFor, pixelRatio, type ViewId } from './framing';
+import { countModel, type ModelCounts } from './metrics';
 import { createPlayback } from './playback';
 
 /** A frozen frame for thumbnails and picture comparisons: a model view by name, `sword` or `film`. */
@@ -20,8 +21,10 @@ export interface StageOptions {
 }
 
 export interface StageEvents {
-  /** What is on screen changed, or the performance reached its end. */
-  change(view: ViewId | 'film', ended: boolean): void;
+  /** What is on screen changed, or the performance was paused or reached its end. */
+  change(view: ViewId | 'film', ended: boolean, paused: boolean, serpent: boolean): void;
+  /** Seconds into the performance, with each frame of it. */
+  time(clock: number): void;
   frame(): void;
   lost(): void;
 }
@@ -37,6 +40,8 @@ export async function loadHead(signal: AbortSignal): Promise<void> {
 }
 
 export class Stage {
+  /** What the model is built of. */
+  readonly counts: ModelCounts;
   private readonly model: Scene;
   private readonly render: (state: PictureState) => void;
   private readonly stills: ReturnType<typeof makeStills>;
@@ -77,6 +82,11 @@ export class Stage {
       },
     });
     this.stills = makeStills(this.model);
+    const { sword, spirit, fx, coil } = this.model;
+    this.counts = countModel([
+      ['Sword', sword.sword], ['Scabbard', sword.saya], ['Small serpent', coil.snake.serpent.group, coil.steel.mesh],
+      ['Great serpent', spirit.group], ['Colossus serpent', fx.giant.serpent.group], ['Effects', fx.group],
+    ]);
     this.playback = createPlayback(options.reducedMotion);
 
     const canvas = renderer.domElement;
@@ -98,13 +108,28 @@ export class Stage {
     renderer.setAnimationLoop((now) => this.frame(now));
   }
 
+  /** The whole performance from its first frame, with the film camera. */
   play(): void {
     this.playback.play();
+    this.controls.enabled = false;
     this.release();
+  }
+
+  pause(): void {
+    this.playback.pause();
+    this.report();
+  }
+
+  resume(): void {
+    this.playback.resume();
+    // The time spent paused is not part of the shot.
+    this.last = null;
+    this.report();
   }
 
   look(view: ViewId): void {
     this.playback.look(view);
+    this.controls.enabled = true;
     this.release();
   }
 
@@ -163,9 +188,13 @@ export class Stage {
 
   private listen(canvas: HTMLCanvasElement): void {
     const { signal } = this.listeners;
-    canvas.addEventListener('dblclick', () => this.release(), { signal });
+    canvas.addEventListener('dblclick', () => {
+      if (this.playback.view !== 'film') this.release();
+    }, { signal });
     canvas.addEventListener('webglcontextlost', () => this.events.lost(), { signal });
     canvas.addEventListener('keydown', (event) => {
+      // The film camera is not the visitor's to move.
+      if (this.playback.view === 'film') return;
       const turns: Record<string, [number, number]> = {
         ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.07], ArrowDown: [0, 0.07],
       };
@@ -239,11 +268,17 @@ export class Stage {
     if (this.pending > 0) this.pending--;
     if (moving) this.playback.tick(seconds);
     this.draw();
-    const shown = `${this.playback.view} ${this.playback.ended}`;
+    this.report();
+    this.events.frame();
+  }
+
+  private report(): void {
+    const { view, ended, paused, serpent, clock } = this.playback;
+    const shown = `${view} ${ended} ${paused} ${serpent}`;
     if (shown !== this.shown) {
       this.shown = shown;
-      this.events.change(this.playback.view, this.playback.ended);
+      this.events.change(view, ended, paused, serpent);
     }
-    this.events.frame();
+    if (view === 'film') this.events.time(clock);
   }
 }

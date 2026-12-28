@@ -31,10 +31,17 @@ export interface Scene {
   camera: THREE.PerspectiveCamera;
   post: { bloom: UnrealBloomPass };
   resize(width: number, height: number): void;
-  coil: { on: boolean; PERIOD: number; loop(seconds: number, view: 'hero'): PictureState };
+  coil: {
+    on: boolean;
+    PERIOD: number;
+    loop(seconds: number, view: 'hero'): PictureState;
+    snake: { serpent: { group: THREE.Object3D } };
+    steel: { mesh: THREE.Object3D };
+  };
   film: { state(seconds: number): PictureState };
-  spirit: unknown;
-  sword: unknown;
+  spirit: { group: THREE.Object3D };
+  fx: { group: THREE.Object3D; giant: { serpent: { group: THREE.Object3D } } };
+  sword: { sword: THREE.Object3D; saya: THREE.Object3D };
 }
 
 export function buildScene(stage: HTMLElement): Scene;

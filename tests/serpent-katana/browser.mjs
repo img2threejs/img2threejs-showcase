@@ -1,7 +1,7 @@
 // Real-browser checks of the study's production chunks: recovery from a failed download, and short screens.
 // CHROME=<chromium binary> [EVIDENCE=<directory for screenshots>] node --import tsx --test tests/serpent-katana/browser.mjs
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -128,6 +128,7 @@ const controls = (page) => page.evaluate(() => {
   const wrong = [];
   for (const node of root.querySelectorAll('#back, #toggle, #dock button')) {
     const box = node.getBoundingClientRect();
+    if (!node.checkVisibility({ visibilityProperty: true })) continue;
     const name = node.textContent.trim();
     const at = `x=${Math.round(box.left)}..${Math.round(box.right)} y=${Math.round(box.top)}..${Math.round(box.bottom)}`;
     if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) wrong.push(`${name} off screen ${at}`);
@@ -138,15 +139,15 @@ const controls = (page) => page.evaluate(() => {
   return wrong;
 });
 
-// Short landscape screens: narrow ones keep the picture clear of the controls, wider ones keep a single row.
+// Nothing but the two top buttons of the exploring view lies over the picture.
 const layout = (page) => page.evaluate(() => {
-  if (innerHeight > 480 || innerWidth <= innerHeight) return [];
   const root = document.getElementById('serpent-katana').shadowRoot;
   const dock = root.getElementById('dock').getBoundingClientRect();
   const picture = root.getElementById('stage').getBoundingClientRect();
-  if (innerWidth < 740 && picture.bottom > dock.top + 0.5) return [`${Math.round(picture.bottom - dock.top)}px of the picture under the controls`];
-  if (innerWidth >= 740 && dock.height > 64) return [`controls ${Math.round(dock.height)}px tall, more than one row`];
-  return [];
+  const wrong = [];
+  if (picture.bottom > dock.top + 0.5) wrong.push(`${Math.round(picture.bottom - dock.top)}px of the picture under the controls`);
+  if (picture.height < innerHeight * 0.55) wrong.push(`picture only ${Math.round(picture.height)}px tall`);
+  return wrong;
 });
 
 // Notes: a panel tall enough to read, whose last line can be scrolled to and tapped.
@@ -181,12 +182,16 @@ test('every control and the notes are usable on short and narrow screens, also a
       await screenshot(page, size);
       note(await controls(page));
       note(await layout(page));
-      // The longest labels: a running performance and the serpent switched off.
-      await root.locator('#serpent').evaluate((button) => button.click());
+      // The other mode: the transport of a running shot, paused and then left.
       await root.locator('#play').evaluate((button) => button.click());
-      note((await controls(page)).map((text) => `while playing, ${text}`));
-      await root.locator('#play').evaluate((button) => button.click());
-      await root.locator('#serpent').evaluate((button) => button.click());
+      await shows(page, 'film');
+      note((await controls(page)).map((text) => `while watching, ${text}`));
+      note((await layout(page)).map((text) => `while watching, ${text}`));
+      await root.locator('#pause').evaluate((button) => button.click());
+      note((await controls(page)).map((text) => `while paused, ${text}`));
+      await screenshot(page, `${size}-watching`);
+      await root.locator('#explore').evaluate((button) => button.click());
+      await shows(page, 'sword');
       await toggle.evaluate((button) => button.click());
       await page.waitForTimeout(100);
       await screenshot(page, `${size}-notes`);
@@ -208,6 +213,72 @@ test('every control and the notes are usable on short and narrow screens, also a
     }
     await root.locator('#play').tap({ timeout: 10_000 });
     await shows(page, 'film');
-    await root.locator('#play').tap({ timeout: 10_000 });
+    await root.locator('#explore').tap({ timeout: 10_000 });
     await shows(page, 'sword');
+  }));
+
+// What the transport and the picture say about the running shot.
+const transport = (page) => page.evaluate(() => {
+  const node = document.getElementById('serpent-katana');
+  const root = node.shadowRoot;
+  return { view: node.dataset.view, ended: node.hasAttribute('data-ended'), time: root.getElementById('time').textContent,
+    progress: root.getElementById('progress').value, caption: Number(getComputedStyle(root.getElementById('caption')).opacity),
+    serpent: root.getElementById('serpent').getAttribute('aria-pressed') };
+});
+
+test('Watch full animation resets every state and plays one shot with pause, replay and explore', { timeout: TIMEOUT }, () =>
+  visit({ width: 1280, height: 720 }, null, async (page) => {
+    await page.waitForSelector(ready, { state: 'attached', timeout: TIMEOUT });
+    const root = page.locator(host);
+    // A state far from the start: serpent off, a close-up, and the camera taken by hand.
+    await root.locator('#serpent').click();
+    await root.locator('[data-view=eye]').click();
+    await shows(page, 'eye');
+    await page.locator(`${host} canvas`).press('ArrowLeft');
+    await root.locator('#play').click();
+    await shows(page, 'film');
+    let now = await transport(page);
+    assert.equal(now.serpent, 'true', 'the small serpent is back');
+    assert.match(now.time, /^0:0[0-2] \/ 0:18$/);
+    assert.equal(now.caption, 0);
+    assert.equal(await root.locator('#back').isVisible(), false, 'nothing lies over the shot');
+    await page.waitForFunction(() => document.getElementById('serpent-katana').shadowRoot.getElementById('progress').value > 2,
+      null, { timeout: 60_000 });
+    await root.locator('#pause').click();
+    const held = (await transport(page)).progress;
+    await page.waitForTimeout(1500);
+    assert.equal((await transport(page)).progress, held, 'paused');
+    assert.equal(await root.locator('#pause').textContent(), 'Resume');
+    await root.locator('#pause').click();
+    const resumed = Date.now();
+    await page.waitForSelector(`${host}[data-ended]`, { state: 'attached', timeout: 90_000 });
+    const rest = (Date.now() - resumed) / 1000;
+    assert.ok(rest > 17 - held && rest < 24 - held, `${rest.toFixed(1)}s for the last ${(18 - held).toFixed(1)}s of the shot`);
+    await page.waitForTimeout(300);
+    now = await transport(page);
+    assert.equal(now.time, '0:18 / 0:18');
+    assert.equal(now.progress, 18);
+    assert.equal(now.caption, 1, 'the closing caption of the approved movie');
+    await screenshot(page, 'watch-end');
+    await root.locator('#replay').click();
+    await page.waitForTimeout(400);
+    now = await transport(page);
+    assert.deepEqual([now.view, now.ended, now.caption], ['film', false, 0]);
+    assert.ok(now.progress < 1, `replay starts at ${now.progress}`);
+    await root.locator('#explore').click();
+    await shows(page, 'sword');
+    assert.equal(await root.locator('#back').isVisible(), true);
+    assert.equal(await root.locator('#pause').isVisible(), false);
+  }));
+
+// The counts of the model as an independent traversal of the development build gives them (.qa/profile.mjs).
+test('the specs list the model metrics with their units and definitions', { timeout: TIMEOUT }, () =>
+  visit({ width: 390, height: 844 }, null, async (page) => {
+    await page.waitForSelector(ready, { state: 'attached', timeout: TIMEOUT });
+    await page.locator(`${host} #toggle`).click();
+    const facts = await page.evaluate(() => Object.fromEntries([...document.getElementById('serpent-katana').shadowRoot
+      .querySelectorAll('#metrics div')].map((row) => [row.querySelector('dt').textContent, row.querySelector('dd').textContent])));
+    assert.deepEqual(facts, JSON.parse(await readFile(new URL('./metrics.json', import.meta.url), 'utf8')));
+    const parts = await page.locator(`${host} #parts li`).count();
+    assert.ok(parts >= 6, `${parts} parts`);
   }));
