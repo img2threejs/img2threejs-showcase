@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { ExtrudeGeometry } from '../extrude-r169.ts';
+import { ExtrudeGeometry, UnmergedExtrudeGeometry } from '../extrude-r169.ts';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Workshop } from './archive';
@@ -80,7 +80,8 @@ export function hole(s: T.Shape, x: number, y: number, r: number) {
   s.holes.push(path);
 }
 export function shell(s: T.Shape, depth: number, bevel = 0.065) {
-  const shape = new ExtrudeGeometry(s, {
+  const Extruder = bevel ? UnmergedExtrudeGeometry : ExtrudeGeometry;
+  const shape = new Extruder(s, {
     depth,
     bevelEnabled: !!bevel,
     bevelThickness: bevel,

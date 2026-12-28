@@ -764,8 +764,7 @@ function bindMaterials(root, current) {
           // Alpha-blended cloth is the translucent voile; opaque cloth is the drape.
           const layer = material.transparent && material.opacity < 1 ? 'sheer' : 'drape';
           const uniforms = clothPatch.uniformsFor(clothShading[layer], layer);
-          material.onBeforeCompile = shader => clothPatch.apply(shader, uniforms);
-          material.customProgramCacheKey = () => clothPatch.key;
+          clothPatch.bind(material, uniforms);
           current.clothLayers.push({ layer, material, uniforms });
         }
         current.materials.add(material);
@@ -807,9 +806,7 @@ function bindMaterials(root, current) {
           cloth.materials.push({ uniforms: materialUniforms, follower: !owner.surface });
           if (owner.surface) cloth.surface = { mesh, atlas };
         }
-        material.onBeforeCompile = shader => bakedPatch.apply(shader, materialUniforms);
-        // The floor's program is a different one (the sheen clamp), so the cache key must differ too.
-        material.customProgramCacheKey = () => floor ? `${bakedPatch.key}-floor` : bakedPatch.key;
+        bakedPatch.bind(material, materialUniforms, floor);
       }
       // Sampler overrides for weaves the source view cannot resolve (see applySamplerOverride).
       // They run after the baked patch so the sampler bias wraps the baked-diffuse shader.

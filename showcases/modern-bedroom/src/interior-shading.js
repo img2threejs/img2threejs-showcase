@@ -214,6 +214,11 @@ export function createBakedShaderPatch({ probe = null } = {}) {
   }
   return {
     key: 'interior-baked-diffuse-r181-centroid-probe-opening-fallback',
+    bind(material, materialUniforms, floor) {
+      material.onBeforeCompile = shader => this.apply(shader, materialUniforms);
+      // The floor's sheen clamp is a different program.
+      material.customProgramCacheKey = () => floor ? `${this.key}-floor` : this.key;
+    },
     uniforms,
     // The window aperture = bounding box of the room's glass (transmissive meshes inside `bounds`, a { min, max } room box
     // grown by 0.25 m); its thinnest axis is the plane normal. Returns { min, max } or null when the room has no glass.
@@ -352,6 +357,10 @@ export function createClothShaderPatch() {
 		iblIrradiance += foldShade * uClothParams.z * clothBalance( getIBLIrradiance( - geometryNormal ) );`);
   return {
     key: 'interior-cloth-balanced-ambient-r181',
+    bind(material, uniforms) {
+      material.onBeforeCompile = shader => this.apply(shader, uniforms);
+      material.customProgramCacheKey = () => this.key;
+    },
     // `params`: { saturation, gain, tint: [r, g, b], translucency, fold: { occlusion, radius, ridge } } — one uniform set per material.
     // `layer` selects the code-side calibration: the manifest carries the authored base, the calibration the measured
     // correction against the reference photo and the native render (see CLOTH_CALIBRATION). The correction multiplies

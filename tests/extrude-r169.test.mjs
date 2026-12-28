@@ -38,3 +38,37 @@ test('the engine functions are back in place afterwards', () => {
   assert.throws(() => new ExtrudeGeometry(new THREE.Shape(), { ...options, curveSegments: -1, get depth() { throw new Error('stop'); } }), /stop/);
   assert.deepEqual([THREE.Shape.prototype.extractPoints, THREE.ShapeUtils.isClockWise, THREE.ShapeUtils.triangulateShape], before);
 });
+
+test('earbud shell and three slabs retain their authored triangles and surface area', async (t) => {
+  // Only the decal rasterization needs a DOM; all four geometries are built by the real model factory.
+  const ignore = () => {};
+  const context = new Proxy({ measureText: () => ({ width: 1 }) }, { get: (target, key) => target[key] ?? ignore });
+  const oldDocument = globalThis.document;
+  t.after(() => { globalThis.document = oldDocument; });
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  const { createSonyWf1000xm3Model } = await import('../src/demos/sony-wf1000xm3/createSonyWf1000xm3Model.ts');
+  const model = createSonyWf1000xm3Model();
+  const expected = [
+    [9300, 15.94130314681436], // pierced shell
+    [5816, 8.823319472582142], // well-floor slab
+    [5816, 9.766139406629863], // outer lid
+    [5816, 5.234232316497811], // inner lid
+  ];
+  const triangle = new THREE.Triangle();
+  const metrics = [];
+  model.traverse(({ geometry }) => {
+    if (geometry?.type !== 'ExtrudeGeometry') return;
+    const { position } = geometry.attributes;
+    let area = 0;
+    for (let i = 0; i < position.count; i += 3) {
+      triangle.setFromAttributeAndIndices(position, i, i + 1, i + 2);
+      area += triangle.getArea();
+    }
+    metrics.push([position.count / 3, area]);
+  });
+  assert.equal(metrics.length, expected.length);
+  for (let i = 0; i < expected.length; i++) {
+    assert.equal(metrics[i][0], expected[i][0], 'bevel triangles, part ' + i);
+    assert.ok(Math.abs(metrics[i][1] - expected[i][1]) < 1e-6, 'bevel area, part ' + i + ': ' + metrics[i][1]);
+  }
+});

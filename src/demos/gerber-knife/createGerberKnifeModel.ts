@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ExtrudeGeometry } from '../../extrude-r169';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169';
 
 /**
  * GERBER Paracord Knife — a skeletonized full-tang tactical fixed-blade with a bright
@@ -392,7 +392,7 @@ export function createGerberKnifeModel(options: GerberKnifeOptions = {}): THREE.
 
   // ---- blade + tang slab ----------------------------------------------------
   const shape = buildBladeTangShape();
-  const bladeGeo = new ExtrudeGeometry(shape, {
+  const bladeGeo = new UnmergedExtrudeGeometry(shape, {
     depth: THICK,
     bevelEnabled: true,
     bevelThickness: 0.028,

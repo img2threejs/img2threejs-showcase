@@ -7,7 +7,7 @@ import { accessoryShoe } from './accessory-shoe';
 import { baseMachining } from './sole';
 import { installScrews, rearHinges } from './fasteners';
 import * as T from 'three';
-import { ExtrudeGeometry } from '../extrude-r169.ts';
+import { ExtrudeGeometry, UnmergedExtrudeGeometry } from '../extrude-r169.ts';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Workshop } from './archive';
 import { evPivot, lenses, optics, type Joint, type Point } from './parts';
@@ -125,7 +125,7 @@ function m6Hardware(shop: Workshop) {
     const hole = new T.Path();
     hole.absarc(0, 0, 1.305, 0, 2 * Math.PI, true);
     sh.holes.push(hole);
-    const geom = new ExtrudeGeometry(sh, {
+    const geom = new UnmergedExtrudeGeometry(sh, {
       depth: 1.91,
       curveSegments: 30,
       bevelSegments: 5,

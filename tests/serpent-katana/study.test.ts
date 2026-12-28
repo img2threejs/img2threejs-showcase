@@ -136,7 +136,7 @@ test('the page carries the agreed credit and says it was not made with the pipel
   }
 });
 
-test('neither the katana nor the dragon revolver mentions Ling', async () => {
+test('study source omits the retired attribution', async () => {
   for (const folder of [study, new URL('../dragon-revolver/', study)]) {
     for (const name of await readdir(folder, { recursive: true })) {
       if (!/\.(ts|js|css)$/.test(name)) continue;

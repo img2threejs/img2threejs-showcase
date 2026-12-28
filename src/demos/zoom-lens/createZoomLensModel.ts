@@ -1,5 +1,6 @@
 // Adapted from the Apache-2.0 img2threejs lens study at c618e965; see NOTICE.txt.
 import * as THREE from 'three';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169';
 import { detailPose, lensParts as parts, zoomRepeat, type Point, type Profile, type Repeat } from './parts';
 import { mountZoomLensControls } from './controls';
 import type { Viewer } from '../../scene';
@@ -269,7 +270,7 @@ function barrel(root: THREE.Group, m: Finishes, zoom: Repeat) {
   bezel.rotation.y = TO_Z;
   const rockerShape = new THREE.Shape();
   rockerShape.absellipse(0, 0, 3.05, 1.02, 0, TAU, false);
-  const rocker = mesh(selector, 'Release-rocker', new THREE.ExtrudeGeometry(rockerShape, {
+  const rocker = mesh(selector, 'Release-rocker', new UnmergedExtrudeGeometry(rockerShape, {
     depth: 0.56, bevelEnabled: true, bevelSize: 0.11, bevelThickness: 0.11, bevelSegments: 2, curveSegments: 16,
   }), m.housing, 30.03);
   rocker.rotation.y = TO_Z;
