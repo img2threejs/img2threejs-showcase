@@ -153,6 +153,26 @@ test('each button plays its skill and its sound; mute, leaving and a lost graphi
       { await over('requiem', 4.0, () => reset.click()); assert.equal(due.length, 0, 'nothing is left to strike after a reset'); assert.deepEqual(raven.casts(), []); }
     } finally { st.apply = apply; press('wheel'); await until(() => loud().some(s => s.buffer.name === 'wheel.m4a'), 'sound'); }
   });
+  await t.test('nothing kept of a move is still in sight when it is dropped', async () => {
+    const { st } = raven, { apply } = st, { data, home, cells, mesh } = st.targets;
+    // The broken stones as drawn: how high the top of each piece is, and how much of its size is left.
+    const look = () => ({ trench: st.env.trench && { ...st.env.trench }, pieces: mesh.visible ? home.map((h, i) => { const size = Math.hypot(...data.slice(i * 16, i * 16 + 3)), r = h.r / .62 * size; return { size, r, y: data[i * 16 + 13], top: data[i * 16 + 13] + r }; }) : [] });
+    let shot; st.apply = function (frame) { const env = apply.call(this, frame); shot = look(); return env; };
+    const over = async (id, at, next) => { reset.click(); raven.still('wheel', 0); raven.go(); press(id); await play(at); const seen = [shot]; next(); for (let i = 0; i < 30; i++) { await play(1 / 60); seen.push(shot); } return seen; };
+    const seenOf = s => Math.max(0, ...s.pieces.filter(p => p.top > 0).map(p => p.r));                     // radius of the largest piece above the ground, m
+    try {
+      for (const [how, next, last] of [['Reset', () => reset.click()], ["Reaper's Wheel", () => press('wheel')], ['Feather Storm again', () => press('storm'), 13]]) {
+        const seen = await over('storm', 4.3, next), end = last ?? seen.findLastIndex(s => s.pieces.length), air = seen[0].pieces.flatMap((p, i) => p.y > 1 ? [i] : []);
+        assert.ok(air.length > 10, `${how}: blocks are in the air (${air.length})`); assert.ok(end > 10 && end < 29, `${how}: they are kept for a while, then dropped (${end})`);
+        assert.ok(air.every(i => seen[1].pieces[i].size > .95), `${how}: all there in the first frame`);
+        assert.ok(seenOf(seen[end]) < .03, `${how}: nothing is left to see in the last frame (${seenOf(seen[end]).toFixed(2)} m)`);
+        for (let f = 1; f <= end; f++) for (const i of air) assert.ok(seen[f - 1].pieces[i].size - seen[f].pieces[i].size < .2, `${how}: no block goes in one frame`);
+      }
+      { const seen = await over('requiem', 3.5, () => reset.click()), end = seen.findLastIndex(s => s.pieces.length), stood = seen[0].pieces.flatMap((p, i) => p.top > 0 && p.size > .5 ? [i] : []);
+        assert.ok(stood.length > cells, 'stones stand'); for (let f = 1; f <= end; f++) for (const i of stood) assert.ok(seen[f].pieces[i].size > .99, 'standing stones do not shrink'); assert.ok(seenOf(seen[end]) < .03, `they sink out of sight (${seenOf(seen[end]).toFixed(2)} m)`); }
+      { const seen = await over('requiem', 8, () => reset.click()), end = seen.findLastIndex(s => s.trench); assert.ok(seen[0].trench.wide > .3, 'the ground is open'); assert.ok(seen[end].trench.wide < .01 && seen[end].trench.healed > .99, 'it has closed, rim and all, before it is dropped'); }
+    } finally { st.apply = apply; press('wheel'); await until(() => loud().some(s => s.buffer.name === 'wheel.m4a'), 'sound'); }
+  });
   await t.test('leaving', () => { win.dispatchEvent({ type: 'pagehide' }); assert.equal(loud().length, 0); });
   await t.test('graphics card lost', async () => {
     buttons[1].click(); await until(() => loud().length, 'sound'); let told = 0; page.addEventListener('raven-lost', () => told++); raven.st.renderer.domElement.dispatchEvent({ type: 'webglcontextlost', preventDefault() {} }); const n = raven.stats.n; await play(.5);
