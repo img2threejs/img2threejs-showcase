@@ -92,6 +92,7 @@ export interface WarriorOptions {
 type Strand = Ring[];
 let implicitSurfaces: DecodedSurface[] | null = null;
 let implicitPromise: Promise<void> | null = null;
+let implicitFailed = false;
 
 export function prewarmWarrior(): Promise<void> {
   implicitPromise ??= import('./surfaceData').then(async (data) => {
@@ -102,11 +103,12 @@ export function prewarmWarrior(): Promise<void> {
     // Decimate before the meshes exist, so the triangles the rig skins and the GPU draws are the
     // reduced ones rather than the full measured set.
     implicitSurfaces = await simplifyWarriorSurfaces(decoded, WARRIOR_QUALITY);
-  });
-  return implicitPromise.catch((error: unknown) => {
-    offerReload();
+  }).catch((error: unknown) => {
+    implicitPromise = null; // the next visit tries again
+    implicitFailed = true;
     throw error;
   });
+  return implicitPromise;
 }
 
 /** Centripetal Catmull-Rom (alpha 0.5), used because its knot spacing limits corner overshoot. */
@@ -562,6 +564,13 @@ export function createWarriorModel(options: WarriorOptions = {}): THREE.Group {
     ],
   };
   root.userData.tick = (deltaSeconds: number): void => warriorRig.update(deltaSeconds);
+  // Browsers may remember a failed import until the page is reloaded, so a visitor who comes back after
+  // a failure gets that reload at once. A fresh page always starts with `false`, so this cannot loop.
+  const failedBefore = implicitFailed;
+  root.userData.prewarmFailed = (stage: HTMLElement): void => {
+    if (failedBefore && navigator.onLine) window.location.reload();
+    else offerReload(stage);
+  };
   if (implicitSurfaces) attachImplicit();
   else void prewarmWarrior().then(attachImplicit).catch((error: unknown) => {
     console.error('[warrior] implicit surfaces unavailable; retaining the measured Stage 1 floor:', error);
