@@ -9,6 +9,7 @@ import {
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { installWarriorRig, WARRIOR_TRIPO_MOTION_4_HIDE } from './warriorRig';
 import { WARRIOR_TRIPO4_CLEARANCE } from './tripo4ClearanceData';
+import { unpackSurfaceStream } from './surfaceStream';
 
 export type WarriorQuality = 'high' | 'medium' | 'low';
 
@@ -93,7 +94,7 @@ let implicitPromise: Promise<void> | null = null;
 
 export function prewarmWarrior(): Promise<void> {
   implicitPromise ??= import('./surfaceData').then(async (data) => {
-    const decoded = decodeSurfaces(data.SURFACE_STREAM, data.SURFACE_NODES);
+    const decoded = decodeSurfaces(await unpackSurfaceStream(data.SURFACE_STREAM_GZIP), data.SURFACE_NODES);
     const expected = new Set(Array.from({ length: 47 }, (_, index) => index + 41));
     for (const surface of decoded) expected.delete(surface.node);
     if (expected.size) throw new Error(`warrior implicit stream misses nodes ${[...expected].join(', ')}`);
