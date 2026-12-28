@@ -31,6 +31,16 @@ export interface StageEvents {
 
 const DEGREES = 180 / Math.PI;
 
+/** What the picture answers to, for a screen reader. The film camera takes no drag, zoom or arrow keys. */
+function describe(view: ViewId | 'film', ended: boolean, paused: boolean): string {
+  if (view !== 'film') {
+    return 'Serpent Katana. Drag to orbit, scroll or pinch to zoom. '
+      + 'With a keyboard, the arrow keys orbit, plus and minus zoom, and 0 returns to the composed view.';
+  }
+  const space = ended ? '' : `Space to ${paused ? 'resume' : 'pause'}, `;
+  return `Serpent Katana, the full animation through the film camera. Press ${space}Escape to return to exploring.`;
+}
+
 /** Fetch and unpack the sculpted head. It is kept, so a second visit does not fetch it again. */
 export async function loadHead(signal: AbortSignal): Promise<void> {
   if (CLAY) return;
@@ -93,8 +103,7 @@ export class Stage {
     const canvas = renderer.domElement;
     canvas.tabIndex = 0;
     canvas.setAttribute('role', 'application');
-    canvas.setAttribute('aria-label', 'Serpent Katana. Drag to orbit, scroll or pinch to zoom. '
-      + 'With a keyboard, the arrow keys orbit, plus and minus zoom, and 0 returns to the composed view.');
+    canvas.setAttribute('aria-label', describe('sword', false, false));
 
     this.controls = new OrbitControls(camera, canvas);
     this.controls.enablePan = false;
@@ -106,7 +115,7 @@ export class Stage {
     this.observer.observe(mount);
     this.resize();
     this.listen(canvas);
-    renderer.setAnimationLoop((now) => this.frame(now));
+    renderer.setAnimationLoop(() => this.frame());
   }
 
   /** Whether the shot can start at once: the first run builds its shaders, which takes a second or so. */
@@ -143,6 +152,8 @@ export class Stage {
   setSerpent(on: boolean): void {
     this.playback.setSerpent(on);
     this.pending = 2;
+    // Said at once: a second press before the next frame must see the first one's result.
+    this.report();
   }
 
   dispose(): void {
@@ -213,6 +224,8 @@ export class Stage {
       if (this.playback.view !== 'film') this.release();
     }, { signal });
     canvas.addEventListener('webglcontextlost', () => this.events.lost(), { signal });
+    // The time a tab spends hidden is not part of the shot.
+    document.addEventListener('visibilitychange', () => { this.last = null; }, { signal });
     canvas.addEventListener('keydown', (event) => {
       // The film camera is not the visitor's to move.
       if (this.playback.view === 'film') return;
@@ -280,7 +293,9 @@ export class Stage {
     if (!this.free) this.controls.target.copy(this.target);
   }
 
-  private frame(now: number): void {
+  private frame(): void {
+    // Not the browser's frame time: after a long task, such as the shader build, it is from before it.
+    const now = performance.now();
     const seconds = this.last === null ? 0 : Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
     const moving = !this.options.capture && this.playback.animating;
@@ -298,6 +313,7 @@ export class Stage {
     const shown = `${view} ${ended} ${paused} ${serpent}`;
     if (shown !== this.shown) {
       this.shown = shown;
+      this.model.renderer.domElement.setAttribute('aria-label', describe(view, ended, paused));
       this.events.change(view, ended, paused, serpent);
     }
     if (view === 'film') this.events.time(clock);
