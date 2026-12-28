@@ -11,7 +11,6 @@
   letter-spacing: normal;
   text-align: left;
   --ice: #7fc0ff;
-  --glass: rgb(12 16 24 / 0.82);
   --line: rgb(190 215 255 / 0.18);
   --gap: max(16px, env(safe-area-inset-left));
 }
@@ -24,6 +23,7 @@
 #stage canvas:focus-visible { outline-offset: -3px; }
 
 button, #back {
+  min-width: 44px;
   min-height: 44px;
   padding: 0 16px;
   display: inline-flex;
@@ -47,19 +47,14 @@ button.main { border-color: transparent; background: var(--ice); color: #04121f;
 button.main:hover { background: #a8d5ff; }
 :focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 
-#back, #toggle {
-  position: absolute;
-  top: max(16px, env(safe-area-inset-top));
-  z-index: 2;
-  background: var(--glass);
-}
-#back { left: var(--gap); }
-#toggle { right: var(--gap); }
+.short { display: none; }
+/* Above the error message's backdrop: leaving must work when the study does not. */
+#back { position: relative; z-index: 2; }
 
 #stage, #caption, #panel, #dock { grid-column: 1; }
 #stage, #caption, #panel { grid-row: 1; }
 
-/* The controls have a strip of their own, so nothing lies over the sword or the serpents. */
+/* Every control has its place in a strip of its own, so none lies over the sword or the serpents. */
 #dock {
   grid-row: 2;
   display: grid;
@@ -69,7 +64,7 @@ button.main:hover { background: #a8d5ff; }
   border-top: 1px solid var(--line);
   background: #0a0d14;
 }
-#dock[inert] { opacity: 0.4; }
+[inert] { opacity: 0.4; }
 /* Both modes share one cell, so the picture keeps its size when they change places. */
 #explorebar, #transport {
   grid-area: 1 / 1;
@@ -83,7 +78,7 @@ button.main:hover { background: #a8d5ff; }
 }
 #transport { gap: 8px; }
 :host(:not([data-watching])) #transport,
-:host([data-watching]) :is(#explorebar, #back, #toggle) { visibility: hidden; }
+:host([data-watching]) #explorebar { visibility: hidden; }
 :host([data-watching]) #stage canvas { cursor: default; }
 #views { display: flex; gap: 8px; }
 #views button { padding: 0 12px; }
@@ -130,7 +125,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   justify-self: end;
   width: min(360px, 100% - 2 * var(--gap));
   min-height: 0;
-  margin: calc(max(16px, env(safe-area-inset-top)) + 56px) var(--gap) 12px;
+  margin: max(12px, env(safe-area-inset-top)) var(--gap) 12px;
   padding: 20px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -153,7 +148,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 #panel p.note { font-size: 12px; color: #93a1b8; }
 #parts li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 6px 0; border-top: 1px solid var(--line); }
 #parts span { color: #bfc9da; font-size: 12px; font-variant-numeric: tabular-nums; }
-#panel a { display: inline-block; margin-top: 14px; color: var(--ice); text-underline-offset: 3px; }
+#panel a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; color: var(--ice); text-underline-offset: 3px; }
 
 #wait {
   position: absolute;
@@ -180,31 +175,49 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 @keyframes spin { to { transform: rotate(1turn); } }
 
-/* Phones: the main action over a grid of views, the timeline over its buttons. */
+/* Phones: the main action over a grid of views, then leaving, the serpent and the specs. */
 @media (max-width: 640px) {
   :host { --gap: max(12px, env(safe-area-inset-left)); }
   #explorebar { gap: 6px; }
-  #explorebar > button { flex: 1 1 auto; }
-  #serpent { order: 0; }
-  #views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; flex: 1 1 100%; }
+  #play { order: -2; flex: 1 1 100%; }
+  #views { order: -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; flex: 1 1 100%; }
   #views button { padding: 0 6px; }
+  #back, #toggle { padding: 0 12px; }
+  #serpent { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
+  #back .long { display: none; }
+  #back .short { display: inline; }
   #transport > button { flex: 1 1 0; min-width: 0; padding: 0 8px; }
   #timeline { order: -1; flex: 1 1 100%; }
 }
 
-/* Short landscape screens: compact controls, no credit line, and the panel over everything below the top buttons. */
+/* Short landscape screens: compact controls and no credit line. */
 @media (max-height: 480px) and (orientation: landscape) {
   #dock { gap: 0; padding: 6px max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-bottom)); }
   #explorebar { gap: 6px; }
-  #explorebar > button { flex: 0 1 auto; min-width: 0; padding: 0 10px; }
-  /* After the two actions, which share a row; the views take the next. */
+  #explorebar > :is(a, button) { flex: 0 1 auto; min-width: 44px; padding: 0 10px; }
+  /* Back stays first, also on the screens narrow enough for the phone rules. */
+  #play { order: 0; }
+  /* Below the other controls, which share a row. */
   #views { order: 1; display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: center; gap: 2px; }
   #views button { padding: 0 8px; }
+  #back .long { display: none; }
+  #back .short { display: inline; }
   #transport > button { flex: 0 1 auto; }
   #timeline { order: 0; flex: 1 1 160px; }
   #credit { display: none; }
-  /* Opaque: it lies over the controls, whose labels would show through the text. */
-  #panel { grid-row: 1 / -1; margin-bottom: max(8px, env(safe-area-inset-bottom)); background: #0c1018; }
+  #panel { margin-block: max(6px, env(safe-area-inset-top)) 6px; padding: 14px 16px; }
+}
+
+/* Wide enough for a single row, with the short wording. */
+@media (max-height: 480px) and (orientation: landscape) and (min-width: 740px) {
+  #explorebar { gap: 4px; }
+  #views { order: 0; flex-wrap: nowrap; }
+  #views button { padding: 0 5px; }
+  #explorebar .long, #back .short { display: none; }
+  #explorebar :is(#play, #serpent) .short { display: inline; }
+  /* Wide enough that the other label does not move its neighbours. */
+  #explorebar > #play { min-width: 90px; }
+  #explorebar > #serpent { min-width: 104px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,8 @@
-// Real-browser checks of the study's production chunks: recovery from a failed download, and short screens.
+// Real-browser checks of the study's production chunks: recovery from a failed download, short screens,
+// the film clock, keyboard focus and rapid presses.
 // CHROME=<chromium binary> [EVIDENCE=<directory for screenshots>] node --import tsx --test tests/serpent-katana/browser.mjs
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,19 +102,24 @@ test('Try again refetches the head data without reloading the page', { timeout: 
     // Inert elements are skipped by hit testing, so lift it for a moment to see what is painted on top.
     const covered = await page.evaluate(() => {
       const root = document.getElementById('serpent-katana').shadowRoot;
-      const dock = root.getElementById('dock');
-      // Its opacity, which comes from the [inert] rule, decides the paint order: keep it.
-      dock.style.opacity = getComputedStyle(dock).opacity;
-      dock.inert = false;
+      const held = [...root.querySelectorAll('[inert]')];
+      // Their opacity, which comes from the [inert] rule, decides the paint order: keep it.
+      for (const node of held) {
+        node.style.opacity = getComputedStyle(node).opacity;
+        node.inert = false;
+      }
       const found = [...root.querySelectorAll('#wait span, #wait button')].filter((node) => {
         const box = node.getBoundingClientRect();
         return [box.top + 4, box.bottom - 4].some((y) => root.elementFromPoint(box.x + box.width / 2, y) !== node);
       }).map((node) => node.tagName);
-      dock.inert = true;
-      dock.style.opacity = '';
+      for (const node of held) {
+        node.inert = true;
+        node.style.opacity = '';
+      }
       return found;
     });
     assert.deepEqual(covered, [], 'parts of the error screen painted under other elements');
+    await page.locator(`${host} #back`).click({ trial: true, timeout: 10_000 });
     await tryAgain(page);
     await screenshot(page, 'head-retry');
     assert.equal(await page.locator(failed).count(), 0);
@@ -135,11 +142,12 @@ const controls = (page) => page.evaluate(() => {
     else if (!node.contains(root.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) wrong.push(`${name} covered ${at}`);
     if (node.scrollWidth > node.clientWidth + 1) wrong.push(`${name} label cut off`);
     if (box.height < 44) wrong.push(`${name} only ${Math.round(box.height)}px tall`);
+    if (box.width < 44) wrong.push(`${name} only ${box.width.toFixed(2)}px wide`);
   }
   return wrong;
 });
 
-// Nothing but the two top buttons of the exploring view lies over the picture.
+// No control lies over the picture, and a wide short screen keeps them to one row.
 const layout = (page) => page.evaluate(() => {
   const root = document.getElementById('serpent-katana').shadowRoot;
   const dock = root.getElementById('dock').getBoundingClientRect();
@@ -147,6 +155,13 @@ const layout = (page) => page.evaluate(() => {
   const wrong = [];
   if (picture.bottom > dock.top + 0.5) wrong.push(`${Math.round(picture.bottom - dock.top)}px of the picture under the controls`);
   if (picture.height < innerHeight * 0.55) wrong.push(`picture only ${Math.round(picture.height)}px tall`);
+  for (const node of root.querySelectorAll('#back, #toggle, #dock button')) {
+    if (!node.checkVisibility({ visibilityProperty: true })) continue;
+    if (node.getBoundingClientRect().top < picture.bottom - 0.5) wrong.push(`${node.textContent.trim()} over the picture`);
+  }
+  if (innerHeight <= 480 && innerWidth > innerHeight && innerWidth >= 740 && dock.height > 64) {
+    wrong.push(`controls ${Math.round(dock.height)}px tall, more than one row`);
+  }
   return wrong;
 });
 
@@ -163,6 +178,15 @@ const notes = (page) => page.evaluate(() => {
   if (box.height < 200) result.push(`Notes only ${Math.round(box.height)}px tall`);
   if (end.top < box.top || end.bottom > box.bottom
     || root.elementFromPoint(end.x + end.width / 2, end.y + end.height / 2) !== link) result.push('Notes end cannot be reached');
+  if (end.width < 44 || end.height < 44) result.push(`source link only ${Math.round(end.width)}x${Math.round(end.height)}px`);
+  // A control that can take the focus must not be behind the panel.
+  for (const node of root.querySelectorAll('#back, #dock button')) {
+    if (!node.checkVisibility({ visibilityProperty: true })) continue;
+    const under = node.getBoundingClientRect();
+    if (under.left < box.right && under.right > box.left && under.top < box.bottom && under.bottom > box.top) {
+      result.push(`${node.textContent.trim()} behind the Notes`);
+    }
+  }
   panel.scrollTop = 0;
   return result;
 });
@@ -173,6 +197,18 @@ test('every control and the notes are usable on short and narrow screens, also a
     const root = page.locator(host);
     const toggle = root.locator('#toggle');
     const wrong = [];
+    // The label of the first press must not push the single row into two.
+    await page.setViewportSize({ width: 740, height: 360 });
+    await page.waitForTimeout(300);
+    const preparing = await page.evaluate(() => {
+      const dock = document.getElementById('serpent-katana').shadowRoot.getElementById('dock');
+      dock.querySelector('#play').click();
+      return dock.getBoundingClientRect().height;
+    });
+    if (preparing > 64) wrong.push(`740x360: controls ${Math.round(preparing)}px tall while preparing`);
+    await shows(page, 'film');
+    await root.locator('#explore').evaluate((button) => button.click());
+    await shows(page, 'sword');
     const sizes = [[667, 375], [568, 320], [739, 360], [740, 360], [390, 844], [844, 390], [812, 375], [320, 568], [568, 320], [1920, 1080]];
     for (const [width, height] of sizes) {
       const size = `${width}x${height}`;
@@ -182,6 +218,12 @@ test('every control and the notes are usable on short and narrow screens, also a
       await screenshot(page, size);
       note(await controls(page));
       note(await layout(page));
+      // The longer serpent label.
+      await root.locator('#serpent').evaluate((button) => button.click());
+      await page.waitForTimeout(100);
+      note((await controls(page)).map((text) => `serpent off, ${text}`));
+      note((await layout(page)).map((text) => `serpent off, ${text}`));
+      await root.locator('#serpent').evaluate((button) => button.click());
       // The other mode: the transport of a running shot, paused and then left.
       await root.locator('#play').evaluate((button) => button.click());
       await shows(page, 'film');
@@ -288,3 +330,198 @@ test('the specs list the model metrics with their units and definitions', { time
     const parts = await page.locator(`${host} #parts li`).count();
     assert.ok(parts >= 6, `${parts} parts`);
   }));
+
+test('the end of the shot keeps the focus on the controls, and the picture says what works', { timeout: TIMEOUT }, () =>
+  visit({ width: 1280, height: 720 }, null, async (page) => {
+    await page.waitForSelector(ready, { state: 'attached', timeout: TIMEOUT });
+    const root = page.locator(host);
+    const label = () => page.locator(`${host} canvas`).getAttribute('aria-label');
+    const focused = () => page.evaluate(() => document.getElementById('serpent-katana').shadowRoot.activeElement?.id ?? null);
+    const camera = /drag|zoom|arrow/i;
+    assert.match(await label(), camera);
+    assert.match(await root.locator('#panel').textContent(), /on Replay or Explore it presses that button/);
+    await root.locator('#play').focus();
+    await page.keyboard.press(' ');
+    await shows(page, 'film');
+    assert.equal(await focused(), 'pause');
+    assert.doesNotMatch(await label(), camera, 'while the film camera leads');
+    assert.match(await label(), /Space to pause/);
+    await page.keyboard.press(' ');
+    assert.match(await label(), /Space to resume/);
+    await page.keyboard.press(' ');
+    await page.waitForSelector(`${host}[data-ended]`, { state: 'attached', timeout: 90_000 });
+    assert.equal(await focused(), 'replay', 'the focus left the controls');
+    assert.doesNotMatch(await label(), /Space|drag|zoom|arrow/i, 'at the end');
+    await page.keyboard.press('Escape');
+    await shows(page, 'sword');
+    assert.match(await label(), camera);
+  }));
+
+// The point where a press on `first` would also be a press on one of `later`, which take its place.
+const shared = (page, first, later) => page.evaluate(([first, later]) => {
+  const root = document.getElementById('serpent-katana').shadowRoot;
+  const a = root.querySelector(first).getBoundingClientRect();
+  for (const node of root.querySelectorAll(later)) {
+    const b = node.getBoundingClientRect();
+    const [left, right] = [Math.max(a.left, b.left), Math.min(a.right, b.right)];
+    const [top, bottom] = [Math.max(a.top, b.top), Math.min(a.bottom, b.bottom)];
+    if (right - left > 4 && bottom - top > 4) return { x: (left + right) / 2, y: (top + bottom) / 2, under: node.id || node.dataset.view };
+  }
+  return null;
+}, [first, later]);
+
+// Two presses at one point, the second as soon as the controls have changed places.
+async function doublePress(page, at, view) {
+  await page.evaluate(() => {
+    window.__presses = [];
+    window.__press ??= window.addEventListener('click', (event) => window.__presses.push(event.timeStamp), true) ?? true;
+  });
+  await page.mouse.click(at.x, at.y);
+  await shows(page, view);
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(400);
+  const [one, two] = await page.evaluate(() => window.__presses);
+  return two - one;
+}
+
+test('two quick presses are one Watch, one Explore, and two presses of the serpent', { timeout: TIMEOUT }, () =>
+  visit({ width: 1280, height: 800 }, null, async (page) => {
+    await page.waitForSelector(ready, { state: 'attached', timeout: TIMEOUT });
+    const root = page.locator(host);
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const serpent = () => root.locator('#serpent').getAttribute('aria-pressed');
+    const twice = () => root.locator('#serpent').evaluate((button) => { button.click(); button.click(); });
+    await twice();
+    await frames();
+    assert.equal(await serpent(), 'true', 'on, pressed twice');
+    await root.locator('#serpent').evaluate((button) => button.click());
+    await twice();
+    await frames();
+    assert.equal(await serpent(), 'false', 'off, pressed twice');
+    await root.locator('#play').click();
+    await shows(page, 'film');
+    await root.locator('#explore').click();
+    await shows(page, 'sword');
+    const tried = { watch: 0, explore: 0 };
+    for (const [width, height] of [[1280, 800], [1920, 1080], [390, 844], [568, 320], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(500);
+      const size = `${width}x${height}`;
+      const watch = await shared(page, '#play', '#pause, #explore');
+      if (watch) {
+        const gap = await doublePress(page, watch, 'film');
+        assert.ok(gap < 500, `${size}: the presses were ${Math.round(gap)} ms apart, too slow to judge`);
+        const state = await page.evaluate(() => {
+          const node = document.getElementById('serpent-katana');
+          return [node.dataset.view, node.shadowRoot.getElementById('pause').textContent];
+        });
+        assert.deepEqual(state, ['film', 'Pause'], `${size}: a double press on Watch also pressed ${watch.under}`);
+        tried.watch++;
+        await root.locator('#explore').evaluate((button) => button.click());
+        await shows(page, 'sword');
+        await page.waitForTimeout(600);
+      }
+      await root.locator('#play').evaluate((button) => button.click());
+      await shows(page, 'film');
+      await page.waitForTimeout(600);
+      const explore = await shared(page, '#explore', '#explorebar button, #back');
+      if (explore) {
+        const before = await serpent();
+        const url = page.url();
+        const gap = await doublePress(page, explore, 'sword');
+        assert.ok(gap < 500, `${size}: the presses were ${Math.round(gap)} ms apart, too slow to judge`);
+        const state = await page.evaluate(() => {
+          const node = document.getElementById('serpent-katana');
+          return node && [node.dataset.view, node.shadowRoot.getElementById('panel').hidden];
+        });
+        assert.deepEqual([state, await serpent(), page.url()], [['sword', true], before, url],
+          `${size}: a double press on Explore also pressed ${explore.under}`);
+        tried.explore++;
+      } else await root.locator('#explore').evaluate((button) => button.click());
+      await shows(page, 'sword');
+      await page.waitForTimeout(600);
+    }
+    assert.ok(tried.watch > 0 && tried.explore > 0, `no size puts the controls in each other's place: ${JSON.stringify(tried)}`);
+  }));
+
+// Chrome driven over its own pipe, without a driver that keeps every tab "visible" whatever is in front.
+async function ownChrome() {
+  const binary = process.env.CHROME ?? (process.platform === 'darwin'
+    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
+  const profile = await mkdtemp(join(temporary, 'profile-'));
+  const chrome = spawn(binary, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
+    '--enable-gpu', '--enable-webgl', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+    'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const exited = new Promise((resolve) => chrome.once('exit', resolve));
+  const waiting = new Map();
+  let buffer = '';
+  let next = 0;
+  chrome.stdio[4].setEncoding('utf8').on('data', (chunk) => {
+    const messages = (buffer + chunk).split('\0');
+    buffer = messages.pop();
+    for (const message of messages.map((text) => JSON.parse(text))) waiting.get(message.id)?.(message);
+  });
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const id = ++next;
+    waiting.set(id, ({ error, result }) => (error ? reject(new Error(`${method}: ${error.message}`)) : resolve(result)));
+    chrome.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
+  });
+  return { send, async close() { chrome.kill(); await exited; } };
+}
+
+test('the film clock keeps wall time on a cold first run and after a hidden tab', { timeout: TIMEOUT }, async () => {
+  const chrome = await ownChrome();
+  try {
+    const { send } = chrome;
+    const { targetInfos } = await send('Target.getTargets');
+    const study = targetInfos.find((target) => target.type === 'page').targetId;
+    const { sessionId } = await send('Target.attachToTarget', { targetId: study, flatten: true });
+    const run = async (expression) => (await send('Runtime.evaluate',
+      { expression, returnByValue: true, awaitPromise: true }, sessionId)).result.value;
+    const until = async (expression, what) => {
+      const end = Date.now() + 120_000;
+      while (!(await run(expression))) {
+        assert.ok(Date.now() < end, what);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    await send('Page.navigate', { url: server.origin }, sessionId);
+    await until(`!!document.querySelector('${ready}')`, 'the study did not load');
+    // Each drawn frame of the shot: when the browser called for it, and the film's time then.
+    await run(`(() => {
+      const root = document.getElementById('serpent-katana').shadowRoot;
+      const progress = root.getElementById('progress');
+      const frame = window.requestAnimationFrame.bind(window);
+      let entered = 0;
+      window.requestAnimationFrame = (callback) => frame((time) => { entered = performance.now(); callback(time); });
+      window.frames_ = [];
+      window.marks = [];
+      new MutationObserver(() => window.frames_.push([entered, progress.value])).observe(progress, { attributes: true });
+      document.addEventListener('visibilitychange', () => window.marks.push([document.visibilityState, performance.now(), progress.value]));
+      root.getElementById('play').click();
+    })()`);
+    await until('window.frames_.length >= 8', 'the shot did not start');
+    const cold = (await run('window.frames_')).slice(0, 8);
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', newWindow: false });
+    await send('Target.activateTarget', { targetId });
+    await until("document.visibilityState === 'hidden'", 'the tab was not hidden');
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await send('Target.activateTarget', { targetId: study });
+    await until("window.marks.some(([state]) => state === 'visible')", 'the tab did not come back');
+    await until(`window.frames_.filter(([at]) => at >= window.marks.at(-1)[1]).length >= 6`, 'the shot did not go on');
+    const { marks, frames } = await run('({ marks: window.marks, frames: window.frames_ })');
+    const [[, , left], [, back]] = marks.slice(-2);
+    const returned = [[back, left], ...frames.filter(([at]) => at >= back).slice(0, 6)];
+    assert.equal(cold[0][1], 0, 'the first frame is the start of the shot');
+    for (const [name, samples] of [['cold load', cold], ['after a hidden tab', returned]]) {
+      // Film seconds gained beyond the seconds that passed: at most the clock's rounding.
+      const ahead = samples.slice(1).map(([at, film], index) => film - samples[index][1] - (at - samples[index][0]) / 1000);
+      assert.ok(Math.max(...ahead) < 0.02, `${name}: the film ran ahead of the clock by ${Math.max(...ahead).toFixed(3)} s, `
+        + JSON.stringify(samples.map(([at, film]) => [Math.round(at - samples[0][0]), Number(film.toFixed(4))])));
+    }
+    const span = (cold.at(-1)[0] - cold[0][0]) / 1000;
+    const longest = Math.max(...cold.slice(1).map(([at], index) => at - cold[index][0])) / 1000;
+    // It does not fall behind either, unless a frame took longer than the quarter second the clock allows one.
+    if (longest <= 0.25) assert.ok(Math.abs(cold.at(-1)[1] - span) < 0.02, `${cold.at(-1)[1]} s of film in ${span} s`);
+  } finally { await chrome.close(); }
+});
