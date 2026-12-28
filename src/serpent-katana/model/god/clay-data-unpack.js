@@ -1,5 +1,6 @@
 // The sculpted head, baked at build time so the page opens at once.
 import * as THREE from 'three';
+import { restoreBytes } from '../../head-filter.js';
 
 // How many numbers each array holds: seven arrays for the skull, then seven for the jaw.
 export const SIZES = [
@@ -9,11 +10,11 @@ export const SIZES = [
 
 export let CLAY = null;
 
-// The binary is gzip'd. Each array starts on a 4-byte boundary.
+// The binary is filtered and gzip'd (see head-filter.js). Each array starts on a 4-byte boundary.
 export async function loadClay(packed) {
 if (CLAY) return;
 const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
-const buf = await new Response(stream).arrayBuffer();
+const buf = restoreBytes(await new Response(stream).arrayBuffer(), SIZES);
 let o = 0;
 const next = (T, n) => { o = Math.ceil(o / 4) * 4; const a = new T(buf, o, n); o += a.byteLength; return a; };
 
