@@ -37,13 +37,14 @@ function card(canvas) {
 
 // ---- Files, loudspeaker, worker ----
 const slow = new Map(), read = async url => { const u = String(url); if (slow.has(path.basename(u))) await slow.get(path.basename(u)); const f = path.join(root, decodeURIComponent(new URL(u).pathname).replace('/raven-scythe/', '')); return fs.existsSync(f) ? new Response(fs.readFileSync(f)) : new Response('', { status: 404 }); };
-const mark = b => createHash('sha256').update(b).digest('hex'), clips = new Map(fs.readdirSync(path.join(root, 'sounds')).map(f => [mark(fs.readFileSync(path.join(root, 'sounds', f))), f])), sources = [];
+const mark = b => createHash('sha256').update(b).digest('hex'), clips = new Map(fs.readdirSync(path.join(root, 'sounds')).map(f => [mark(fs.readFileSync(path.join(root, 'sounds', f))), f])), sources = [], decoding = new Map();
 class Param { constructor() { this.value = 1; } cancelScheduledValues() {} setValueAtTime(v) { this.value = v; } linearRampToValueAtTime(v) { this.value = v; } }
 class Node_ { connect(n) { this.next = n; return n; } }
 class Audio_ {
   constructor() { this.state = 'running'; this.destination = new Node_(); this.at = performance.now(); } get currentTime() { return (performance.now() - this.at) / 1000; }
-  createGain() { return Object.assign(new Node_(), { gain: new Param() }); } createBufferSource() { const s = Object.assign(new Node_(), { start: (_, at = 0) => { s.from = at; sources.push(s); }, stop: () => { s.stopped = true; } }); return s; }
-  async decodeAudioData(b) { return { name: clips.get(mark(new Uint8Array(b))), bytes: b.byteLength, duration: 9 }; } async resume() { this.state = 'running'; } async suspend() { this.state = 'suspended'; } async close() { this.state = 'closed'; } }
+  createGain() { return Object.assign(new Node_(), { gain: new Param() }); } createBufferSource() { const s = Object.assign(new Node_(), { context: this, start: (_, at = 0) => { s.from = at; sources.push(s); }, stop: () => { s.stopped = true; } }); return s; }
+  async decodeAudioData(b) { const name = clips.get(mark(new Uint8Array(b))); const hold = decoding.get(name); if (hold) { hold.started = true; await hold.pending; } return { name, bytes: b.byteLength, duration: 9 }; }
+  async resume() { this.state = 'running'; } async suspend() { this.state = 'suspended'; } async close() { this.state = 'closed'; } }
 const code = fs.readFileSync(path.join(root, 'unpack.js'), 'utf8');
 class Worker_ { constructor() { const box = { fetch: read, console, WebAssembly, TextDecoder, setTimeout, performance, ArrayBuffer, Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float32Array, DataView, postMessage: data => setTimeout(() => this.onmessage?.({ data }), 0) }; box.self = box; vm.runInNewContext(code, box); this.box = box; } postMessage(data) { this.box.onmessage({ data }); } }
 
@@ -54,20 +55,85 @@ globalThis.ravenFiles = Object.fromEntries([['weapon', 'weapon.lo.bin'], ['stage
 // The page's own frames, one after another as fast as they come, 1/60 s apart by its clock.
 const play = async seconds => { for (let i = 0; i < seconds * 60; i++) { clock += 1000 / 60; frames.splice(0).forEach(f => f(clock)); if (i % 6 === 0) await wait(0); } };
 const until = async (what, name) => { for (let i = 0; i < 3000; i++) { if (what()) return; await play(1 / 60); await wait(4); } assert.fail('never happened: ' + name); };
-const loud = () => sources.filter(s => s.buffer.name !== 'night.m4a' && !s.stopped), heard = s => { let k = 1, n = s; while (n.next) { n = n.next; k *= n.gain?.value ?? 1; } return k; }, blade = () => [...raven.st.rig.group.matrix.elements];
+const loud = () => sources.filter(s => s.buffer.name !== 'night.m4a' && !s.stopped), heard = s => { let k = 1, n = s; while (n.next) { n = n.next; k *= n.gain?.value ?? 1; } return n === s.context.destination ? k : 0; }, blade = () => [...raven.st.rig.group.matrix.elements];
 
 test('each button plays its skill and its sound; mute, leaving and a lost graphics card stop them', { timeout: 120000 }, async t => {
   await import(pathToFileURL(path.join(root, 'viewer.js')).href); await until(() => raven.warmed && raven.flown, 'everything is loaded'); assert.equal(buttons.length, 6); assert.equal(sources.length, 0, 'silent before anyone presses');
-  page.querySelector('#reset').disabled = false;                             // showcase.js does that when the page is ready
+  const reset = page.querySelector('#reset');
+  reset.disabled = false;                                                  // showcase.js does that when the page is ready
+  const press = id => buttons.find(b => b.dataset.skill === id).click();
+  await t.test('decodes completed in the background start only on return', async () => {
+    const names = ['night.m4a', 'requiem.m4a'];
+    const holds = names.map(name => {
+      const hold = { started: false };
+      hold.pending = new Promise(release => { hold.release = release; });
+      decoding.set(name, hold);
+      return hold;
+    });
+    try {
+      press('requiem');
+      await until(() => holds.every(h => h.started), 'both decodes are in flight');
+      await play(.2);
+      page.hidden = true;
+      page.dispatchEvent({ type: 'visibilitychange' });
+      holds.forEach(h => h.release());
+      await play(.5);
+      assert.equal(raven.sound.state, 'suspended');
+      assert.deepEqual(sources.map(s => s.buffer.name), [], 'neither ambience nor skill starts while hidden');
+    } finally {
+      holds.forEach(h => h.release());
+      decoding.clear();
+      page.hidden = false;
+      page.dispatchEvent({ type: 'visibilitychange' });
+    }
+    await until(() => names.every(name => sources.some(s => s.buffer.name === name)), 'both clips start on return');
+    assert.ok(sources.find(s => s.buffer.name === 'requiem.m4a').from > .03, 'the skill audio seeks to the current pose');
+    reset.click();
+  });
   for (const b of buttons) await t.test(b.dataset.skill, async () => {
     const id = b.dataset.skill, rest = blade(); assert.equal(b.disabled, false); b.click(); await until(() => loud().some(s => s.buffer.name === id + '.m4a'), 'the sound of ' + id);
     assert.equal(b.attributes['aria-pressed'], 'true'); assert.deepEqual(raven.casts().slice(-1), [id]); let far = 0; for (let i = 0; i < 12; i++) { await play(.2); far = Math.max(far, ...blade().map((v, k) => Math.abs(v - rest[k]))); } assert.ok(far > .3, `the scythe moves (${far.toFixed(2)})`);
-    const now = loud(); assert.equal(now.length, 1, 'one skill recording at a time'); assert.equal(now[0].buffer.name, id + '.m4a'); assert.ok(heard(now[0]) > .9, 'and it reaches the loudspeaker'); assert.ok(now[0].buffer.bytes > 60000, 'silence would pack to almost nothing');
+    const now = loud(); assert.equal(now.length, 1, 'one skill recording at a time'); assert.equal(now[0].buffer.name, id + '.m4a'); assert.ok(heard(now[0]) > .9, 'and it reaches the loudspeaker'); assert.ok(now[0].buffer.bytes > 60000, 'the full recording was loaded');
   });
   await t.test('mute', async () => { page.querySelector('#sound').click(); assert.equal(heard(loud()[0]), 0); page.querySelector('#sound').click(); assert.ok(heard(loud()[0]) > .9); });
-  await t.test('a hidden page starts nothing, and the skill joins in when the page is back', async () => {
-    let go; page.querySelector('#reset').click(); const before = sources.length, ctx = raven.sound; assert.equal(loud().length, 0, 'reset stops the sound'); buttons[0].click(); page.hidden = true; page.dispatchEvent({ type: 'visibilitychange' }); await wait(60); await play(.5); assert.equal(sources.length, before); assert.equal(ctx.state, 'suspended');
-    page.hidden = false; page.dispatchEvent({ type: 'visibilitychange' }); await until(() => sources.length > before, 'the sound joins in'); });
+  await t.test('an interrupted Requiem cannot reclaim the camera or land an impact', async () => {
+    const { st } = raven, { apply } = st, captures = [];
+    let shot;
+    st.apply = function (frame) {
+      const env = apply.call(this, frame);
+      shot = { blade: blade(), camera: st.camera.matrixWorld.toArray(), fov: st.camera.fov,
+        giant: st.giant.group.visible, trench: env.trench, rift: st.rifts[3].mesh.visible,
+        future: frame.cues.filter(c => c.at > frame.time).map(c => c.at),
+        impacts: frame.cues.filter(c => Math.abs(frame.time - c.at) < .05).length };
+      return env;
+    };
+    try {
+      for (const mode of ['wheel', 'double', 'triple']) {
+        reset.click();
+        raven.still('wheel', 0); // align the idle animation clock across the control and both interruptions
+        raven.go();
+        if (mode === 'triple') press('requiem');
+        await play(11 / 60);
+        if (mode === 'triple') press('storm');
+        else if (mode === 'double') press('requiem');
+        await play(11 / 60);
+        press('wheel');
+        const samples = [];
+        let tick = 0;
+        for (const target of [30, 324, 366, 426]) {
+          await play((target - tick) / 60);
+          tick = target;
+          samples.push(shot);
+        }
+        captures.push(samples);
+      }
+    } finally {
+      st.apply = apply;
+    }
+    assert.deepEqual(captures[1], captures[0], 'Requiem → Wheel must look like Wheel alone past the handoff');
+    assert.deepEqual(captures[2], captures[0], 'Requiem → Storm → Wheel must not leave queued strikes');
+    assert.deepEqual(loud().map(s => s.buffer.name), ['wheel.m4a']);
+  });
   await t.test('leaving', () => { win.dispatchEvent({ type: 'pagehide' }); assert.equal(loud().length, 0); });
   await t.test('graphics card lost', async () => {
     buttons[1].click(); await until(() => loud().length, 'sound'); let told = 0; page.addEventListener('raven-lost', () => told++); raven.st.renderer.domElement.dispatchEvent({ type: 'webglcontextlost', preventDefault() {} }); const n = raven.stats.n; await play(.5);
