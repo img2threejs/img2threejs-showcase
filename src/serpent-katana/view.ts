@@ -13,6 +13,8 @@ const whole = (count: number) => count.toLocaleString('en-US');
 const short = (count: number) => (count >= 1e6 ? `${(count / 1e6).toFixed(2)}M`
   : count >= 1e3 ? `${(count / 1e3).toFixed(1)}k` : String(count));
 
+const WATCH = 'Watch full animation';
+
 const markup = /* html */ `
   <div id="stage"></div>
   <p id="wait" role="status"><i aria-hidden="true"></i><span>Building the sword. This can take half a minute.</span></p>
@@ -47,7 +49,7 @@ const markup = /* html */ `
 
   <div id="dock" role="group" aria-label="Serpent Katana controls" inert>
     <div id="explorebar">
-      <button id="play" type="button" class="main"><span aria-hidden="true">&#9654;</span> Watch full animation</button>
+      <button id="play" type="button" class="main"><span aria-hidden="true">&#9654;</span> <span id="playtext">${WATCH}</span></button>
       <div id="views" role="group" aria-label="Views">
         ${VIEW_IDS.map((id) => `<button type="button" data-view="${id}" aria-pressed="${id === 'sword'}">${VIEWS[id].label}</button>`).join('')}
       </div>
@@ -129,8 +131,10 @@ export class SerpentView {
     if (watching !== this.watching) {
       this.watching = watching;
       this.host.toggleAttribute('data-watching', watching);
-      if (watching) this.showPanel(false);
-      else this.time(0);
+      if (watching) {
+        this.showPanel(false);
+        this.preparing(false);
+      } else this.time(0);
       // The button that was used is now out of sight: keep the keyboard on the controls.
       this.get(watching ? 'pause' : 'play').focus({ preventScroll: true });
     }
@@ -139,6 +143,11 @@ export class SerpentView {
     }
     this.host.dataset.view = view;
     this.host.toggleAttribute('data-ended', ended);
+  }
+
+  /** The shot will start after a moment in which the page cannot answer. */
+  preparing(on = true): void {
+    this.get('playtext').textContent = on ? 'Preparing the shot…' : WATCH;
   }
 
   /** How far into the shot the picture is. */

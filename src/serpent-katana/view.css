@@ -87,6 +87,8 @@ button.main:hover { background: #a8d5ff; }
 :host([data-watching]) #stage canvas { cursor: default; }
 #views { display: flex; gap: 8px; }
 #views button { padding: 0 12px; }
+/* Wide enough that the other label does not move its neighbours. */
+#play { min-width: 210px; }
 #serpent, #pause { min-width: 92px; }
 #serpent { min-width: 160px; }
 button:disabled { opacity: 0.45; cursor: default; }

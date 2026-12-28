@@ -7,7 +7,7 @@ import {
 } from './engine.js';
 import { VIEWS, frameFor, pixelRatio, type ViewId } from './framing';
 import { countModel, type ModelCounts } from './metrics';
-import { createPlayback } from './playback';
+import { createPlayback, DURATION } from './playback';
 
 /** A frozen frame for thumbnails and picture comparisons: a model view by name, `sword` or `film`. */
 export interface Shot {
@@ -61,6 +61,7 @@ export class Stage {
   private pending = 2;
   private last: number | null = null;
   private shown = '';
+  private built = false;
   private disposed = false;
 
   /** `loadHead` must have finished first. */
@@ -108,8 +109,14 @@ export class Stage {
     renderer.setAnimationLoop((now) => this.frame(now));
   }
 
+  /** Whether the shot can start at once: the first run builds its shaders, which takes a second or so. */
+  get warmed(): boolean {
+    return this.built;
+  }
+
   /** The whole performance from its first frame, with the film camera. */
   play(): void {
+    this.warm();
     this.playback.play();
     this.controls.enabled = false;
     this.release();
@@ -164,6 +171,20 @@ export class Stage {
     // The remaining render targets and programs go with the context.
     renderer.forceContextLoss();
     renderer.domElement.remove();
+  }
+
+  /**
+   * The first time, draw moments from all through the shot, so no shader is built in the middle of
+   * it. None of them is seen: the browser shows only what the next frame draws over them.
+   */
+  private warm(): void {
+    if (this.built) return;
+    this.built = true;
+    this.model.coil.on = true;
+    for (let time = 0; time <= DURATION; time += 0.75) this.render(this.model.film.state(time));
+    // Wait for the graphics card here, or it would catch up in the first second of the shot.
+    const gl = this.model.renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
 
   private release(): void {

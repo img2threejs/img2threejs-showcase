@@ -235,7 +235,13 @@ test('Watch full animation resets every state and plays one shot with pause, rep
     await root.locator('[data-view=eye]').click();
     await shows(page, 'eye');
     await page.locator(`${host} canvas`).press('ArrowLeft');
-    await root.locator('#play').click();
+    // The first run has shaders to build, which stops the page for a moment: the button says so first.
+    const label = await page.evaluate(() => {
+      const button = document.getElementById('serpent-katana').shadowRoot.getElementById('play');
+      button.click();
+      return button.textContent.trim();
+    });
+    assert.match(label, /Preparing/);
     await shows(page, 'film');
     let now = await transport(page);
     assert.equal(now.serpent, 'true', 'the small serpent is back');
