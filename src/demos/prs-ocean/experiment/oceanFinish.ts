@@ -128,12 +128,15 @@ function promoteStandardMaterial(material: THREE.Material): { material: THREE.Ma
     clearcoatRoughnessMap: null,
     clearcoatNormalMap: null,
     clearcoatNormalScale: new THREE.Vector2(1, 1),
+    diffuseRoughness: 0,
+    diffuseRoughnessMap: null,
     dispersion: 0,
     ior: 1.5,
     iridescence: 0,
     iridescenceMap: null,
     iridescenceIOR: 1.3,
-    iridescenceThicknessRange: [100, 400],
+    iridescenceThicknessMinimum: 100,
+    iridescenceThicknessMaximum: 400,
     iridescenceThicknessMap: null,
     sheen: 0,
     sheenColor: new THREE.Color(0x000000),
@@ -150,6 +153,7 @@ function promoteStandardMaterial(material: THREE.Material): { material: THREE.Ma
     specularIntensityMap: null,
     specularColor: new THREE.Color(0xffffff),
     specularColorMap: null,
+    retroreflectivity: 0,
   } as unknown as THREE.MeshPhysicalMaterial;
   physical.copy(copySource);
   physical.clearcoat = 0.78;

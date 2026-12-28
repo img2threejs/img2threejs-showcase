@@ -96,7 +96,8 @@ function materials() {
   const coating = (name: string, tint: number, thickness: [number, number], opacity: number, roughness: number) => new THREE.MeshPhysicalMaterial({
     name, color: 0x050608, opacity, transparent: true, depthWrite: false, roughness,
     specularColor: tint, specularIntensity: 0.9,
-    iridescence: 0.45, iridescenceIOR: 1.38, iridescenceThicknessRange: thickness,
+    iridescence: 0.45, iridescenceIOR: 1.38,
+    iridescenceThicknessMinimum: thickness[0], iridescenceThicknessMaximum: thickness[1],
   });
   return {
     housing: finish('Satin engineering polymer', 0x303741, 0.57, 0.08, 0.045),

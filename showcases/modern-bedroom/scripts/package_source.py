@@ -184,8 +184,10 @@ def archived_lock() -> str:
 
 
 def notices() -> str:
-    license_path = ROOT / "node_modules" / "three" / "LICENSE"
-    if not license_path.is_file():
+    # A workspace install may hoist three to the repository root, so look upwards like Node does.
+    candidates = [folder / "node_modules" / "three" / "LICENSE" for folder in (ROOT, *ROOT.parents)]
+    license_path = next((path for path in candidates if path.is_file()), None)
+    if license_path is None:
         fail("node_modules/three/LICENSE not found; run `npm ci` first so the notice can be included")
     three = license_path.read_text(encoding="utf-8").strip()
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
