@@ -98,7 +98,8 @@ test('production share catalog loads without browser globals and keeps both rend
     const { pixiDemos } = await server.ssrLoadModule('/src/pixi/registry.ts');
     const { dragonRevolver } = await server.ssrLoadModule('/src/dragon-revolver/exhibit.ts');
     const { lensStudio } = await server.ssrLoadModule('/src/eos-m6-lens-studio/exhibit.ts');
-    const all = [...demos, ...pixiDemos, lensStudio, dragonRevolver];
+    const { serpentKatana } = await server.ssrLoadModule('/src/serpent-katana/exhibit.ts');
+    const all = [...demos, ...pixiDemos, lensStudio, dragonRevolver, serpentKatana];
     const ids = shareCatalog.map(({ id }: { id: string }) => id).sort();
     assert.deepEqual(ids, all.map(({ id }) => id).sort());
     assert.ok(all.every(({ id }) => exists(id)));
@@ -106,6 +107,7 @@ test('production share catalog loads without browser globals and keeps both rend
     for (const [id, title] of [
       ['eos-m6-lens-studio', 'Canon EOS M6 · Lens Studio · img2threejs'],
       ['dragon-revolver', 'Dragon Revolver · img2threejs'],
+      ['serpent-katana', 'Serpent Katana · img2threejs'],
       ['coffee-house', 'Moonlight Cafe — PixiJS Showcase'],
     ]) {
       assert.equal(shareCatalog.find((entry: { id: string }) => entry.id === id).documentTitle, title);
