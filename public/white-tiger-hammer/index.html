@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Turn the White Tiger warhammer in interactive 3D and play its five attacks, up to the Roar of the White Tiger.">
+<title>White Tiger Warhammer — Interactive 3D | img2threejs</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="showcase.css?v=f3c99bf">
+<link rel="preload" as="fetch" href="hammer.bin?v=f3c99bf" crossorigin>
+<link rel="preload" as="fetch" href="metal.bin?v=f3c99bf" crossorigin>
+<script defer src="showcase.js?v=f3c99bf"></script>
+<noscript><style>#viewer-status { display: none }</style></noscript>
+</head>
+<body>
+<main aria-label="White Tiger Warhammer">
+  <div id="stage"></div>
+  <nav class="viewer-ui toolbar" aria-label="Viewer">
+    <a class="control back" href="../">All showcases</a>
+    <button class="control icon" id="sound" type="button" title="Sound" aria-label="Sound" aria-pressed="true" disabled>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6m2.6-8.6a8 8 0 0 1 0 11.2"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg>
+    </button>
+    <button class="control icon" id="motion" type="button" title="Reduce motion" aria-label="Reduce motion" aria-pressed="false" disabled>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="off" d="M3 8h10a2.5 2.5 0 1 0-2.5-2.5M3 12h15a2.5 2.5 0 1 1-2.5 2.5M3 16h7a2.5 2.5 0 1 1-2.5 2.5"/><path class="on" d="M8.5 6v12m7-12v12"/></svg>
+    </button>
+    <button class="control icon" id="reset" type="button" title="Reset view" aria-label="Reset view" disabled>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.35-5.65L4 9m0-5v5h5"/></svg>
+    </button>
+    <button class="control icon" id="fullscreen" type="button" title="Fullscreen" aria-label="Fullscreen" aria-pressed="false" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="off" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><path class="on" d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/></svg>
+    </button>
+  </nav>
+  <section class="viewer-ui viewer-state" id="viewer-state" aria-label="Viewer status">
+    <p id="viewer-status" role="status">Loading the White Tiger warhammer in 3D…</p>
+    <div id="viewer-fallback" hidden>
+      <img alt="A warhammer with a white tiger's head, three black claws and a gold thunder block in its jaws" width="520" height="292">
+      <button class="control" id="retry" type="button">Retry 3D</button>
+    </div>
+    <noscript><p>Enable JavaScript to explore in 3D, or <a href="../references/white-tiger-hammer.webp">view a still of the hammer</a>.</p></noscript>
+  </section>
+  <div class="viewer-ui action-dock">
+    <div id="bar" role="group" aria-label="Attacks" hidden>
+      <button class="control" data-skill="rend" type="button">Claw Rend</button>
+      <button class="control" data-skill="orbit" type="button">Jade Orbit</button>
+      <button class="control" data-skill="hurl" type="button">Skybreaker Throw</button>
+      <button class="control" data-skill="quake" type="button">Quake Slam</button>
+      <button class="control ultimate" data-skill="roar" type="button"><small>Ultimate</small>Roar of the White Tiger</button>
+    </div>
+    <div class="viewer-note">
+      <span id="input-hint" hidden><span class="mouse-hint">Drag to orbit · Scroll to zoom</span><span class="touch-hint">Drag to orbit · Pinch to zoom</span></span>
+      <span id="live" class="visually-hidden" role="status"></span>
+      <a href="credits.txt">Credits</a>
+    </div>
+  </div>
+</main>
+</body>
+</html>
