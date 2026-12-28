@@ -37,7 +37,7 @@
     "test:source": "node --import tsx --test scripts/source-release.test.mjs scripts/source-archives.test.mjs tests/source-download.test.ts",
     "check:iphone-duo": "node scripts/check-iphone-duo-no-glb.mjs",
     "check:tropical-island": "node scripts/check-tropical-island-no-glb.mjs",
-    "test:lighting": "node --test tests/lighting-r169.test.mjs",
+    "test:lighting": "node --import tsx --test tests/lighting-r169.test.mjs tests/extrude-r169.test.mjs",
     "test:skybound": "tsx --test tests/skybound-adventure/simulation.test.ts",
     "build:demos-json": "node --import tsx scripts/demos-json.mjs dist/demos.json",
     "test:demos-json": "node --import tsx --test scripts/demos-json.test.mjs"

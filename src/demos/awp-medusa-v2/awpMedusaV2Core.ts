@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ExtrudeGeometry } from '../../extrude-r169';
 import { createRoomEnvironment } from '../../room-environment';
 
 export type AWPV2Options = {
@@ -75,7 +76,7 @@ function profileGeometry(points: Array<[number, number]>, depth: number, holes: 
     hole.closePath();
     shape.holes.push(hole);
   }
-  const geometry = new THREE.ExtrudeGeometry(shape, {
+  const geometry = new ExtrudeGeometry(shape, {
     depth,
     steps: 2,
     bevelEnabled: bevel > 0,
@@ -155,7 +156,7 @@ function stockProfileGeometry(depth: number, hole: Array<[number, number]>, beve
   for (let i = 1; i < hole.length; i += 1) holePath.lineTo(hole[i][0], hole[i][1]);
   holePath.closePath();
   shape.holes.push(holePath);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
+  const geometry = new ExtrudeGeometry(shape, {
     depth,
     steps: 2,
     bevelEnabled: bevel > 0,
@@ -206,7 +207,7 @@ function stockPistolGripFilletGeometry(depth: number, bevel = 0.035): THREE.Extr
   triggerClearance.quadraticCurveTo(-2.39, 0.22, -2.36, 0.22);
   triggerClearance.closePath();
   shape.holes.push(triggerClearance);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
+  const geometry = new ExtrudeGeometry(shape, {
     depth,
     steps: 2,
     bevelEnabled: true,
@@ -246,7 +247,7 @@ function roundedBox(width: number, height: number, depth: number, radius: number
   shape.quadraticCurveTo(-x, y, -x, y - r);
   shape.lineTo(-x, -y + r);
   shape.quadraticCurveTo(-x, -y, -x + r, -y);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
+  const geometry = new ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: true,
     bevelSegments: segments,
