@@ -179,7 +179,7 @@ const authored: CatalogEntry[] = [
     referenceLabel: 'Pinned authored source',
     sourcePath: 'src/demos/zoom-lens/createZoomLensModel.ts',
     sourceUrl: REPO + '/src/demos/zoom-lens/createZoomLensModel.ts',
-    generatedWith: 'img2threejs · authored Three.js study',
+    generatedWith: 'img2threejs v2.5.0 · Procedural Three.js (pure code) · Authored zoom lens study',
     author: 'Hoài Nhớ',
     authorUrl: 'https://github.com/hoainho',
     status: 'final',

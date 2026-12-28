@@ -1,5 +1,6 @@
 // Adapted from the Apache-2.0 img2threejs lens study at c618e965; see NOTICE.txt.
 import * as THREE from 'three';
+import { isCaptureRun } from '../../capture-run';
 import { detailPose, lensParts as parts, zoomRepeat, type Point, type Profile, type Repeat } from './parts';
 import { mountZoomLensControls } from './controls';
 import type { Viewer } from '../../scene';
@@ -499,18 +500,30 @@ export function createZoomLensModel({ gripCount = 48 } = {}) {
   optics(root, m);
   mount(root, m);
   const { cap, pads } = frontCap(root, m);
+  let capInView = true;
   const setDetail = (t: number) => {
     const { pinch, y, z, visible } = detailPose(t);
     for (const [pad, px, py] of pads) pad.position.set(-px * pinch, -py * pinch, 0);
     cap.position.set(0, y, z);
-    cap.visible = visible;
+    cap.visible = capInView = visible;
   };
   root.userData.setDetail = setDetail;
+  if (typeof window !== 'undefined' && isCaptureRun()) return root;
+
   let prepare: (() => void) | undefined;
   root.userData.prepareRender = () => prepare?.();
   root.userData.mountViewerInteraction = (viewer: Viewer) => {
-    if (viewer.surface !== 'viewer') return () => {};
-    return mountZoomLensControls(viewer, setDetail, next => { prepare = next; });
+    if (viewer.surface !== 'viewer' || !viewer.controls.enabled) return () => {};
+    return mountZoomLensControls(viewer, setDetail, next => {
+      prepare = next && (() => {
+        // Parts owns individual mesh visibility. Reveal only the cap ancestor while
+        // one of its parts is isolated, without changing the authored lift pose.
+        let part = !capInView && viewer.isolated ? viewer.selected?.object : undefined;
+        while (part && part !== cap) part = part.parent ?? undefined;
+        cap.visible = capInView || part === cap;
+        next();
+      });
+    });
   };
   return root;
 }
