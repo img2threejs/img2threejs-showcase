@@ -1000,6 +1000,46 @@ function removeHiddenStaticSubtrees(root: THREE.Group): THREE.Group {
   return root;
 }
 
+/**
+ * PLYExporter writes every attribute in its own number type, but most readers expect float geometry and
+ * 0-255 colours. Colours therefore travel as a custom byte attribute; a mesh without colours stays white.
+ */
+function preparePly(root: THREE.Group): THREE.Group {
+  const prepared = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const colour = new THREE.Color();
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const source = mesh.geometry;
+    let geometry = prepared.get(source);
+    if (!geometry) {
+      geometry = new THREE.BufferGeometry().setIndex(source.index);
+      for (const name of ['position', 'normal', 'uv']) {
+        const attribute = source.getAttribute(name);
+        if (!attribute) continue;
+        if (attribute.normalized || attribute.array instanceof Float32Array) {
+          geometry.setAttribute(name, attribute);
+          continue;
+        }
+        const { count, itemSize } = attribute;
+        const values = new Float32Array(count * itemSize);
+        for (let i = 0; i < values.length; i += 1) values[i] = attribute.getComponent(Math.floor(i / itemSize), i % itemSize);
+        geometry.setAttribute(name, new THREE.BufferAttribute(values, itemSize));
+      }
+      const bytes = new Uint8ClampedArray(source.getAttribute('position').count * 3).fill(255);
+      const colours = source.getAttribute('color');
+      for (let i = 0; colours && i < colours.count; i += 1) {
+        colour.fromBufferAttribute(colours as THREE.BufferAttribute, i).convertLinearToSRGB();
+        bytes.set([Math.floor(colour.r * 255), Math.floor(colour.g * 255), Math.floor(colour.b * 255)], i * 3);
+      }
+      geometry.setAttribute('plyColour', new THREE.BufferAttribute(bytes, 3));
+      prepared.set(source, geometry);
+    }
+    mesh.geometry = geometry;
+  });
+  return root;
+}
+
 function ownedBuffer(view: ArrayBufferView): ArrayBuffer {
   const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
   const copy = new Uint8Array(bytes.byteLength);
@@ -1338,8 +1378,8 @@ function validateStaticArtifact(
   const normalShaders = [...modelText.matchAll(/def Shader "[^"]+_normal"\s*\{([\s\S]*?)\n\t*\}/g)];
   if (normalShaders.some(([, body]) => (
     body.includes('uniform token info:id = "UsdUVTexture"')
-      && (body.split('float4 inputs:scale = (').length !== 2
-        || body.split('float4 inputs:bias = (').length !== 2)
+      && (!body.includes('float4 inputs:scale = (2, 2, 2, 1)')
+        || !body.includes('float4 inputs:bias = (-1, -1, -1, 0)'))
   ))) {
     throw new Error('USDZ validation failed: an 8-bit normal map has no USD scale/bias transform');
   }
@@ -1350,6 +1390,7 @@ function toStandardMaterial(material: THREE.Material): THREE.MeshStandardMateria
   if (standard.isMeshStandardMaterial) {
     const compatible = standard.clone();
     compatible.side = THREE.FrontSide;
+    compatible.normalScale.set(1, 1); // USD accepts no other strength for an 8-bit normal map
     return compatible;
   }
   const source = material as THREE.Material & {
@@ -1622,9 +1663,13 @@ export async function exportModel(
   if (format === 'ply') {
     const exporter = new PLYExporter();
     const result = exporter.parse(
-      posed,
+      preparePly(posed),
       () => undefined,
-      { binary: true, littleEndian: true },
+      {
+        binary: true,
+        littleEndian: true,
+        customPropertyMapping: staticModel.vertexColourMeshCount ? { plyColour: ['red', 'green', 'blue'] } : {},
+      },
     );
     if (!(result instanceof ArrayBuffer)) throw new Error('PLY export could not represent this geometry');
     validateStaticArtifact(format, new Uint8Array(result), staticModel);

@@ -62,7 +62,7 @@ STORED_SUFFIXES = {".glb", ".exr", ".hdr", ".png", ".blend", ".jpg", ".jpeg", ".
 README = """# Walnut / Petrol Bedroom - Blender + Three.js viewer (source)
 
 A runnable copy of the interactive modern-bedroom showcase: a Blender-authored scene rendered
-with Three.js 0.180 (WebGL 2) with baked ambient lightmaps, shadowed sun, interactive curtains,
+with Three.js 0.188 (WebGL 2) with baked ambient lightmaps, shadowed sun, interactive curtains,
 a draggable throw and a palette of finishes.
 
 ## Run
