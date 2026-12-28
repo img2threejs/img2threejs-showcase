@@ -9,6 +9,8 @@ import {
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { installWarriorRig, WARRIOR_TRIPO_MOTION_4_HIDE } from './warriorRig';
 import { WARRIOR_TRIPO4_CLEARANCE } from './tripo4ClearanceData';
+import { unpackSurfaceStream } from './surfaceStream';
+import { offerReload } from './offerReload';
 
 export type WarriorQuality = 'high' | 'medium' | 'low';
 
@@ -90,16 +92,21 @@ export interface WarriorOptions {
 type Strand = Ring[];
 let implicitSurfaces: DecodedSurface[] | null = null;
 let implicitPromise: Promise<void> | null = null;
+let implicitFailed = false;
 
 export function prewarmWarrior(): Promise<void> {
   implicitPromise ??= import('./surfaceData').then(async (data) => {
-    const decoded = decodeSurfaces(data.SURFACE_STREAM, data.SURFACE_NODES);
+    const decoded = decodeSurfaces(await unpackSurfaceStream(data.SURFACE_STREAM_GZIP), data.SURFACE_NODES);
     const expected = new Set(Array.from({ length: 47 }, (_, index) => index + 41));
     for (const surface of decoded) expected.delete(surface.node);
     if (expected.size) throw new Error(`warrior implicit stream misses nodes ${[...expected].join(', ')}`);
     // Decimate before the meshes exist, so the triangles the rig skins and the GPU draws are the
     // reduced ones rather than the full measured set.
     implicitSurfaces = await simplifyWarriorSurfaces(decoded, WARRIOR_QUALITY);
+  }).catch((error: unknown) => {
+    implicitPromise = null; // the next visit tries again
+    implicitFailed = true;
+    throw error;
   });
   return implicitPromise;
 }
@@ -557,6 +564,13 @@ export function createWarriorModel(options: WarriorOptions = {}): THREE.Group {
     ],
   };
   root.userData.tick = (deltaSeconds: number): void => warriorRig.update(deltaSeconds);
+  // Browsers may remember a failed import until the page is reloaded, so a visitor who comes back after
+  // a failure gets that reload at once. A fresh page always starts with `false`, so this cannot loop.
+  const failedBefore = implicitFailed;
+  root.userData.prewarmFailed = (stage: HTMLElement): void => {
+    if (failedBefore && navigator.onLine) window.location.reload();
+    else offerReload(stage);
+  };
   if (implicitSurfaces) attachImplicit();
   else void prewarmWarrior().then(attachImplicit).catch((error: unknown) => {
     console.error('[warrior] implicit surfaces unavailable; retaining the measured Stage 1 floor:', error);
