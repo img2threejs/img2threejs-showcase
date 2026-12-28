@@ -145,10 +145,11 @@ chunks.lights_fragment_maps = /* glsl */`
 edit('lights_fragment_end', ['RE_IndirectSpecular( radiance, clearcoatRadiance,', 'RE_IndirectSpecular( radiance, iblIrradiance, clearcoatRadiance,']);
 edit('envmap_physical_pars_fragment',
   ['mix( reflectVec, normal, pow4( roughness ) )', 'mix( reflectVec, normal, roughness * roughness )'],
-  ['textureLod( envMap, envMapRotation * worldNormal, ENVMAP_MAX_LOD )', 'textureLod( envMap, envMapRotation * worldNormal, roughnessToMip( 1.0 ) )'],
+  ['textureLod( envMap, envMapRotation * worldNormal, ENVMAP_MAX_LOD )', 'textureLod( envMap, envMapRotation * worldNormal, roughnessToMip( 0.85 ) )'],
 );
 // The r187 environment map is blurred wider than the old one at the same roughness, most of all at the rough
-// end that lights matte surfaces. This curve is fitted on a sphere: it picks the level that looks like the old one.
+// end. This curve, and the 0.85 above for matte surfaces, are fitted on spheres: they pick the level that looks
+// like the old one.
 edit('envmap_common_pars_fragment', [
   'float r = clamp( roughness, 0.0, 1.0 );',
   'float r = clamp( roughness, 0.0, 1.0 );\n			r *= 0.93 - 0.15 * r * r;',
