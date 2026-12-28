@@ -456,6 +456,122 @@ test('two quick presses are one Watch, one Explore, and two presses of the serpe
     assert.ok(tried.watch > 0 && tried.explore > 0, `no size puts the controls in each other's place: ${JSON.stringify(tried)}`);
   }));
 
+// Presses `from`, waits for the controls to change places, and presses `to`, with a mouse or a finger. Returns what was hit.
+async function pressPair(page, pointer, from, to, view) {
+  await page.evaluate(() => {
+    window.__hits = [];
+    window.__hit ??= window.addEventListener('click', (event) => {
+      const control = event.composedPath().find((node) => node.matches?.('button, a'));
+      window.__hits.push({ on: control?.id || control?.dataset.view, by: event.pointerType, at: event.timeStamp });
+    }, true) ?? true;
+  });
+  const near = Math.hypot(to.x - from.x, to.y - from.y) < 5;
+  const press = async ({ x, y }, clickCount) => {
+    if (pointer === 'touch') return page.touchscreen.tap(x, y);
+    await page.mouse.move(x, y, { steps: 3 });
+    await page.mouse.down({ clickCount });
+    await page.mouse.up({ clickCount });
+  };
+  await press(from, 1);
+  await shows(page, view);
+  await press(to, near ? 2 : 1);
+  await page.waitForTimeout(300);
+  const hits = await page.evaluate(() => window.__hits);
+  assert.deepEqual(hits.map(({ by }) => by), [pointer, pointer]);
+  const gap = hits[1].at - hits[0].at;
+  assert.ok(gap < 500, `the presses were ${Math.round(gap)} ms apart, too slow to judge`);
+  return hits.map(({ on }) => on);
+}
+
+// The nearest two points of a row, at least so far apart, with the first on `first` and the second on `second`.
+const apart = (page, first, second, least) => page.evaluate(([first, second, least]) => {
+  const root = document.getElementById('serpent-katana').shadowRoot;
+  const [a, b] = [first, second].map((id) => root.querySelector(id).getBoundingClientRect());
+  let best = null;
+  for (let from = Math.ceil(a.left) + 4; from <= a.right - 4; from++) {
+    for (let to = Math.ceil(b.left) + 4; to <= b.right - 4; to++) {
+      const px = Math.abs(to - from);
+      if (px >= least && (!best || px < best.px)) best = { px, from: { x: from, y: a.top + a.height / 2 }, to: { x: to, y: b.top + b.height / 2 } };
+    }
+  }
+  return best;
+}, [first, second, least]);
+
+// Runs `each` at both sizes with the shot already played once, so that no press waits for it to be prepared.
+const pressing = (each) => visit({ width: 1280, height: 800 }, null, async (page) => {
+  await page.waitForSelector(ready, { state: 'attached', timeout: TIMEOUT });
+  const root = page.locator(host);
+  // Script clicks are never guarded. The wait puts the last pointer press out of the guard's reach.
+  const set = async (id, view) => {
+    await root.locator(id).evaluate((button) => button.click());
+    await shows(page, view);
+    await page.waitForTimeout(600);
+  };
+  const state = () => root.evaluate((node) => {
+    const get = (id) => node.shadowRoot.getElementById(id);
+    return { view: node.dataset.view, pause: get('pause').textContent, specs: !get('panel').hidden, serpent: get('serpent').getAttribute('aria-pressed') };
+  });
+  await set('#play', 'film');
+  await set('#explore', 'sword');
+  for (const [width, height] of [[1280, 800], [740, 360]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(500);
+    await each({ page, size: `${width}x${height}`, set, state });
+  }
+});
+
+test('a double click and a double tap press Watch or Explore alone', { timeout: TIMEOUT }, async () => {
+  const wrong = [];
+  await pressing(async ({ page, size, set, state }) => {
+    // The second press of a pair strays a little, a finger more than a mouse.
+    for (const [pointer, stray] of [['mouse', 0], ['mouse', 3], ['touch', 0], ['touch', 12]]) {
+      const how = `${size}, ${pointer} straying ${stray} px`;
+      const watch = await shared(page, '#play', '#pause');
+      const onto = await pressPair(page, pointer, watch, { x: watch.x + stray, y: watch.y }, 'film');
+      assert.deepEqual(onto, ['play', 'pause'], how);
+      const playing = await state();
+      if (playing.view !== 'film' || playing.pause !== 'Pause') wrong.push(`${how}: Watch also pressed Pause`);
+      await page.waitForTimeout(600);
+      const explore = await shared(page, '#explore', '#explorebar button');
+      const [, other] = await pressPair(page, pointer, explore, { x: explore.x + stray, y: explore.y }, 'sword');
+      assert.ok(other && other !== 'explore', `${how}: the second press hit ${other}`);
+      const exploring = await state();
+      if (exploring.view !== 'sword' || exploring.specs || exploring.serpent !== 'true') wrong.push(`${how}: Explore also pressed ${other}`);
+      if (exploring.specs) await set('#toggle', exploring.view);
+      if (exploring.serpent !== 'true') await set('#serpent', exploring.view);
+      await page.waitForTimeout(600);
+    }
+    // The keyboard and scripts are obeyed at once, whatever the pointer has just done.
+    const { x, y } = await shared(page, '#play', '#pause');
+    await page.mouse.click(x, y);
+    await shows(page, 'film');
+    await page.keyboard.press('Enter');
+    if ((await state()).pause !== 'Resume') wrong.push(`${size}: Enter on Pause right after Watch did nothing`);
+    await set('#pause', 'film');
+    if ((await state()).pause !== 'Pause') wrong.push(`${size}: a script click on Resume did nothing`);
+    await set('#explore', 'sword');
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test('a press that has moved to another button is obeyed, however quick', { timeout: TIMEOUT }, async () => {
+  const wrong = [];
+  await pressing(async ({ page, size, set, state }) => {
+    for (const [pointer, least] of [['mouse', 12], ['mouse', 30], ['mouse', 36], ['touch', 30]]) {
+      const pause = await apart(page, '#play', '#pause', least);
+      assert.deepEqual(await pressPair(page, pointer, pause.from, pause.to, 'film'), ['play', 'pause']);
+      if ((await state()).pause !== 'Resume') wrong.push(`${size}, ${pointer}: Watch, then Pause ${pause.px} px away, did not pause`);
+      await page.waitForTimeout(600);
+      const specs = await apart(page, '#explore', '#toggle', least);
+      assert.deepEqual(await pressPair(page, pointer, specs.from, specs.to, 'sword'), ['explore', 'toggle']);
+      if ((await state()).specs) await set('#toggle', 'sword');
+      else wrong.push(`${size}, ${pointer}: Explore, then Specs ${specs.px} px away, did not open Specs`);
+      await page.waitForTimeout(600);
+    }
+  });
+  assert.deepEqual(wrong, []);
+});
+
 // Chrome driven over its own pipe, without a driver that keeps every tab "visible" whatever is in front.
 async function ownChrome() {
   const binary = process.env.CHROME ?? (process.platform === 'darwin'

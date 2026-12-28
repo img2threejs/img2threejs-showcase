@@ -18,8 +18,8 @@ const words = (long: string, short: string) => `<span class="long">${long}</span
 const WATCH = 'Watch<span class="long"> full animation</span>';
 const PREPARING = words('Preparing the shot…', 'Wait…');
 
-/** How long, and how near, the second press of a double click can follow the first. */
-const DOUBLE_PRESS = { ms: 500, px: 40 };
+/** How soon and how near a second press is still a double: a mouse stays within 5 px, a finger within half a 44 px button. */
+const DOUBLE_PRESS = { ms: 500, mouse: 5, finger: 22 };
 
 /** What cannot be used until the model is built. Back is not among them. */
 const BUILT_ONLY = '#play, #views, #serpent, #toggle, #transport';
@@ -240,8 +240,9 @@ export class SerpentView {
     // Keyboard and script clicks have no count and no place.
     if (!control || !event.detail) return;
     const last = this.pressed;
+    const near = (event as PointerEvent).pointerType === 'mouse' ? DOUBLE_PRESS.mouse : DOUBLE_PRESS.finger;
     if (last && event.timeStamp - last.at < DOUBLE_PRESS.ms
-      && Math.hypot(event.clientX - last.x, event.clientY - last.y) < DOUBLE_PRESS.px
+      && Math.hypot(event.clientX - last.x, event.clientY - last.y) < near
       && getComputedStyle(last.control).visibility === 'hidden') {
       event.preventDefault();
       event.stopPropagation();
