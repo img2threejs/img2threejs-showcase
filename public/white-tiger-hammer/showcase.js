@@ -1,25 +1,38 @@
 const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
-const state = $('#viewer-state'), status = $('#viewer-status'), fallback = $('#viewer-fallback'), live = $('#live'), v = '?v=f3c99bf';
+const state = $('#viewer-state'), status = $('#viewer-status'), fallback = $('#viewer-fallback'), live = $('#live'), v = '?v=1e8c35f';
 const skills = $$('[data-skill]'), names = Object.fromEntries(skills.map(b => [b.dataset.skill, b.lastChild.textContent]));
-let viewer = null;
+const ultimate = skills.find(b => b.dataset.skill === 'roar'), small = ultimate.querySelector('small'), smallText = small.textContent;
+let viewer = null, failed = false;
 
+// The 3D view cannot start or was lost: nothing may go on behind the still picture.
 function showFallback() {
-  if (!fallback.hidden) return;
+  if (failed) return;
+  failed = true;
+  asked++;
+  voice++;
+  status.textContent = `The 3D viewer ${viewer ? 'stopped' : 'couldn’t start'}. Retry or return to the showcases.`;
+  viewer = null;
+  sound.now?.source.stop();
+  sound.now = null;
+  sound.ctx?.close();
+  mark(null);
   document.body.classList.remove('ready');
-  $('#bar').hidden = true;
+  $('#bar').hidden = $('#input-hint').hidden = true;
+  for (const b of $$('.toolbar button')) b.disabled = true;
   state.hidden = false;
-  status.textContent = 'The 3D viewer couldn’t start. Retry or return to the showcases.';
   fallback.querySelector('img').src = '../references/white-tiger-hammer.webp';
   fallback.hidden = false;
 }
 
 // Sound: short clips of real recordings, fetched only after the first press of an attack.
 const sound = { on: true, ctx: null, gain: null, clips: new Map(), now: null };
+let asked = 0, voice = 0; // the latest attack asked for, and the latest sound: an older one that arrives late is dropped
 const clip = id => {
   if (!sound.clips.has(id)) sound.clips.set(id, fetch(`sound/${id}.m4a${v}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => sound.ctx.decodeAudioData(b)).catch(() => { sound.clips.delete(id); return null; }));
   return sound.clips.get(id);
 };
 function hush(fade = .12) {
+  voice++;
   if (!sound.now) return;
   const { source, gain } = sound.now, t = sound.ctx.currentTime;
   sound.now = null;
@@ -28,12 +41,13 @@ function hush(fade = .12) {
 }
 async function sing(id) {
   hush();
-  if (!sound.on || !sound.ctx) return;
-  const buffer = await clip(id), s = viewer.state();
-  if (!buffer || s.id !== id || !sound.on) return;
+  const turn = voice;
+  if (!sound.on || !sound.ctx || document.hidden) return;
+  const buffer = await clip(id);
+  // meanwhile the page may have been hidden, muted, reset or lost
+  if (!buffer || turn !== voice || document.hidden || viewer.state().id !== id) return;
   const at = viewer.elapsed();
   if (at >= buffer.duration) return;
-  hush();
   const source = sound.ctx.createBufferSource(), gain = sound.ctx.createGain();
   source.buffer = buffer;
   source.connect(gain).connect(sound.gain);
@@ -52,19 +66,25 @@ function wakeSound() {
   if (sound.ctx.state !== 'running') sound.ctx.resume();
 }
 
-let asked = 0;
 async function attack(id) {
   const turn = ++asked;
   if (sound.on) { wakeSound(); if (sound.ctx) clip(id); }
   const button = skills.find(b => b.dataset.skill === id), waiting = id === 'roar' && !viewer.state().spirit;
+  if (id === 'roar') { button.classList.remove('failed'); small.textContent = smallText; button.lastChild.textContent = names.roar; }
   if (waiting) { button.setAttribute('aria-busy', 'true'); live.textContent = 'Calling the white tiger…'; button.lastChild.textContent = 'Calling the tiger…'; }
   try {
     if (id === 'roar') await viewer.loadSpirit();
     if (turn === asked) await viewer.play(id);
+    if (waiting) button.lastChild.textContent = names.roar;
   } catch {
-    live.textContent = 'The white tiger could not be loaded. Try again.';
+    if (failed) return;
+    // the button itself says what went wrong and tries again
+    button.classList.add('failed');
+    small.textContent = 'The white tiger did not load';
+    button.lastChild.textContent = 'Try again';
+    live.textContent = 'The white tiger did not load. Press Try again.';
   } finally {
-    if (waiting) { button.removeAttribute('aria-busy'); button.lastChild.textContent = names[id]; }
+    if (waiting) button.removeAttribute('aria-busy');
   }
 }
 function mark(id) {
@@ -73,6 +93,7 @@ function mark(id) {
 }
 
 document.addEventListener('tiger-ready', ({ detail }) => {
+  if (failed) return;
   viewer = detail;
   state.hidden = true;
   document.body.classList.add('ready');
@@ -85,7 +106,7 @@ document.addEventListener('tiger-failed', showFallback);
 document.addEventListener('tiger-play', ({ detail: id }) => { mark(id); sing(id); });
 document.addEventListener('tiger-rest', () => { mark(null); hush(.5); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) hush(.05); });
-document.addEventListener('tiger-back', ({ detail }) => { if (detail) sing(detail.id); });
+document.addEventListener('tiger-back', ({ detail }) => { if (detail && sound.on && sound.ctx) { wakeSound(); sing(detail.id); } });
 
 for (const b of skills) {
   b.addEventListener('click', () => viewer && attack(b.dataset.skill));

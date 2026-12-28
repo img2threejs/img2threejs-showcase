@@ -55,9 +55,11 @@ canvas:focus-visible { outline-offset: -3px }
 #bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: min(100%, 420px); margin: 0 auto 4px }
 #bar button { pointer-events: auto }
 .ultimate { grid-column: 1 / -1; gap: 8px; background: #4a3410f5; border-color: #f0c468 }
+.ultimate.failed { background: #5c2016f5; border-color: #ff9d7d }
 .ultimate small { font-size: 12px; font-weight: 500; opacity: .85 }
 @media (hover: hover) {
   .ultimate:not(:disabled):hover { background: #6a4c1a }
+  .ultimate.failed:hover { background: #7a2d1f }
 }
 .viewer-note {
   display: inline-flex;

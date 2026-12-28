@@ -1,7 +1,7 @@
 White Tiger Warhammer
 Original procedural Three.js hammer, arena, tiger spirit, animation and effects. The cover is rendered from the scene. No private reference image is included.
 
-Three.js is distributed under the MIT license; see three-license.txt.
+Three.js is distributed under the MIT license; see three-license.txt. It includes fflate by Arjun Barrett, also under the MIT license; see fflate-license.txt.
 
 Sound
 Mixed and edited from these recordings on Freesound, all released under Creative Commons 0 (https://creativecommons.org/publicdomain/zero/1.0/):
