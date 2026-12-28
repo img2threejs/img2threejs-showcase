@@ -7,6 +7,7 @@ export function preserveSkinVolume(mesh: THREE.SkinnedMesh): () => void {
   const dual = Array.from({ length: count }, () => new THREE.Vector4());
   const matrix = new THREE.Matrix4();
   const position = new THREE.Vector3();
+  const point = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const blendedReal = new THREE.Vector4();
@@ -63,8 +64,9 @@ export function preserveSkinVolume(mesh: THREE.SkinnedMesh): () => void {
     shadowMaterial.customProgramCacheKey = material.customProgramCacheKey;
   }
 
-  // Keep picking and animated bounds consistent with the GPU deformation.
-  mesh.applyBoneTransform = (index: number, target: THREE.Vector3): THREE.Vector3 => {
+  // Keep picking and animated bounds consistent with the GPU deformation. Three.js passes normals as
+  // a Vector4 with w = 0, which turn with the bone but do not move with it.
+  mesh.applyBoneTransform = <T extends THREE.Vector3 | THREE.Vector4>(index: number, target: T): T => {
     blendedReal.set(0, 0, 0, 0);
     blendedDual.set(0, 0, 0, 0);
     const reference = real[indices.getX(index)];
@@ -78,14 +80,18 @@ export function preserveSkinVolume(mesh: THREE.SkinnedMesh): () => void {
     blendedReal.divideScalar(length);
     blendedDual.divideScalar(length);
     rotation.set(blendedReal.x, blendedReal.y, blendedReal.z, blendedReal.w);
-    target.applyQuaternion(rotation);
+    const moved = point.set(target.x, target.y, target.z).applyQuaternion(rotation);
     const q = blendedReal;
     const d = blendedDual;
-    return target.add(position.set(
+    if (!(target instanceof THREE.Vector4) || target.w !== 0) moved.add(position.set(
       2 * (q.w * d.x - d.w * q.x + q.y * d.z - q.z * d.y),
       2 * (q.w * d.y - d.w * q.y + q.z * d.x - q.x * d.z),
       2 * (q.w * d.z - d.w * q.z + q.x * d.y - q.y * d.x),
     ));
+    target.x = moved.x;
+    target.y = moved.y;
+    target.z = moved.z;
+    return target;
   };
 
   const update = (): void => {

@@ -245,11 +245,6 @@ export function renderRobotStudio(
   const camera = new THREE.PerspectiveCamera(47, 1, 0.05, 350);
   camera.position.copy(STREET_CAMERA_OFFSET);
   const renderer = new WebGPURenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
-  // The built-in library keys by constructor.name, which production minification can rename.
-  const materialLibrary = renderer.nodes.library;
-  if (!materialLibrary.getMaterialNodeClass('MeshStandardMaterial')) {
-    materialLibrary.addType(THREE.MeshStandardNodeMaterial, 'MeshStandardMaterial', materialLibrary.materialNodes);
-  }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;

@@ -11,7 +11,7 @@ export function lathe({ points, segments }: Sleeve): THREE.LatheGeometry {
 
 export function plate({ points, holes, depth }: Profile): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape(outline(points));
-  shape.holes = holes.map(loop => new THREE.Path(outline(loop)));
+  shape.holes.push(...holes.map(loop => new THREE.Path(outline(loop))));
   return new THREE.ExtrudeGeometry(shape, { depth, steps: 1, bevelEnabled: false });
 }
 

@@ -364,10 +364,15 @@ function dataTextureAsCanvas(texture: THREE.DataTexture): THREE.Texture {
     rgba.data[out + 3] = channels > 3 ? byte(source[at + 3] ?? maximum) : 255;
   }
   context.putImageData(rgba, 0, 0);
-  const converted = texture.clone();
-  converted.source = new THREE.Source(canvas);
+  const converted: THREE.Texture = texture.clone();
+  converted.source = new THREE.TextureSource(canvas);
   converted.needsUpdate = true;
   return converted;
+}
+
+/** The interpolant for the track's own interpolation mode; Three.js sets the method but does not type it. */
+function createInterpolant(track: THREE.KeyframeTrack): THREE.Interpolant {
+  return (track as THREE.KeyframeTrack & { createInterpolant(): THREE.Interpolant }).createInterpolant();
 }
 
 /** GLTFExporter r169 cannot draw raw DataTexture.image records while packing PBR channels. */
@@ -675,7 +680,7 @@ function cloneForExport(source: THREE.Group, selectedRoot?: THREE.Object3D): THR
     const materials = new Map<THREE.Material, THREE.Material>();
     const convertedTextures = new Map<THREE.DataTexture, THREE.Texture>();
     for (let i = 0; i < Math.min(sourceNodes.length, cleanNodes.length); i += 1) {
-      cleanNodes[i].uuid = sourceNodes[i].uuid;
+      (cleanNodes[i] as { uuid: string }).uuid = sourceNodes[i].uuid;
       const sourceMesh = sourceNodes[i] as THREE.Mesh;
       const cleanMesh = cleanNodes[i] as THREE.Mesh;
       if (!sourceMesh.isMesh || !cleanMesh.isMesh) continue;
@@ -760,7 +765,7 @@ function componentTrack(
   const interpolants = tracks.map((track) => ({
     track,
     binding: THREE.PropertyBinding.parseTrackName(track.name),
-    interpolant: track.createInterpolant(),
+    interpolant: createInterpolant(track),
   }));
   const values: number[] = [];
   for (const time of times) {
@@ -833,7 +838,7 @@ function prepareAnimations(root: THREE.Object3D, source: THREE.AnimationClip[]):
         const times = sampledTimes(entry.tracks, duration);
         const interpolants = entry.tracks.map((track) => ({
           binding: THREE.PropertyBinding.parseTrackName(track.name),
-          interpolant: track.createInterpolant(),
+          interpolant: createInterpolant(track),
         }));
         const base = entry.target.rotation.clone();
         const values: number[] = [];

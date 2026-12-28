@@ -4,7 +4,7 @@ const bound = new WeakMap();
 const physicalInclude = '#include <envmap_physical_pars_fragment>';
 const commonInclude = '#include <common>';
 const worldposInclude = '#include <worldpos_vertex>';
-const reflectToken = 'reflectVec = inverseTransformDirection( reflectVec, viewMatrix );';
+const reflectToken = 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );';
 const programSuffix = '|interior-box-probe-r180';
 // Reflection components below this magnitude never reach a slab plane: treat the axis as parallel.
 const parallelEpsilon = 1e-6;
@@ -38,7 +38,7 @@ vec3 interiorBoxProjectReflection( const in vec3 worldPos, const in vec3 directi
 }
 #endif
 `;
-const projectedReflection = `vec3 interiorWorldReflect = inverseTransformDirection( reflectVec, viewMatrix );
+const projectedReflection = `vec3 interiorWorldReflect = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
 			reflectVec = interiorBoxProjectReflection( vInteriorProbeWorld, interiorWorldReflect );`;
 
 function requireOnce(source, token) {

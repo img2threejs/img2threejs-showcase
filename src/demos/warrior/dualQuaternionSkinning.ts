@@ -23,7 +23,7 @@ const MAXIMUM_BONE_SCALE_DEVIATION = 1e-3;
 
 const skinIndexScratch = new THREE.Vector4();
 const skinWeightScratch = new THREE.Vector4();
-const basePositionScratch = new THREE.Vector3();
+const basePositionScratch = new THREE.Vector4();
 const boneMatrixScratch = new THREE.Matrix4();
 const boneRotationScratch = new THREE.Quaternion();
 const realScratch = new THREE.Quaternion();
@@ -46,16 +46,18 @@ export function installDualQuaternionSkinning(mesh: THREE.SkinnedMesh): void {
 }
 
 function installCpuSkinning(mesh: THREE.SkinnedMesh): void {
-  mesh.applyBoneTransform = function applyDualQuaternionBoneTransform(
+  // Three.js passes normals as a Vector4 with w = 0: they turn with the bone but do not move with it.
+  mesh.applyBoneTransform = function applyDualQuaternionBoneTransform<T extends THREE.Vector3 | THREE.Vector4>(
     this: THREE.SkinnedMesh,
     index: number,
-    target: THREE.Vector3,
-  ): THREE.Vector3 {
+    target: T,
+  ): T {
+    const w = target instanceof THREE.Vector4 ? target.w : 1;
     const skeleton = this.skeleton;
     const geometry = this.geometry;
     skinIndexScratch.fromBufferAttribute(geometry.attributes.skinIndex as THREE.BufferAttribute, index);
     skinWeightScratch.fromBufferAttribute(geometry.attributes.skinWeight as THREE.BufferAttribute, index);
-    basePositionScratch.copy(target).applyMatrix4(this.bindMatrix);
+    basePositionScratch.set(target.x, target.y, target.z, w).applyMatrix4(this.bindMatrix);
 
     let realX = 0;
     let realY = 0;
@@ -103,7 +105,10 @@ function installCpuSkinning(mesh: THREE.SkinnedMesh): void {
     }
 
     const length = Math.hypot(realX, realY, realZ, realW);
-    if (length < 1e-12) return target.applyMatrix4(this.bindMatrixInverse);
+    if (length < 1e-12) {
+      target.applyMatrix4(this.bindMatrixInverse);
+      return target;
+    }
     realX /= length;
     realY /= length;
     realZ /= length;
@@ -119,15 +124,19 @@ function installCpuSkinning(mesh: THREE.SkinnedMesh): void {
       realZ * x - realX * z + realW * y,
       realX * y - realY * x + realW * z,
     );
-    target.set(
+    basePositionScratch.set(
       x + 2 * (realY * crossScratch.z - realZ * crossScratch.y)
-        + 2 * (realW * dualX - dualW * realX + realY * dualZ - realZ * dualY),
+        + 2 * w * (realW * dualX - dualW * realX + realY * dualZ - realZ * dualY),
       y + 2 * (realZ * crossScratch.x - realX * crossScratch.z)
-        + 2 * (realW * dualY - dualW * realY + realZ * dualX - realX * dualZ),
+        + 2 * w * (realW * dualY - dualW * realY + realZ * dualX - realX * dualZ),
       z + 2 * (realX * crossScratch.y - realY * crossScratch.x)
-        + 2 * (realW * dualZ - dualW * realZ + realX * dualY - realY * dualX),
-    );
-    return target.applyMatrix4(this.bindMatrixInverse);
+        + 2 * w * (realW * dualZ - dualW * realZ + realX * dualY - realY * dualX),
+      w,
+    ).applyMatrix4(this.bindMatrixInverse);
+    target.x = basePositionScratch.x;
+    target.y = basePositionScratch.y;
+    target.z = basePositionScratch.z;
+    return target;
   };
 }
 

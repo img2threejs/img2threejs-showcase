@@ -262,7 +262,7 @@ function barrel(root: THREE.Group, m: Finishes, zoom: Repeat) {
   const { points, holes, depth } = parts.selectorBezel;
   const outline = (loop: readonly Point[]) => loop.map(([x, y]) => new THREE.Vector2(x, y));
   const bezelShape = new THREE.Shape(outline(points));
-  bezelShape.holes = holes.map(loop => new THREE.Path(outline(loop)));
+  bezelShape.holes.push(...holes.map(loop => new THREE.Path(outline(loop))));
   const bezel = mesh(selector, 'Release-bezel-with-opening', new THREE.ExtrudeGeometry(
     bezelShape, { depth, steps: 1, bevelEnabled: false }), m.anodized, 29.69);
   bezel.rotation.y = TO_Z;

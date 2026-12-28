@@ -93,10 +93,10 @@ uniform vec3 uFloorTint;
 uniform vec3 uFloorTintFar;
 uniform float uFloorMaxRadiance; // the linear radiance the floor colour is capped to
 vec3 getProbeRadiance( const in vec3 viewPosition, const in vec3 viewDir, const in vec3 normal, const in float roughness ) {
-	#ifdef ENVMAP_TYPE_CUBE_UV
+	#ifdef ENVMAP_TYPE_PMREM
 		vec3 mirror = reflect( - viewDir, normal );
 		vec3 reflectVec = normalize( mix( mirror, normal, roughness * roughness ) );
-		vec3 worldDir = inverseTransformDirection( reflectVec, viewMatrix );
+		vec3 worldDir = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
 		vec3 worldPosition = cameraPosition + ( vec4( viewPosition, 0.0 ) * viewMatrix ).xyz;
 		vec3 lookup = worldDir;
 		if ( uProbeParams.x > 0.5 ) {
@@ -109,10 +109,10 @@ vec3 getProbeRadiance( const in vec3 viewPosition, const in vec3 viewDir, const 
 			// Rough lobes integrate over a wide cone; keep them closer to the unprojected direction.
 			lookup = normalize( mix( boxLookup, worldDir, roughness * roughness ) );
 		}
-		vec4 envMapColor = textureCubeUV( envMap, envMapRotation * lookup, roughness );
+		vec4 envMapColor = textureLod( envMap, envMapRotation * lookup, roughnessToMip( roughness ) );
 		vec3 radiance = envMapColor.rgb * envMapIntensity * uProbeParams.y;
 		if ( uOpenPlane.x + uOpenPlane.y + uOpenPlane.z > 0.5 ) {
-			vec3 mirrorWorld = inverseTransformDirection( mirror, viewMatrix );
+			vec3 mirrorWorld = transformDirectionByInverseViewMatrix( mirror, viewMatrix );
 			float along = dot( mirrorWorld, uOpenPlane.xyz );
 			float t = ( uOpenPlane.w - dot( worldPosition, uOpenPlane.xyz ) ) / ( abs( along ) < 1e-5 ? 1e-5 : along );
 			if ( t > 0.0 ) {

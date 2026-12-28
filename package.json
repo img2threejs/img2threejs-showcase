@@ -44,11 +44,11 @@
   "dependencies": {
     "meshoptimizer": "~0.18.1",
     "pixi.js": "8.22.0",
-    "three": "^0.169.0",
+    "three": "^0.188.0",
     "three-mesh-bvh": "^0.9.15"
   },
   "devDependencies": {
-    "@types/three": "^0.169.0",
+    "@types/three": "^0.188.0",
     "tsx": "^4.23.15",
     "typescript": "^5.6.0",
     "vite": "^5.4.0"
