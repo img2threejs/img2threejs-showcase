@@ -68,10 +68,12 @@ material.specularColor = material.specularColorBlended;
 `;
 
 // Reflected light is added on top of the diffuse layer, and nothing is compensated for multiple bounces.
+// Area lights do not reflect in a clear coat.
 edit('lights_physical_pars_fragment',
   [/#define RE_Direct\t+RE_Direct_Physical/, '#define RE_Direct RE_Direct_R169'],
   [/#define RE_IndirectDiffuse\t+RE_IndirectDiffuse_Physical/, '#define RE_IndirectDiffuse RE_IndirectDiffuse_R169'],
   [/#define RE_IndirectSpecular\t+RE_IndirectSpecular_Physical/, '#define RE_IndirectSpecular RE_IndirectSpecular_R169'],
+  ['clearcoatSpecularDirect += lightColor * fresnelClearcoat * LTC_Evaluate( Ncc, viewDir, position, mInvClearcoat, rectCoords );', ''],
 );
 chunks.lights_physical_pars_fragment += /* glsl */`
 vec2 environmentTermsR169( const in vec3 normal, const in vec3 viewDir, const in float roughness ) {

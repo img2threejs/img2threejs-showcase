@@ -171,6 +171,7 @@ class ExtrudeGeometry extends BufferGeometry {
 			}
 
 
+			// The current ShapeUtils: earcut 3.0.2 covers the same cap as the 2.2.4 of r169, with its triangles in another order.
 			const faces = ShapeUtils.triangulateShape( vertices, holes );
 
 			/* Vertices */
