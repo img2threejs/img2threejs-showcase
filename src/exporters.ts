@@ -1000,6 +1000,21 @@ function removeHiddenStaticSubtrees(root: THREE.Group): THREE.Group {
   return root;
 }
 
+/** OBJExporter would add colours to every vertex, which makes the text of the largest studies too long for a string. */
+function withoutColours(root: THREE.Group): THREE.Group {
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry.getAttribute('color')) return;
+    const geometry = new THREE.BufferGeometry().setIndex(mesh.geometry.index);
+    for (const name of ['position', 'normal', 'uv']) {
+      const attribute = mesh.geometry.getAttribute(name);
+      if (attribute) geometry.setAttribute(name, attribute);
+    }
+    mesh.geometry = geometry;
+  });
+  return root;
+}
+
 /**
  * PLYExporter writes every attribute in its own number type, but most readers expect float geometry and
  * 0-255 colours. Colours therefore travel as a custom byte attribute; a mesh without colours stays white.
@@ -1639,7 +1654,7 @@ export async function exportModel(
     warnings.push('USDZ contains a posed Quick Look asset; armatures and editable animation clips are not exported');
   }
   if (format === 'obj') {
-    const text = new OBJExporter().parse(posed);
+    const text = new OBJExporter().parse(withoutColours(posed));
     const bytes = new TextEncoder().encode(text);
     validateStaticArtifact(format, bytes, staticModel, text);
     const blob = new Blob([text], { type: 'text/plain' });
