@@ -21,7 +21,7 @@ export const serpentKatana = {
   href: demoPath(id, import.meta.env.BASE_URL),
   status: 'final',
   generationLabel: 'Three.js study',
-  generatedWith: 'Built in Three.js by Ling-3.3-flash · img2threejs showcase',
+  generatedWith: 'Built in Three.js · img2threejs showcase',
   referenceLabel: 'Rendered scene',
   linkLabel: 'Open Serpent Katana',
   viewLabel: 'Live 3D on open',

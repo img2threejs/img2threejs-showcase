@@ -31,7 +31,7 @@ const markup = /* html */ `
   <div id="stage"></div>
   <p id="wait" role="status"><i aria-hidden="true"></i><span>Building the sword. This can take half a minute.</span></p>
 
-  <p id="caption" aria-hidden="true"><b>Ling-3.3-flash</b><span>img2threejs</span></p>
+  <p id="caption" aria-hidden="true"><b>img2threejs</b></p>
 
   <div id="dock" role="group" aria-label="Serpent Katana controls">
     <div id="explorebar">
@@ -73,7 +73,6 @@ const markup = /* html */ `
     <p>While you watch the animation the film camera leads and Escape returns to exploring. Space pauses and resumes with the picture or Pause focused; on Replay or Explore it presses that button.</p>
     <h2>How it was made</h2>
     <p>Everything here is procedural Three.js code. There is no imported mesh, texture file or reference photo. The sculpted head is computed ahead of time and loaded as data.</p>
-    <p>Ling-3.3-flash rewrote the sword, serpent, materials, effects and motion modules from sample code.</p>
     <p>This study was not made with the img2threejs pipeline.</p>
     <a href="${GITHUB_SHOWCASE}/tree/main/src/${serpentKatana.id}" target="_blank" rel="noopener noreferrer">View the source</a>
   </aside>
