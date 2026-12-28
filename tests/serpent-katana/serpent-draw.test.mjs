@@ -78,4 +78,7 @@ test('Specs count the entire model before the first pose and after a trimmed pos
   spirit.update({ path, time: 1, head: 10, in0: 20 });
   assert.equal(submitted(drawBatches(spirit)), 0, 'the posed serpent no longer submits its detail batches');
   assert.deepEqual(specs(), pinned, 'after a trimmed pose');
+
+  spirit.update({ path, time: 2, head: 40, in0: 20, tongue: .5, gape: .2 });
+  assert.deepEqual(specs(), pinned, 'after the trimmed serpent extends its tongue');
 });

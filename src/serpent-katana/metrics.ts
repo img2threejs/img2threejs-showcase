@@ -44,8 +44,9 @@ export function countModel(parts: [name: string, ...roots: THREE.Object3D[]][]):
       const mesh = object as THREE.Mesh;
       if (mesh.isMesh) {
         const { index, attributes } = mesh.geometry;
+        const triangles = mesh.userData.authoredTriangles ?? (index?.count ?? attributes.position.count) / 3;
         row.meshes++;
-        row.triangles += (index?.count ?? attributes.position.count) / 3 * copies(mesh);
+        row.triangles += triangles * copies(mesh);
         for (const material of [mesh.material].flat()) {
           materials.add(material);
           for (const texture of images(material)) textures.add(texture);

@@ -28,6 +28,13 @@ export function createSerpent({
   const { SPINES, trimHidden } = growBody(group, M, maxU, seed, detail);
 
   const head = buildHead(M), headPivot = new THREE.Group();
+  // The tongue replaces its geometry as it moves; retain the authored counts for Specs.
+  head.group.traverse(o => {
+    if (o.isMesh && o.material === M.tongue) {
+      const { index, attributes } = o.geometry;
+      o.userData.authoredTriangles = (index?.count ?? attributes.position.count) / 3;
+    }
+  });
   head.group.scale.setScalar(HEAD_SCALE);
   headPivot.add(head.group); group.add(headPivot);
   const drive = createSpineDrive({ head, headPivot, uni, data, tex });
