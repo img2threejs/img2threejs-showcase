@@ -469,7 +469,8 @@ async function ownChrome() {
   return { send, async close() { chrome.kill(); await exited; } };
 }
 
-test('the film clock keeps wall time on a cold first run and after a hidden tab', { timeout: TIMEOUT }, async () => {
+// Longer than one wait below, so that a stuck step fails with its own name, also on a loaded machine.
+test('the film clock keeps wall time on a cold first run and after a hidden tab', { timeout: 3 * TIMEOUT }, async () => {
   const chrome = await ownChrome();
   try {
     const { send } = chrome;
