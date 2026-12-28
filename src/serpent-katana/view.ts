@@ -18,8 +18,11 @@ const words = (long: string, short: string) => `<span class="long">${long}</span
 const WATCH = 'Watch<span class="long"> full animation</span>';
 const PREPARING = words('Preparing the shot…', 'Wait…');
 
-/** How soon and how near a second press is still a double: a mouse stays within 5 px, a finger within half a 44 px button. */
-const DOUBLE_PRESS = { ms: 500, mouse: 5, finger: 22 };
+/**
+ * How soon and how near a second press is still a double: a finger strays up to half a 44 px button, anything else
+ * hardly. So a quick second touch that near is taken for a double tap even if it was meant for another button.
+ */
+const DOUBLE_PRESS = { ms: 500, touch: 22, precise: 5 };
 
 /** What cannot be used until the model is built. Back is not among them. */
 const BUILT_ONLY = '#play, #views, #serpent, #toggle, #transport';
@@ -94,6 +97,8 @@ export class SerpentView {
   private events?: ViewEvents;
   /** The last control pressed with a pointer, and where. */
   private pressed?: { control: Element; x: number; y: number; at: number };
+  /** What is pressing, from its pointerdown until its click: some browsers give the click no type, or the wrong one. */
+  private pointer?: string;
 
   constructor(capture: boolean) {
     this.host.id = serpentKatana.id;
@@ -108,6 +113,7 @@ export class SerpentView {
     const toggle = this.get('toggle');
     toggle.onclick = () => this.showPanel(this.get('panel').hidden);
     this.root.addEventListener('keydown', (event) => this.key(event as KeyboardEvent));
+    this.root.addEventListener('pointerdown', (event) => { this.pointer = (event as PointerEvent).pointerType; }, true);
     this.root.addEventListener('click', (event) => this.press(event as MouseEvent), true);
   }
 
@@ -236,11 +242,12 @@ export class SerpentView {
   // The two sets of controls trade places under the pointer, so the second half of a double
   // click would press whatever took the first one's place.
   private press(event: MouseEvent): void {
+    const near = this.pointer === 'touch' ? DOUBLE_PRESS.touch : DOUBLE_PRESS.precise;
+    this.pointer = undefined;
     const control = (event.target as Element).closest('button, a');
     // Keyboard and script clicks have no count and no place.
     if (!control || !event.detail) return;
     const last = this.pressed;
-    const near = (event as PointerEvent).pointerType === 'mouse' ? DOUBLE_PRESS.mouse : DOUBLE_PRESS.finger;
     if (last && event.timeStamp - last.at < DOUBLE_PRESS.ms
       && Math.hypot(event.clientX - last.x, event.clientY - last.y) < near
       && getComputedStyle(last.control).visibility === 'hidden') {

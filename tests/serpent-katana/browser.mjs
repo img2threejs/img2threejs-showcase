@@ -456,49 +456,71 @@ test('two quick presses are one Watch, one Explore, and two presses of the serpe
     assert.ok(tried.watch > 0 && tried.explore > 0, `no size puts the controls in each other's place: ${JSON.stringify(tried)}`);
   }));
 
-// Presses `from`, waits for the controls to change places, and presses `to`, with a mouse or a finger. Returns what was hit.
-async function pressPair(page, pointer, from, to, view) {
-  await page.evaluate(() => {
-    window.__hits = [];
-    window.__hit ??= window.addEventListener('click', (event) => {
-      const control = event.composedPath().find((node) => node.matches?.('button, a'));
-      window.__hits.push({ on: control?.id || control?.dataset.view, by: event.pointerType, at: event.timeStamp });
-    }, true) ?? true;
-  });
+// One press of a mouse, a pen or a finger.
+async function pressAt(page, pointer, { x, y }, clickCount = 1) {
+  if (pointer === 'touch') return page.touchscreen.tap(x, y);
+  if (pointer === 'pen') {
+    const session = await page.context().newCDPSession(page);
+    const send = (type, more) => session.send('Input.dispatchMouseEvent', { type, x, y, pointerType: 'pen', ...more });
+    await send('mouseMoved');
+    await send('mousePressed', { button: 'left', buttons: 1, clickCount });
+    await send('mouseReleased', { button: 'left', clickCount });
+    return session.detach();
+  }
+  await page.mouse.move(x, y, { steps: 3 });
+  await page.mouse.down({ clickCount });
+  await page.mouse.up({ clickCount });
+}
+
+// Notes every click from now on, and what was pressed for it. With `says`, the page finds that pointer type on
+// the click instead of the true one; null is none at all.
+const watchClicks = (page, says) => page.evaluate((says) => {
+  window.__hits = [];
+  window.__says = says;
+  if (window.__watching) return;
+  window.__watching = true;
+  let down = null;
+  window.addEventListener('pointerdown', (event) => { down = event.pointerType; }, true);
+  window.addEventListener('click', (event) => {
+    const says = window.__says;
+    if (says !== undefined && says !== event.pointerType) Object.defineProperty(event, 'pointerType', { value: says ?? undefined });
+    const control = event.composedPath().find((node) => node.matches?.('button, a'));
+    window.__hits.push({ on: control?.id || control?.dataset.view, by: event.pointerType ?? null, down, at: event.timeStamp });
+    down = null;
+  }, true);
+}, says);
+
+// Presses `from`, waits for the controls to change places, and presses `to`. Returns what was hit.
+async function pressPair(page, pointer, from, to, view, says = pointer) {
+  await watchClicks(page, says);
   const near = Math.hypot(to.x - from.x, to.y - from.y) < 5;
-  const press = async ({ x, y }, clickCount) => {
-    if (pointer === 'touch') return page.touchscreen.tap(x, y);
-    await page.mouse.move(x, y, { steps: 3 });
-    await page.mouse.down({ clickCount });
-    await page.mouse.up({ clickCount });
-  };
-  await press(from, 1);
+  await pressAt(page, pointer, from);
   await shows(page, view);
-  await press(to, near ? 2 : 1);
+  await pressAt(page, pointer, to, near ? 2 : 1);
   await page.waitForTimeout(300);
   const hits = await page.evaluate(() => window.__hits);
-  assert.deepEqual(hits.map(({ by }) => by), [pointer, pointer]);
+  assert.deepEqual(hits.map(({ by, down }) => [by, down]), [[says, pointer], [says, pointer]]);
   const gap = hits[1].at - hits[0].at;
   assert.ok(gap < 500, `the presses were ${Math.round(gap)} ms apart, too slow to judge`);
   return hits.map(({ on }) => on);
 }
 
-// The nearest two points of a row, at least so far apart, with the first on `first` and the second on `second`.
+// The nearest two points at half height, at least so far apart, with the first on `first` and the second on `second`.
 const apart = (page, first, second, least) => page.evaluate(([first, second, least]) => {
   const root = document.getElementById('serpent-katana').shadowRoot;
   const [a, b] = [first, second].map((id) => root.querySelector(id).getBoundingClientRect());
   let best = null;
   for (let from = Math.ceil(a.left) + 4; from <= a.right - 4; from++) {
     for (let to = Math.ceil(b.left) + 4; to <= b.right - 4; to++) {
-      const px = Math.abs(to - from);
+      const px = Math.hypot(to - from, (b.top + b.height / 2) - (a.top + a.height / 2));
       if (px >= least && (!best || px < best.px)) best = { px, from: { x: from, y: a.top + a.height / 2 }, to: { x: to, y: b.top + b.height / 2 } };
     }
   }
   return best;
 }, [first, second, least]);
 
-// Runs `each` at both sizes with the shot already played once, so that no press waits for it to be prepared.
-const pressing = (each) => visit({ width: 1280, height: 800 }, null, async (page) => {
+// Runs `each` at every size with the shot already played once, so that no press waits for it to be prepared.
+const pressing = (each, sizes = [[1280, 800], [740, 360]]) => visit({ width: 1280, height: 800 }, null, async (page) => {
   await page.waitForSelector(ready, { state: 'attached', timeout: TIMEOUT });
   const root = page.locator(host);
   // Script clicks are never guarded. The wait puts the last pointer press out of the guard's reach.
@@ -513,7 +535,7 @@ const pressing = (each) => visit({ width: 1280, height: 800 }, null, async (page
   });
   await set('#play', 'film');
   await set('#explore', 'sword');
-  for (const [width, height] of [[1280, 800], [740, 360]]) {
+  for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(500);
     await each({ page, size: `${width}x${height}`, set, state });
@@ -570,6 +592,86 @@ test('a press that has moved to another button is obeyed, however quick', { time
     }
   });
   assert.deepEqual(wrong, []);
+});
+
+// What presses, what its click says it was where that is not the truth, how far the second half of a double strays,
+// and how far off a second press is meant.
+const POINTERS = [
+  { pointer: 'mouse', stray: 3, moved: 17 },
+  { pointer: 'mouse', says: null, stray: 3, moved: 17 },
+  { pointer: 'pen', stray: 3, moved: 17 },
+  { pointer: 'touch', stray: 12, moved: 24 },
+  { pointer: 'touch', says: 'mouse', stray: 12, moved: 24 },
+];
+const TRADES = [
+  { first: 'play', second: 'pause', before: ['#explore', 'sword'], view: 'film', did: (state) => state.pause === 'Resume' },
+  { first: 'explore', second: 'toggle', before: ['#play', 'film'], view: 'sword', did: (state) => state.specs },
+  { first: 'explore', second: 'serpent', before: ['#play', 'film'], view: 'sword', did: (state) => state.serpent === 'false' },
+];
+
+// A pair that a loaded machine delivered too slowly says nothing: press it again.
+async function inTime(pair) {
+  for (let left = 5; ; left--) {
+    try { return await pair(); } catch (error) { if (!left || !/too slow to judge/.test(error.message)) throw error; }
+  }
+}
+
+test('a second press is a double by what really pressed, not by what its click says', { timeout: 3 * TIMEOUT }, async () => {
+  const wrong = [];
+  const judged = new Set();
+  await pressing(async ({ page, size, set, state }) => {
+    for (const { first, second, before, view, did } of TRADES) {
+      for (const { pointer, says = pointer, stray, moved } of POINTERS) {
+        for (const least of [stray, moved]) {
+          const meant = least === moved;
+          let points = await apart(page, `#${first}`, `#${second}`, least);
+          // The two do not overlap at this size, so a double cannot reach the second.
+          if (!meant && points.px > stray + 1) continue;
+          // The pen press that was lost: from inside Watch to the middle of Pause.
+          if (size === '740x360' && second === 'pause' && moved === 17 && meant) {
+            points = { px: 17, from: { x: 69, y: 332 }, to: { x: 52, y: 332 } };
+          }
+          const name = `${size}, ${pointer}${says === pointer ? '' : ` whose click says ${says}`}: ${first}, then ${second} ${Math.round(points.px)} px away`;
+          await inTime(async () => {
+            await set(...before);
+            assert.deepEqual(await pressPair(page, pointer, points.from, points.to, view, says), [first, second], name);
+          });
+          const after = await state();
+          assert.equal(after.view, view, name);
+          if (did(after) !== meant) wrong.push(`${name}, was ${meant ? 'dropped' : 'obeyed'}`);
+          judged.add(`${size} ${second} ${meant ? 'moved' : 'same spot'}`);
+        }
+      }
+    }
+    // What a finger pressed last is not carried into anything that is not a finger.
+    const { from, to } = await apart(page, '#play', '#pause', 17);
+    const pause = page.locator(`${host} #pause`);
+    for (const [name, press] of Object.entries({
+      'the keyboard': () => page.keyboard.press('Enter'),
+      'a script click': () => pause.evaluate((button) => button.click()),
+      'a click without a pointerdown': () => pause.evaluate((button, { x, y }) => button.dispatchEvent(
+        new MouseEvent('click', { detail: 1, clientX: x, clientY: y, bubbles: true, composed: true, cancelable: true })), to),
+      'a mouse': () => pressAt(page, 'mouse', to),
+    })) {
+      await inTime(async () => {
+        await set('#explore', 'sword');
+        await watchClicks(page);
+        await pressAt(page, 'touch', from);
+        await shows(page, 'film');
+        await press();
+        const hits = await page.evaluate(() => window.__hits);
+        assert.deepEqual(hits.map(({ on, down }) => [on, down]), [['play', 'touch'], ['pause', name === 'a mouse' ? 'mouse' : null]], `${size}, ${name}`);
+        assert.ok(hits[1].at - hits[0].at < 500, 'too slow to judge');
+      });
+      if ((await state()).pause !== 'Resume') wrong.push(`${size}: Watch by touch, then Pause by ${name}, was dropped`);
+    }
+  }, [[1280, 800], [740, 360], [390, 844]]);
+  assert.deepEqual(wrong, []);
+  // Every pair that exists: at 390x844 Pause and Specs lie clear of the button before them.
+  assert.deepEqual([...judged].sort(), ['1280x800 pause moved', '1280x800 pause same spot', '1280x800 serpent moved', '1280x800 serpent same spot',
+    '1280x800 toggle moved', '390x844 pause moved', '390x844 serpent moved', '390x844 toggle moved', '740x360 pause moved',
+    '740x360 pause same spot', '740x360 serpent moved', '740x360 serpent same spot', '740x360 toggle moved',
+    '740x360 toggle same spot']);
 });
 
 // Chrome driven over its own pipe, without a driver that keeps every tab "visible" whatever is in front.
