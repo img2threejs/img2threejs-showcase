@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import '../lighting-r169.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -84,7 +85,7 @@ export class Stage {
     this.renderer = renderer;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     // Shadows only change when the mechanism or the scales move.
     renderer.shadowMap.autoUpdate = false;
     const canvas = renderer.domElement;

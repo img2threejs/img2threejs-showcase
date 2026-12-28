@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createRoomEnvironment } from '../../room-environment';
 import type { Viewer } from '../../scene';
 import { createOceanMeasuredModel } from './measured/factory';
 import { surfaceMeta } from './measured/surfaceData';
@@ -298,7 +298,7 @@ export function createPrsOceanModel(): THREE.Group {
     restoredEnvironmentTarget?.dispose();
     restoredEnvironmentTarget = null;
     const pmrem = new THREE.PMREMGenerator(viewer.renderer);
-    const roomEnvironment = new RoomEnvironment();
+    const roomEnvironment = createRoomEnvironment();
     try {
       restoredEnvironmentTarget = pmrem.fromScene(roomEnvironment, 0.04);
       viewer.scene.environment = restoredEnvironmentTarget.texture;

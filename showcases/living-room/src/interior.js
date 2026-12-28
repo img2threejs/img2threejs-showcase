@@ -1,5 +1,6 @@
 import './interior.css';
 import * as THREE from 'three';
+import './lighting-r169.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
@@ -562,7 +563,7 @@ async function start() {
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = manifest.exposure;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.setClearColor('#282722');
     renderer.debug.onShaderError = () => { current.shaderError = new Error('Could not compile the PBR/lightmap shader on this device.'); };
     const canvas = renderer.domElement;

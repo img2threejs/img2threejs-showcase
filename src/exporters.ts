@@ -8,9 +8,7 @@ import {
   Zip,
   ZipPassThrough,
   strFromU8,
-  strToU8,
   unzipSync,
-  zipSync,
 } from 'three/examples/jsm/libs/fflate.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -67,7 +65,7 @@ export const EXPORT_FORMATS: ReadonlyArray<ExportFormatDefinition> = [
     label: 'USDZ',
     note: 'posed AR preview with normalized materials',
     keeps: 'Current posed geometry plus Quick Look-compatible normalized PBR materials and portable image textures.',
-    limits: 'Three.js r169 exports a posed preview, not editable armatures or clips; custom shaders, procedural motion and runtime VFX are approximated or omitted.',
+    limits: 'The USDZ export is a posed preview, not editable armatures or clips; custom shaders, procedural motion and runtime VFX are approximated or omitted.',
   },
 ];
 
@@ -305,7 +303,7 @@ function allMaterialTextures(material: THREE.Material): THREE.Texture[] {
   return [...textures];
 }
 
-/** Texture slots which GLTFExporter r169 can map to core glTF or a registered material extension. */
+/** Texture slots which GLTFExporter can map to core glTF or a registered material extension. */
 function portableMaterialTextures(material: THREE.Material): {
   textures: THREE.Texture[];
   bindingCount: number;
@@ -375,7 +373,7 @@ function createInterpolant(track: THREE.KeyframeTrack): THREE.Interpolant {
   return (track as THREE.KeyframeTrack & { createInterpolant(): THREE.Interpolant }).createInterpolant();
 }
 
-/** GLTFExporter r169 cannot draw raw DataTexture.image records while packing PBR channels. */
+/** GLTFExporter cannot draw raw DataTexture.image records while packing PBR channels. */
 function normalizeMaterialTextures(
   material: THREE.Material,
   convertedTextures = new Map<THREE.DataTexture, THREE.Texture>(),
@@ -1015,46 +1013,6 @@ function asBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {
     : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
 }
 
-/**
- * r169 writes two UV shader inputs with `token` types and omits the required scale/bias transform
- * for 8-bit normal maps. Repair those declarations and rebuild the uncompressed archive with
- * USDZ's required 64-byte file alignment.
- */
-function repairUsdzShaderTypes(source: Uint8Array): Uint8Array {
-  const files = unzipSync(source);
-  const model = files['model.usda'];
-  if (!model) throw new Error('USDZ validation failed: model.usda is missing');
-  const original = strFromU8(model);
-  const repaired = original
-    .replace(/\btoken inputs:varname =/g, 'string inputs:varname =')
-    .replace(/\btoken inputs:in\.connect =/g, 'float2 inputs:in.connect =')
-    .replace(
-      /(def Shader "[^"]+_normal"\s*\{\s*uniform token info:id = "UsdUVTexture"\s*\n)/g,
-      '$1\t\t\tfloat4 inputs:scale = (2, 2, 2, 1)\n\t\t\tfloat4 inputs:bias = (-1, -1, -1, 0)\n',
-    );
-  if (repaired === original) return source;
-  files['model.usda'] = strToU8(repaired);
-
-  type AlignedFile = Uint8Array | [Uint8Array, { extra: Record<number, Uint8Array> }];
-  const aligned: Record<string, AlignedFile> = {};
-  let offset = 0;
-  for (const [filename, file] of Object.entries(files)) {
-    // Four bytes are reserved for the extra-field id/length header when padding is present.
-    const headerSize = 34 + filename.length;
-    offset += headerSize;
-    const offsetMod64 = offset & 63;
-    if (offsetMod64 !== 4) {
-      const padLength = 64 - offsetMod64;
-      aligned[filename] = [file, { extra: { 12345: new Uint8Array(padLength) } }];
-    } else {
-      aligned[filename] = file;
-    }
-    // Every payload starts at a 64-byte boundary, so only its length affects the next modulo.
-    offset = file.length;
-  }
-  return zipSync(aligned, { level: 0 });
-}
-
 function gltfJsonFromGlb(buffer: ArrayBuffer): Record<string, unknown> {
   if (buffer.byteLength < 20) throw new Error('GLB validation failed: truncated header');
   const view = new DataView(buffer);
@@ -1361,7 +1319,8 @@ function validateStaticArtifact(
   const modelText = model ? strFromU8(model) : '';
   const geometries = Object.keys(files).filter((name) => name.startsWith('geometries/Geometry_'));
   const textureFiles = Object.keys(files).filter((name) => name.startsWith('textures/Texture_'));
-  const meshXforms = [...modelText.matchAll(/def Xform "Object_\d+"/g)].length;
+  // Prims carry the object's own name, so a mesh is recognised by the geometry file it references.
+  const meshXforms = [...modelText.matchAll(/prepend references = @\.\/geometries\/Geometry_/g)].length;
   if (!signature || !modelText.startsWith('#usda 1.0') || !geometries.length) {
     throw new Error('USDZ validation failed: archive contains no renderable geometry');
   }
@@ -1376,11 +1335,11 @@ function validateStaticArtifact(
   if (/\btoken inputs:(?:varname|in\.connect) =/.test(modelText)) {
     throw new Error('USDZ validation failed: material UV inputs have invalid USD types');
   }
-  const normalShaders = [...modelText.matchAll(/def Shader "[^"]+_normal"\s*\{([\s\S]*?)\n\t\t\}/g)];
+  const normalShaders = [...modelText.matchAll(/def Shader "[^"]+_normal"\s*\{([\s\S]*?)\n\t*\}/g)];
   if (normalShaders.some(([, body]) => (
     body.includes('uniform token info:id = "UsdUVTexture"')
-      && (!body.includes('float4 inputs:scale = (2, 2, 2, 1)')
-        || !body.includes('float4 inputs:bias = (-1, -1, -1, 0)'))
+      && (body.split('float4 inputs:scale = (').length !== 2
+        || body.split('float4 inputs:bias = (').length !== 2)
   ))) {
     throw new Error('USDZ validation failed: an 8-bit normal map has no USD scale/bias transform');
   }
@@ -1445,7 +1404,7 @@ function sliceGeometry(source: THREE.BufferGeometry, start: number, count: numbe
   return result;
 }
 
-/** Normalize materials and split multi-material meshes for the stricter r169 USDZ exporter. */
+/** Normalize materials and split multi-material meshes for the stricter USDZ exporter. */
 function prepareUsdz(root: THREE.Group): THREE.Group {
   const multi: THREE.Mesh[] = [];
   root.traverse((node) => {
@@ -1636,7 +1595,7 @@ export async function exportModel(
   } else if (format === 'ply') {
     warnings.push('PLY flattens the assembly; vertex colours survive, but hierarchy, named parts and materials do not');
   } else if (format === 'usdz') {
-    warnings.push('USDZ contains a posed Quick Look asset; armatures and editable animation clips are not exported by Three.js r169');
+    warnings.push('USDZ contains a posed Quick Look asset; armatures and editable animation clips are not exported');
   }
   if (format === 'obj') {
     const text = new OBJExporter().parse(posed);
@@ -1679,8 +1638,7 @@ export async function exportModel(
   const usdzRoot = prepareUsdz(posed);
   const usdzModel = validateGeometry(usdzRoot);
   const usdz = await new USDZExporter().parseAsync(usdzRoot, { quickLookCompatible: true });
-  const repairedUsdz = repairUsdzShaderTypes(asBytes(usdz));
-  const buffer = ownedBuffer(repairedUsdz);
+  const buffer = ownedBuffer(asBytes(usdz));
   validateStaticArtifact(format, new Uint8Array(buffer), usdzModel);
   const blob = new Blob([buffer], { type: 'model/vnd.usdz+zip' });
   return {

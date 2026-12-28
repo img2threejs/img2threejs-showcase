@@ -44,7 +44,7 @@ const projectedReflection = `vec3 interiorWorldReflect = transformDirectionByInv
 function requireOnce(source, token) {
   const index = typeof source === 'string' ? source.indexOf(token) : -1;
   if (index < 0 || source.indexOf(token, index + token.length) !== -1) {
-    throw new Error(`Three.js shader-contract error: expected one ${token}. Keep the pinned Three r180 build.`);
+    throw new Error(`Three.js shader-contract error: expected one ${token}. Keep the pinned Three.js build.`);
   }
 }
 

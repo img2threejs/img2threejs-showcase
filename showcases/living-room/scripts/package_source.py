@@ -36,6 +36,7 @@ PROJECT_FILES = [
     "src/interior.js",
     "src/interior-curtains.js",
     "src/interior-navigation.js",
+    "src/lighting-r169.js",
     "src/interior.css",
 ]
 # Already-compressed binary formats are stored as is; deflate would only cost time.
@@ -73,7 +74,7 @@ they are already present in this archive, so no network access is needed.
   garden HDR, portable GLB, packed Blender master and `manifest.json`.
 - `public/assets/interior-modern-source.png` - the synthetic design reference
   (not a 3D render, not measured data).
-- `package.json` / `package-lock.json` pin Three.js 0.180.0 and Vite 6.4.1.
+- `package.json` / `package-lock.json` pin Three.js 0.188.0 and Vite 6.4.1.
 
 ## Limits
 

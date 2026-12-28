@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createRoomEnvironment } from '../../room-environment';
 
 export type AWPV2Options = {
   shadows?: boolean;
@@ -2466,7 +2466,7 @@ export function createAWPMedusaMinimalWearLookDevLights(): THREE.Group {
 
 export function createAWPMedusaMinimalWearEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const environment = pmrem.fromScene(createRoomEnvironment(), 0.04).texture;
   pmrem.dispose();
   return environment;
 }

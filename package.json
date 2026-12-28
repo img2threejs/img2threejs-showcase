@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "check:donate": "node scripts/check-donate-integrity.mjs",
-    "prebuild": "npm run check:donate && npm run check:iphone-duo && npm run check:tropical-island && npm run build:living-room && npm run build:modern-bedroom && npm run build:warm-modern-house && npm run build:phoenix",
+    "prebuild": "npm run check:donate && npm run test:lighting && npm run check:iphone-duo && npm run check:tropical-island && npm run build:living-room && npm run build:modern-bedroom && npm run build:warm-modern-house && npm run build:phoenix",
     "dev": "vite",
     "build": "tsc --noEmit && node --max-old-space-size=8192 node_modules/vite/bin/vite.js build",
     "postbuild": "npm run check:tropical-island -- --dist && npm run test:source && npm run build:demos-json && npm run build:share-pages && npm run check:share-pages && npm run test:share && npm run test:share:http && npm run test:share:zip && node scripts/check-pages-size.mjs",
@@ -37,6 +37,7 @@
     "test:source": "node --import tsx --test scripts/source-release.test.mjs scripts/source-archives.test.mjs tests/source-download.test.ts",
     "check:iphone-duo": "node scripts/check-iphone-duo-no-glb.mjs",
     "check:tropical-island": "node scripts/check-tropical-island-no-glb.mjs",
+    "test:lighting": "node --test tests/lighting-r169.test.mjs",
     "test:skybound": "tsx --test tests/skybound-adventure/simulation.test.ts",
     "build:demos-json": "node --import tsx scripts/demos-json.mjs dist/demos.json",
     "test:demos-json": "node --import tsx --test scripts/demos-json.test.mjs"

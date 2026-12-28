@@ -1,5 +1,6 @@
 import './interior.css';
 import * as THREE from 'three';
+import './lighting-r169.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createAssetLoader, createTextureUploader } from './interior-loader.js';
 import { createCurtainInteraction } from './interior-curtains.js';
@@ -978,7 +979,7 @@ async function start() {
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = manifest.exposure;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     // Shadow maps are redrawn on demand (frame() sets needsUpdate when a caster moved); the first render draws them.
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
