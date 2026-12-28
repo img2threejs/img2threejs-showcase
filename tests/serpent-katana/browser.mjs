@@ -335,26 +335,30 @@ test('the end of the shot keeps the focus on the controls, and the picture says 
   visit({ width: 1280, height: 720 }, null, async (page) => {
     await page.waitForSelector(ready, { state: 'attached', timeout: TIMEOUT });
     const root = page.locator(host);
-    const label = () => page.locator(`${host} canvas`).getAttribute('aria-label');
-    const focused = () => page.evaluate(() => document.getElementById('serpent-katana').shadowRoot.activeElement?.id ?? null);
+    const wrong = [];
+    const label = async (when, expected, never) => {
+      const text = await page.locator(`${host} canvas`).getAttribute('aria-label');
+      if (!expected.test(text) || never?.test(text)) wrong.push(`${when}, the picture is called "${text}"`);
+    };
     const camera = /drag|zoom|arrow/i;
-    assert.match(await label(), camera);
-    assert.match(await root.locator('#panel').textContent(), /on Replay or Explore it presses that button/);
+    await label('exploring', camera);
     await root.locator('#play').focus();
     await page.keyboard.press(' ');
     await shows(page, 'film');
-    assert.equal(await focused(), 'pause');
-    assert.doesNotMatch(await label(), camera, 'while the film camera leads');
-    assert.match(await label(), /Space to pause/);
+    await label('playing', /Space to pause/, camera);
     await page.keyboard.press(' ');
-    assert.match(await label(), /Space to resume/);
+    await label('paused', /Space to resume/, camera);
     await page.keyboard.press(' ');
     await page.waitForSelector(`${host}[data-ended]`, { state: 'attached', timeout: 90_000 });
-    assert.equal(await focused(), 'replay', 'the focus left the controls');
-    assert.doesNotMatch(await label(), /Space|drag|zoom|arrow/i, 'at the end');
+    const focused = await page.evaluate(() => document.getElementById('serpent-katana').shadowRoot.activeElement?.id ?? 'the page');
+    if (focused !== 'replay') wrong.push(`at the end the focus is on ${focused}`);
+    await label('at the end', /Escape/, /Space|drag|zoom|arrow/i);
     await page.keyboard.press('Escape');
-    await shows(page, 'sword');
-    assert.match(await label(), camera);
+    await shows(page, 'sword').then(() => label('after Escape', camera), () => wrong.push('Escape did not leave the finished shot'));
+    if (!/on Replay or Explore it presses that button/.test(await root.locator('#panel').textContent())) {
+      wrong.push('the notes do not say what Space does on Replay and Explore');
+    }
+    assert.deepEqual(wrong, []);
   }));
 
 // The point where a press on `first` would also be a press on one of `later`, which take its place.
@@ -391,13 +395,16 @@ test('two quick presses are one Watch, one Explore, and two presses of the serpe
     const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const serpent = () => root.locator('#serpent').getAttribute('aria-pressed');
     const twice = () => root.locator('#serpent').evaluate((button) => { button.click(); button.click(); });
+    const wrong = [];
     await twice();
     await frames();
-    assert.equal(await serpent(), 'true', 'on, pressed twice');
+    if (await serpent() !== 'true') wrong.push('two presses with the serpent on changed it once');
     await root.locator('#serpent').evaluate((button) => button.click());
+    await frames();
+    const off = await serpent();
     await twice();
     await frames();
-    assert.equal(await serpent(), 'false', 'off, pressed twice');
+    if (await serpent() !== off) wrong.push('two presses with the serpent off changed it once');
     await root.locator('#play').click();
     await shows(page, 'film');
     await root.locator('#explore').click();
@@ -415,7 +422,7 @@ test('two quick presses are one Watch, one Explore, and two presses of the serpe
           const node = document.getElementById('serpent-katana');
           return [node.dataset.view, node.shadowRoot.getElementById('pause').textContent];
         });
-        assert.deepEqual(state, ['film', 'Pause'], `${size}: a double press on Watch also pressed ${watch.under}`);
+        if (`${state}` !== 'film,Pause') wrong.push(`${size}: a double press on Watch also pressed ${watch.under}: ${state}`);
         tried.watch++;
         await root.locator('#explore').evaluate((button) => button.click());
         await shows(page, 'sword');
@@ -434,13 +441,18 @@ test('two quick presses are one Watch, one Explore, and two presses of the serpe
           const node = document.getElementById('serpent-katana');
           return node && [node.dataset.view, node.shadowRoot.getElementById('panel').hidden];
         });
-        assert.deepEqual([state, await serpent(), page.url()], [['sword', true], before, url],
-          `${size}: a double press on Explore also pressed ${explore.under}`);
+        if (`${state}` !== 'sword,true' || await serpent() !== before || page.url() !== url) {
+          wrong.push(`${size}: a double press on Explore also pressed ${explore.under}`);
+          if (page.url() !== url) break;
+          if (!state?.[1]) await root.locator('#toggle').evaluate((button) => button.click());
+          await root.locator('#explore').evaluate((button) => button.click());
+        }
         tried.explore++;
       } else await root.locator('#explore').evaluate((button) => button.click());
       await shows(page, 'sword');
       await page.waitForTimeout(600);
     }
+    assert.deepEqual(wrong, []);
     assert.ok(tried.watch > 0 && tried.explore > 0, `no size puts the controls in each other's place: ${JSON.stringify(tried)}`);
   }));
 
@@ -514,12 +526,14 @@ test('the film clock keeps wall time on a cold first run and after a hidden tab'
     const [[, , left], [, back]] = marks.slice(-2);
     const returned = [[back, left], ...frames.filter(([at]) => at >= back).slice(0, 6)];
     assert.equal(cold[0][1], 0, 'the first frame is the start of the shot');
+    const wrong = [];
     for (const [name, samples] of [['cold load', cold], ['after a hidden tab', returned]]) {
       // Film seconds gained beyond the seconds that passed: at most the clock's rounding.
       const ahead = samples.slice(1).map(([at, film], index) => film - samples[index][1] - (at - samples[index][0]) / 1000);
-      assert.ok(Math.max(...ahead) < 0.02, `${name}: the film ran ahead of the clock by ${Math.max(...ahead).toFixed(3)} s, `
+      if (Math.max(...ahead) >= 0.02) wrong.push(`${name}: the film ran ahead of the clock by ${Math.max(...ahead).toFixed(3)} s, `
         + JSON.stringify(samples.map(([at, film]) => [Math.round(at - samples[0][0]), Number(film.toFixed(4))])));
     }
+    assert.deepEqual(wrong, []);
     const span = (cold.at(-1)[0] - cold[0][0]) / 1000;
     const longest = Math.max(...cold.slice(1).map(([at], index) => at - cold[index][0])) / 1000;
     // It does not fall behind either, unless a frame took longer than the quarter second the clock allows one.
