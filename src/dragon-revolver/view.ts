@@ -24,7 +24,6 @@ const markup = /* html */ `
     </ul>
     <h2>How it was made</h2>
     <p>Everything here is procedural Three.js code. There is no imported mesh, texture file or reference photo.</p>
-    <p>Ling-3.3-flash rewrote the model, materials, motion and fire modules from sample code.</p>
     <p>This study was not made with the img2threejs pipeline.</p>
     <a href="${GITHUB_SHOWCASE}/tree/main/src/${dragonRevolver.id}" target="_blank" rel="noopener noreferrer">View the source</a>
   </aside>
