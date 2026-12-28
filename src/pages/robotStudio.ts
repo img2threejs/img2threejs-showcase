@@ -23,6 +23,7 @@ import {
   type RobotStreetControls,
 } from '../demos/man-robot-studio/streetControls';
 import { createRobotStreetEnvironment } from '../demos/man-robot-studio/streetEnvironment';
+import '../demos/man-robot-studio/street-lighting-r169.js';
 import '../demos/man-robot-studio/robotStudio.css';
 
 /** Fallback navigation anchor used before the street controller exists. */
@@ -249,6 +250,7 @@ export function renderRobotStudio(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.transmitted = true;
   renderer.domElement.setAttribute('aria-label', 'Robot on a street. Arrow keys move; keys 1 to 9 play skills. Drag to orbit and click a surface to select its segment.');
   renderer.domElement.tabIndex = 0;
   renderer.domElement.className = 'robot-renderer-canvas';
