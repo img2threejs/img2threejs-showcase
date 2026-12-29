@@ -1,0 +1,62 @@
+Raven Scythe
+
+Weapon, ravens, effects and light are code and geometry written for this page.
+Rendering: three.js and the meshoptimizer decoder (MIT licence, see three-license.txt).
+
+Sound
+All sounds are edits of real recordings: cut, layered, filtered, pitched and mixed to the moves.
+
+Public domain (U.S. National Park Service)
+- Common Raven, Grand Teton National Park — https://www.nps.gov/subjects/sound/sounds-common-raven.htm
+
+Creative Commons Zero (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/), from freesound.org
+- Arrow Impact — omerbhatti34 — https://freesound.org/people/omerbhatti34/sounds/521552/
+- Arrow Impact — Twisted_Euphoria — https://freesound.org/people/Twisted_Euphoria/sounds/205938/
+- Arrow_Hit_1 — Mythmazter — https://freesound.org/people/Mythmazter/sounds/708223/
+- Bag of rubble impact — Sadiquecat — https://freesound.org/people/Sadiquecat/sounds/691985/
+- Big falling debris (crash) — xkeril — https://freesound.org/people/xkeril/sounds/703247/
+- boots_leather_bend_creaking_squeeze.wav — EricsSoundschmiede — https://freesound.org/people/EricsSoundschmiede/sounds/454624/
+- Bow Impact — EminYILDIRIM — https://freesound.org/people/EminYILDIRIM/sounds/536066/
+- Bowed Mini China 02.wav — soundjoao — https://freesound.org/people/soundjoao/sounds/330138/
+- chains thick drop fall.flac — kyles — https://freesound.org/people/kyles/sounds/453301/
+- Closeup Thunder Strike 01 — loganzsound — https://freesound.org/people/loganzsound/sounds/840628/
+- Combust.wav — GrimGrum — https://freesound.org/people/GrimGrum/sounds/412558/
+- Common Raven - Yellowstone National Park — Nivatius — https://freesound.org/people/Nivatius/sounds/519591/
+- CrowOrRaven1.wav — iwanPlays — https://freesound.org/people/iwanPlays/sounds/512781/
+- CrowOrRaven2.wav — iwanPlays — https://freesound.org/people/iwanPlays/sounds/512780/
+- Deep Boom — Za-Games — https://freesound.org/people/Za-Games/sounds/539968/
+- Deep Boom Heavy Cannon Fire - Game SFX (2 of 2) — el_boss — https://freesound.org/people/el_boss/sounds/853281/
+- Deep Explosion — Kodack — https://freesound.org/people/Kodack/sounds/258195/
+- Deep hit — CogFireStudios — https://freesound.org/people/CogFireStudios/sounds/636624/
+- Depth Charges Kaboom SFX — Renovatio871 — https://freesound.org/people/Renovatio871/sounds/324924/
+- distant rumble of thunder.wav — freemanwalking — https://freesound.org/people/freemanwalking/sounds/570334/
+- DistantThunder.wav — Kragnour — https://freesound.org/people/Kragnour/sounds/473864/
+- DRAGGING CHAIN.wav — genel — https://freesound.org/people/genel/sounds/611671/
+- Dropping Chain - Sound Effect — Rizzard — https://freesound.org/people/Rizzard/sounds/559589/
+- ESE - WHOOSH - CALM - Fire Flame.wav — EpicSoundEffects — https://freesound.org/people/EpicSoundEffects/sounds/475879/
+- Fall debris (crash) — xkeril — https://freesound.org/people/xkeril/sounds/703248/
+- FX - Swoosh - Low Pitch — bolkmar — https://freesound.org/people/bolkmar/sounds/475135/
+- Ghost Breath.wav — Argon098 — https://freesound.org/people/Argon098/sounds/338344/
+- Gravel Stone Dirt Debris Falling Small 1 12 — Sheyvan — https://freesound.org/people/Sheyvan/sounds/569745/
+- Hard steel chain plate drop — ani_music — https://freesound.org/people/ani_music/sounds/167917/
+- Impact: Stone — Sheyvan — https://freesound.org/people/Sheyvan/sounds/476117/
+- Large bird wing flutter.wav — anebulafont — https://freesound.org/people/anebulafont/sounds/651753/
+- Pigeons flying — mcmikai — https://freesound.org/people/mcmikai/sounds/532180/
+- Raven Croak or Crow Caw — fudgealtoid — https://freesound.org/people/fudgealtoid/sounds/716962/
+- ROCKImpt_Brick25_InMotionAudio_FREESampleSunday.wav — InMotionAudio — https://freesound.org/people/InMotionAudio/sounds/702860/
+- spooky ghost wind 01.mp3 — TitanKaempfer — https://freesound.org/people/TitanKaempfer/sounds/582300/
+- Steel - Combination drop short — ldezem — https://freesound.org/people/ldezem/sounds/386218/
+- Stone crash — discofield — https://freesound.org/people/discofield/sounds/711657/
+- Stone Crumble 2 — Kastenfrosch — https://freesound.org/people/Kastenfrosch/sounds/521956/
+- Stone Slab Door Grinding - Heavy Rock Scrape (Mono) — NahuelMartinez — https://freesound.org/people/NahuelMartinez/sounds/844329/
+- Storm_Boelo_Heavy_Wind_Gusts_Whistling_5 — SignatureSoundsOrg — https://freesound.org/people/SignatureSoundsOrg/sounds/875997/
+- Sub Rush 2 — JarredGibb — https://freesound.org/people/JarredGibb/sounds/263895/
+- Sword Movement Single 2 — deleted_user_6479820 — https://freesound.org/people/deleted_user_6479820/sounds/395265/
+- Sword Movement Single 4 — deleted_user_6479820 — https://freesound.org/people/deleted_user_6479820/sounds/395263/
+- Sword or knife draw — 2create — https://freesound.org/people/2create/sounds/668607/
+- Thunder big crack explosive close ms 77mel 190903.flac — TRP — https://freesound.org/people/TRP/sounds/574412/
+- Thunder med crack roll 77mel 190414.flac — TRP — https://freesound.org/people/TRP/sounds/574416/
+- Unsheathing a Katana Sword Blade SFX — Soup_UnderScore — https://freesound.org/people/Soup_UnderScore/sounds/708027/
+- Whoosh Deep Heavy — Qvantor — https://freesound.org/people/Qvantor/sounds/877977/
+- wind4.wav — HYPERBLOODHELL — https://freesound.org/people/HYPERBLOODHELL/sounds/693461/
+- Wooden Stick Swing 1_4 — Joao_Janz — https://freesound.org/people/Joao_Janz/sounds/485279/
