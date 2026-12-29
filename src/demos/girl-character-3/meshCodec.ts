@@ -73,21 +73,7 @@ const SRGB_TO_LINEAR = (() => {
   return table;
 })();
 
-function decodeBase64(text: string): Uint8Array {
-  if (typeof atob === 'function') {
-    const raw = atob(text);
-    const out = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
-    return out;
-  }
-  // Node, for the verification scripts. Not the browser path.
-  const buffer = (globalThis as { Buffer?: { from(s: string, e: string): Uint8Array } }).Buffer;
-  if (!buffer) throw new Error('no base64 decoder available');
-  return buffer.from(text, 'base64');
-}
-
-export function decodeMeshes(base64: string, parts: readonly EncodedMesh[]): DecodedMesh[] {
-  const stream = decodeBase64(base64);
+export function decodeMeshes(stream: Uint8Array, parts: readonly EncodedMesh[]): DecodedMesh[] {
   const total = { positions: 0, normals: 0, colours: 0, roughMetal: 0, uvs: 0, indices: 0 };
   for (const part of parts) {
     total.positions += part.bytes.positions;

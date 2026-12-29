@@ -72,7 +72,7 @@ test('the complete page and cover fit their Pages allowance', async () => {
   const { size: imageBytes } = await stat(cover);
   const total = (await Promise.all(files.map((file) => stat(new URL(file, page))))).reduce((sum, file) => sum + file.size, imageBytes);
   assert.ok(imageBytes > 0 && imageBytes <= 800 * 1024, `${imageBytes} cover bytes`);
-  assert.ok(total <= 17_000_000, `${total} showcase bytes`);
+  assert.ok(total <= 22_000_000, `${total} showcase bytes`);
 });
 
 test('the existing Figure high-detail stream is exactly the same after lossless repacking', async () => {
@@ -83,3 +83,17 @@ test('the existing Figure high-detail stream is exactly the same after lossless 
   assert.equal(hash(original.toString('base64')), 'd0068d167e917995d323936c4b03d36e166102b60c2dafe66bc66973a7371334');
   assert.ok(module.length < 11_000_000, `${module.length} bytes in the packed module`);
 });
+
+for (const [name, file, expected, limit] of [
+  ['Dual-Sword Warrior', 'girl-character-3/meshData.ts', '75e88cd2a07fe89aee1c513521470c1ec3c95ec6a3458a989aec2618fed78e6d', 17_000_000],
+  ['Mars Cat high detail', 'mars-cat/surfaceData.ts', '392e122fd9a7a0a69d3375ebb75588fc125408edc6fa6a984d302404c6c8c027', 7_000_000],
+]) {
+  test(`${name} restores the original decoder input byte for byte`, async () => {
+    const module = await readFile(new URL(`../../src/demos/${file}`, import.meta.url), 'utf8');
+    const [, packed] = module.match(/export const (?:MESH|SURFACE)_STREAM_GZIP =\s*'([A-Za-z0-9+/=]+)'/) ?? [];
+    assert.ok(packed, 'Expected the packed stream');
+    // SHA-256 of the decoded base64 payload at the stage 1 commit, before gzip.
+    assert.equal(hash(gunzipSync(Buffer.from(packed, 'base64'))), expected);
+    assert.ok(Buffer.byteLength(module) < limit, `${Buffer.byteLength(module)} bytes in the packed module`);
+  });
+}

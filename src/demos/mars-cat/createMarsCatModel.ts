@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { decodeSurfaceNode, decodeSurfaces, type EncodedNode } from './surfaceCodec';
-import { SURFACE_NODES as HIGH_NODES, SURFACE_STREAM as HIGH_STREAM } from './surfaceData';
+import { SURFACE_NODES as HIGH_NODES, SURFACE_STREAM_GZIP as HIGH_STREAM_GZIP } from './surfaceData';
+import { unpackSurfaceBytesSync } from '../warrior/surfaceStream';
 import { SURFACE_NODES as MEDIUM_NODES, SURFACE_STREAM as MEDIUM_STREAM } from './surfaceDataMedium';
 import { SURFACE_NODES as LOW_NODES, SURFACE_STREAM as LOW_STREAM } from './surfaceDataLow';
 import {
@@ -76,8 +77,12 @@ function qualityFromUrl(): MarsCatQuality {
   return value === 'high' || value === 'low' ? value : 'medium';
 }
 
+let highBytes: Uint8Array | undefined;
+const highStream = () => highBytes ??= unpackSurfaceBytesSync(HIGH_STREAM_GZIP);
+const decodeHighNode = (node: number) => decodeSurfaceNode(highStream(), HIGH_NODES as readonly EncodedNode[], node);
+
 function level(quality: MarsCatQuality) {
-  if (quality === 'high') return { nodes: HIGH_NODES, stream: HIGH_STREAM };
+  if (quality === 'high') return { nodes: HIGH_NODES, stream: highStream() };
   if (quality === 'low') return { nodes: LOW_NODES, stream: LOW_STREAM };
   return { nodes: MEDIUM_NODES, stream: MEDIUM_STREAM };
 }
@@ -265,28 +270,20 @@ export function createMarsCatModel(options: MarsCatOptions = {}): THREE.Group {
   if (quality !== 'high' && bodyQualityMode === 'high') {
     const bodyIndex = surfaces.findIndex((surface) => surface.node === 97);
     if (bodyIndex >= 0) {
-      surfaces[bodyIndex] = decodeSurfaceNode(
-        HIGH_STREAM,
-        HIGH_NODES as readonly EncodedNode[],
-        97,
-      );
+      surfaces[bodyIndex] = decodeHighNode(97);
     }
   }
   if (quality !== 'high' && eyeQualityMode === 'high') {
     const eyeIndex = surfaces.findIndex((surface) => surface.node === 101);
     if (eyeIndex >= 0) {
-      surfaces[eyeIndex] = decodeSurfaceNode(HIGH_STREAM, HIGH_NODES as readonly EncodedNode[], 101);
+      surfaces[eyeIndex] = decodeHighNode(101);
     }
   }
   if (quality !== 'high' && shoeQualityMode === 'high') {
     for (const shoeNode of [114, 115]) {
       const shoeIndex = surfaces.findIndex((surface) => surface.node === shoeNode);
       if (shoeIndex >= 0) {
-        surfaces[shoeIndex] = decodeSurfaceNode(
-          HIGH_STREAM,
-          HIGH_NODES as readonly EncodedNode[],
-          shoeNode,
-        );
+        surfaces[shoeIndex] = decodeHighNode(shoeNode);
       }
     }
   }
@@ -303,31 +300,19 @@ export function createMarsCatModel(options: MarsCatOptions = {}): THREE.Group {
   if (quality !== 'high' && shortsPocketQualityMode === 'high') {
     const shortsPocketIndex = surfaces.findIndex((surface) => surface.node === 117);
     if (shortsPocketIndex >= 0) {
-      surfaces[shortsPocketIndex] = decodeSurfaceNode(
-        HIGH_STREAM,
-        HIGH_NODES as readonly EncodedNode[],
-        117,
-      );
+      surfaces[shortsPocketIndex] = decodeHighNode(117);
     }
   }
   if (quality !== 'high' && earHairQualityMode === 'high') {
     const earHairIndex = surfaces.findIndex((surface) => surface.node === 99);
     if (earHairIndex >= 0) {
-      surfaces[earHairIndex] = decodeSurfaceNode(
-        HIGH_STREAM,
-        HIGH_NODES as readonly EncodedNode[],
-        99,
-      );
+      surfaces[earHairIndex] = decodeHighNode(99);
     }
   }
   if (quality !== 'high' && drawstringQualityMode === 'high') {
     const drawstringIndex = surfaces.findIndex((surface) => surface.node === 107);
     if (drawstringIndex >= 0) {
-      surfaces[drawstringIndex] = decodeSurfaceNode(
-        HIGH_STREAM,
-        HIGH_NODES as readonly EncodedNode[],
-        107,
-      );
+      surfaces[drawstringIndex] = decodeHighNode(107);
     }
   }
   const root = new THREE.Group();
