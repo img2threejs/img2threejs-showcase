@@ -31,6 +31,7 @@
  *     the coordinates measured in `geo.features`, not just albedo and normal maps.
  */
 import * as THREE from 'three';
+import { ExtrudeGeometry } from '../../extrude-r169';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import geo from './geo.json';
 // Imported as Vite assets rather than served from public/, so the whole demo — geometry,
@@ -755,7 +756,7 @@ function buttPlateSolid(o: Outline, ht: number): THREE.BufferGeometry {
 
   const bevel = ht * 0.16;
   const depth = 2 * ht - 2 * bevel;
-  const g = new THREE.ExtrudeGeometry(shape, {
+  const g = new ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: true,
     bevelThickness: bevel,

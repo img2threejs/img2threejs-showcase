@@ -23,6 +23,7 @@ import {
   type RobotStreetControls,
 } from '../demos/man-robot-studio/streetControls';
 import { createRobotStreetEnvironment } from '../demos/man-robot-studio/streetEnvironment';
+import '../demos/man-robot-studio/street-lighting-r169.js';
 import '../demos/man-robot-studio/robotStudio.css';
 
 /** Fallback navigation anchor used before the street controller exists. */
@@ -245,15 +246,11 @@ export function renderRobotStudio(
   const camera = new THREE.PerspectiveCamera(47, 1, 0.05, 350);
   camera.position.copy(STREET_CAMERA_OFFSET);
   const renderer = new WebGPURenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
-  // The built-in library keys by constructor.name, which production minification can rename.
-  const materialLibrary = renderer.nodes.library;
-  if (!materialLibrary.getMaterialNodeClass('MeshStandardMaterial')) {
-    materialLibrary.addType(THREE.MeshStandardNodeMaterial, 'MeshStandardMaterial', materialLibrary.materialNodes);
-  }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.transmitted = true;
   renderer.domElement.setAttribute('aria-label', 'Robot on a street. Arrow keys move; keys 1 to 9 play skills. Drag to orbit and click a surface to select its segment.');
   renderer.domElement.tabIndex = 0;
   renderer.domElement.className = 'robot-renderer-canvas';
@@ -316,7 +313,7 @@ export function renderRobotStudio(
   let elapsed = 0;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  const clock = new THREE.Clock();
+  const timer = new THREE.Timer();
   const marker = new THREE.Vector3();
   const canonicalRobotInverse = new THREE.Matrix4();
   let rotationOn = false;
@@ -357,7 +354,7 @@ export function renderRobotStudio(
       // Skipping controls.update too prevents the camera from drifting under the disabled mouse.
       return;
     }
-    const delta = Math.min(clock.getDelta(), 0.1);
+    const delta = Math.min(timer.update().getDelta(), 0.1);
     elapsed += delta;
     if (runtime) {
       // The controller prepares the navigation anchor before the native mixer runs, so the
@@ -425,6 +422,7 @@ export function renderRobotStudio(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.domElement.dataset.rendererBackend = renderer.backend.constructor.name;
     resize();
+    timer.reset();
     frame = requestAnimationFrame(renderFrame);
   }).catch((error: unknown) => {
     disposeRenderer();
@@ -1012,7 +1010,6 @@ export function renderRobotStudio(
           if (busy) {
             if (exportAnimationFrozen) return;
             exportAnimationFrozen = true;
-            clock.stop();
             // The export captures the live pose, so no arrow may stay held: release the input
             // and let the controller know the world is frozen.
             streetControls?.clearInput();
@@ -1051,7 +1048,7 @@ export function renderRobotStudio(
           } else {
             if (!exportAnimationFrozen) return;
             exportAnimationFrozen = false;
-            clock.start();
+            timer.reset();
             const saved = exportControlSnapshot;
             exportControlSnapshot = null;
             if (saved) {

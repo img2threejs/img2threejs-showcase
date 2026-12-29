@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 
 /**
@@ -613,7 +614,7 @@ function buildSprocket(mats: Record<string, THREE.MeshPhysicalMaterial>): THREE.
     hole.closePath();
     shape.holes.push(hole);
   }
-  const geo = new THREE.ExtrudeGeometry(shape, {
+  const geo = new UnmergedExtrudeGeometry(shape, {
     depth: 0.016, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 8,
   });
   geo.center();

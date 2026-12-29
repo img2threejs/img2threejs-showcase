@@ -1,5 +1,6 @@
 // Dark inspection studio: strip softboxes for long reflections, one shadow key, a single-sample composer.
 import * as THREE from 'three';
+import '../../lighting-r169.js';
 
 // The softboxes of the environment map: a wide top light, a thin line along the mirror flats,
 // a floor bounce, two side strips and a few small cards. [w, h, x, y, z, colour, intensity].
@@ -46,7 +47,7 @@ export function createStudio(
   gl.setPixelRatio(pixelRatio);
   gl.toneMapping = THREE.NoToneMapping;   // post.js grades the finished picture
   gl.shadowMap.enabled = true;
-  gl.shadowMap.type = THREE.PCFSoftShadowMap;
+  gl.shadowMap.type = THREE.PCFShadowMap;
   gl.shadowMap.autoUpdate = false;
   stage.append(gl.domElement);
   const world = new THREE.Scene();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169';
 
 /**
  * Sony WF-1000XM3 true-wireless earbuds + charging case, rebuilt in code from a
@@ -141,7 +142,7 @@ function stadiumSlab(
   shadows: boolean,
 ): THREE.Mesh {
   const shape = stadiumShape(len, depth, r);
-  const geo = new THREE.ExtrudeGeometry(shape, {
+  const geo = new UnmergedExtrudeGeometry(shape, {
     depth: height - bevel * 2,
     bevelEnabled: true,
     bevelThickness: bevel,
@@ -181,7 +182,7 @@ function piercedDeck(
     p.absellipse(h.cx, h.cy, h.rx, h.ry, 0, Math.PI * 2, false, 0);
     shape.holes.push(p);
   }
-  const geo = new THREE.ExtrudeGeometry(shape, {
+  const geo = new UnmergedExtrudeGeometry(shape, {
     depth: height - bevel * 2,
     bevelEnabled: true,
     bevelThickness: bevel,

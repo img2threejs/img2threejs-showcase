@@ -89,6 +89,11 @@ Nothing else changes — no other file needs editing.
 placeholder box body with your img2threejs output, keeping the exported
 function name (or rename it in both places).
 
+The gallery runs the current Three.js, but its shared page keeps the r169 lighting formulas
+(`src/lighting-r169.js`) so existing demos keep their look, and your demo gets them too. Tune your
+materials and lights here, not in a plain Three.js page. Whoever upgrades Three.js next has to
+re-check that file: it throws at load, and `npm run test:lighting` fails, when an engine line it replaces has moved.
+
 **b. The registry entry.** Open `src/demos/registry.ts`, find the block the
 scaffold added (it's at the top of the `authored` catalog), and replace every
 `TODO`:

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import '../lighting-r169.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { createMetalStudioEnvironment } from './studioEnvironment';
@@ -254,7 +255,7 @@ export function createIphoneDuoScene(options: IphoneDuoSceneOptions): IphoneDuoS
       powerPreference: 'high-performance',
     });
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'WebGL could not be initialized';
     options.onError?.(reason);

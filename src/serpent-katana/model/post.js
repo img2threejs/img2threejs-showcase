@@ -63,7 +63,8 @@ export function createPost(
   const out = new EffectComposer(renderer, rt(4, 4));
   const src = new TexturePass(compRT.texture);
   out.addPass(src);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .30, .55, 1.0);
+  // Squared: the pass used to apply its strength a second time when blending.
+  const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .30 ** 2, .55, 1.0);
   out.addPass(bloom);
   const grade = createGradePass();
   out.addPass(grade);
@@ -96,7 +97,7 @@ export function createPost(
     u.uSunCol.value.copy(key.color).multiplyScalar(key.intensity);
     u.uRim.value.copy(rim.position).sub(rim.target.position).normalize();
     u.uRimCol.value.copy(rim.color).multiplyScalar(rim.intensity);
-    u.tSh.value = key.shadow.map?.texture ?? null;
+    u.tSh.value = key.shadow.map?.depthTexture ?? null;
     u.uHasSh.value = key.shadow.map ? 1 : 0;
     u.uSh.value.copy(key.shadow.matrix);
     u.uLow.value = air.low ?? 0;

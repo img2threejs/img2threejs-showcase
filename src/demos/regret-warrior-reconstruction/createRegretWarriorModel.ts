@@ -8,6 +8,8 @@ export interface RegretWarriorOptions {
 }
 
 type Source = Record<string, any>;
+/** Three.js types the morph slots it renders; the source also carries tangents. */
+type MorphAttributes = Record<string, Array<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>>;
 type TypedArray = Int8Array | Uint8Array | Int16Array | Uint16Array | Uint32Array | Float32Array;
 type TypedArrayConstructor = {
   new(length: number): TypedArray;
@@ -212,7 +214,7 @@ function createGeometry(primitive: Source): THREE.BufferGeometry {
   for (const target of primitive.targets ?? []) {
     for (const [semantic, accessor] of Object.entries(target)) {
       const name = morphSemantic[semantic];
-      if (name) (geometry.morphAttributes[name] ??= []).push(createAccessor(accessor as number));
+      if (name) ((geometry.morphAttributes as MorphAttributes)[name] ??= []).push(createAccessor(accessor as number));
     }
   }
   geometry.morphTargetsRelative = true;
@@ -460,7 +462,7 @@ function subsetGeometry(source: THREE.BufferGeometry, sourceIndices: number[]): 
     geometry.setAttribute(name, new THREE.BufferAttribute(array, sourceAttribute.itemSize, sourceAttribute.normalized));
   }
   for (const [name, sourceTargets] of Object.entries(source.morphAttributes)) {
-    geometry.morphAttributes[name] = sourceTargets.map((sourceAttribute) => {
+    (geometry.morphAttributes as MorphAttributes)[name] = sourceTargets.map((sourceAttribute) => {
       if (sourceAttribute instanceof THREE.InterleavedBufferAttribute) {
         throw new Error(`Interleaved morph attribute ${name} is unsupported by the admitted Mesh_5 partition`);
       }

@@ -47,6 +47,7 @@
  * back slivers whose averaged normals draw hard creases across the grip.
  */
 import * as THREE from 'three';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169';
 import geo from './geo.json';
 import frontAlbedoUrl from './front-albedo.png';
 import backAlbedoUrl from './back-albedo.png';
@@ -368,7 +369,7 @@ function block(x: P2, y: P2, depth: number, zc = 0, r = 0): THREE.BufferGeometry
       (x[0] + x[1]) / 2, (y[0] + y[1]) / 2, zc);
   }
   const bev = depth * 0.14;
-  const g = new THREE.ExtrudeGeometry(roundedRect(x[0], y[0], x[1], y[1], r), {
+  const g = new UnmergedExtrudeGeometry(roundedRect(x[0], y[0], x[1], y[1], r), {
     depth: depth - 2 * bev,
     bevelEnabled: true,
     bevelSegments: 2,

@@ -1,10 +1,11 @@
 // 2D outlines turned into solid parts: extrusion, lathing, splined profiles and screws.
 import * as THREE from 'three';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169.ts';
 import { V, merge } from './weapon-geo-math.js';
 
 // Extrude a Shape symmetrically about z=0, pulling the bevel inwards so the outline stays true.
 export function extrude(shape, depth, bevel = .015, seg = 3, curveSegments = 24) {
-  const g = new THREE.ExtrudeGeometry(shape, {
+  const g = new UnmergedExtrudeGeometry(shape, {
     depth: depth - 2 * bevel,
     bevelEnabled: true, bevelSize: bevel, bevelOffset: -bevel, bevelThickness: bevel,
     bevelSegments: seg, curveSegments,

@@ -24,6 +24,7 @@
  *    `thicknessInference` block (confidence 0.35).
  */
 import * as THREE from 'three';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169';
 import geo from './geo.json';
 
 const BASE = import.meta.env.BASE_URL;
@@ -339,7 +340,7 @@ function groupByFacing(geometry: THREE.BufferGeometry, threshold = 0.5): THREE.B
 }
 
 function extrudeSlab(points: XY[], depth: number, bevel: number, holes?: { cx: number; cy: number; r: number }[]): THREE.BufferGeometry {
-  const g = new THREE.ExtrudeGeometry(shapeFrom(points, holes), {
+  const g = new UnmergedExtrudeGeometry(shapeFrom(points, holes), {
     depth,
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,

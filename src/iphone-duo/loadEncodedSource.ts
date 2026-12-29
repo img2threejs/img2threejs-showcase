@@ -160,7 +160,7 @@ function restoreExactTextures(root: THREE.Object3D, exactTextures: EncodedSource
         // ObjectLoader creates a fresh Source for each parse, so its UUID is not
         // the UUID serialized by the original source parse. Restore that
         // identity before the embedded image bytes are reattached.
-        texture.source.uuid = exact.sourceUuid;
+        (texture.source as { uuid: string }).uuid = exact.sourceUuid;
         texture.colorSpace = exact.colorSpace;
         texture.flipY = exact.flipY;
         texture.premultiplyAlpha = exact.premultiplyAlpha;
@@ -179,7 +179,7 @@ async function replaceImagesWithSourceBitmaps(
     ((scene as { textures?: Array<{ uuid: string; image: string }> }).textures ?? [])
       .map((texture) => [texture.uuid, texture.image] as const),
   );
-  const sources = new Map<string, THREE.Source>();
+  const sources = new Map<string, THREE.TextureSource<unknown>>();
   root.traverse((object) => {
     if (!(object as THREE.Mesh).isMesh) return;
     const materials = Array.isArray((object as THREE.Mesh).material)

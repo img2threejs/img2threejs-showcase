@@ -446,7 +446,7 @@ function getBodyIndentationLocalY(tune: ElectricMouseBellyTune): number {
 function makeBodyHeadGeometry(tune: ElectricMouseBellyTune): THREE.CapsuleGeometry {
   // Extend the current capsule length by another 10%; width and depth stay
   // unchanged so the mascot remains plump rather than becoming thin.
-  const geometry = new THREE.CapsuleGeometry(BODY_CAPSULE_RADIUS, BODY_CAPSULE_LENGTH, 20, 48);
+  const geometry = new THREE.CapsuleGeometry(BODY_CAPSULE_RADIUS, BODY_CAPSULE_LENGTH, 40, 48);
   const position = geometry.getAttribute('position') as THREE.BufferAttribute;
 
   // The reference has one soft horizontal compression where the rounded head

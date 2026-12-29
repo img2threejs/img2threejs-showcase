@@ -62,7 +62,7 @@ STORED_SUFFIXES = {".glb", ".exr", ".hdr", ".png", ".blend", ".jpg", ".jpeg", ".
 README = """# Walnut / Petrol Bedroom - Blender + Three.js viewer (source)
 
 A runnable copy of the interactive modern-bedroom showcase: a Blender-authored scene rendered
-with Three.js 0.180 (WebGL 2) with baked ambient lightmaps, shadowed sun, interactive curtains,
+with Three.js 0.188 (WebGL 2) with baked ambient lightmaps, shadowed sun, interactive curtains,
 a draggable throw and a palette of finishes.
 
 ## Run
@@ -184,8 +184,10 @@ def archived_lock() -> str:
 
 
 def notices() -> str:
-    license_path = ROOT / "node_modules" / "three" / "LICENSE"
-    if not license_path.is_file():
+    # A workspace install may hoist three to the repository root, so look upwards like Node does.
+    candidates = [folder / "node_modules" / "three" / "LICENSE" for folder in (ROOT, *ROOT.parents)]
+    license_path = next((path for path in candidates if path.is_file()), None)
+    if license_path is None:
         fail("node_modules/three/LICENSE not found; run `npm ci` first so the notice can be included")
     three = license_path.read_text(encoding="utf-8").strip()
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))

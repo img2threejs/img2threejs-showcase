@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { UnmergedExtrudeGeometry } from '../extrude-r169.ts';
 import type { Workshop } from './archive';
 import type { Assembly, Joint, Point } from './parts';
 import { rim, tau, turn } from './turning';
@@ -153,7 +154,7 @@ function head(drive: Drive, angle: number) {
   path.setFromPoints(pts.map(([x, y]) => new T.Vector2(x, y)));
   path.closePath();
   face.holes.push(path);
-  return new T.ExtrudeGeometry(face, {
+  return new UnmergedExtrudeGeometry(face, {
     depth: 0.198,
     bevelEnabled: true,
     bevelThickness: 0.02,
