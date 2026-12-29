@@ -505,6 +505,8 @@ export async function renderDemo(
         if (routeIsActive() && !prewarmFailureTracked) {
           prewarmFailureTracked = true;
           trackExhibitPrewarmFailed(demo.id, 'viewer');
+          // A study may show its own message on its own stage. Captures stay free of overlays.
+          if (loader) (model.userData.prewarmFailed as ((stage: HTMLElement) => void) | undefined)?.(canvasMount);
         }
       })
     : Promise.resolve();
