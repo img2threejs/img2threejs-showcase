@@ -24,6 +24,7 @@ class Element extends EventTarget {
     this.style = {};
     this.classList = new Set();
     this.classList.contains = this.classList.has.bind(this.classList);
+    this.classList.remove = this.classList.delete.bind(this.classList);
     this.classList.toggle = (key, on) => on ? this.classList.add(key) : this.classList.delete(key);
     this.textContent = '';
     if (tag === 'canvas') {
@@ -35,6 +36,7 @@ class Element extends EventTarget {
   getAttribute(key) { return this.attributes.get(key) ?? null; }
   removeAttribute(key) { this.attributes.delete(key); }
   prepend(node) { this.children.unshift(node); }
+  getBoundingClientRect() { return { top: 560, height: 200 }; }
   querySelector(selector) {
     const id = /^\[data-id=([\w-]+)\]$/.exec(selector)?.[1];
     return this.children.find((child) => id ? child.dataset.id === id : child.tag === selector) ?? null;
@@ -84,7 +86,7 @@ function webgl(canvas) {
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, key, value]) => [key, value ?? '']));
 
-async function openPage({ failViewer = false } = {}) {
+async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = false, missingPack = false } = {}) {
   const html = await readFile(new URL('index.html', root), 'utf8');
   const ids = new Map();
   const buttons = [];
@@ -104,7 +106,11 @@ async function openPage({ failViewer = false } = {}) {
   };
   const document = Object.assign(new EventTarget(), {
     body: new Element('body'),
-    createElement: (tag) => Object.assign(new Element(tag), { ownerDocument: document }),
+    createElement: (tag) => {
+      const element = Object.assign(new Element(tag), { ownerDocument: document });
+      if (noWebgl) element.getContext = () => null;
+      return element;
+    },
     createElementNS: (_, tag) => document.createElement(tag),
     querySelector: (selector) => byId(selector.slice(1)),
   });
@@ -125,16 +131,23 @@ async function openPage({ failViewer = false } = {}) {
   let release;
   const start = new Promise((resolve) => { release = resolve; });
   const context = createContext({
-    document, Event, Blob, Response, TextDecoder, DecompressionStream,
+    document, Event, CustomEvent, Blob, Response, TextDecoder, AbortController,
+    DecompressionStream: noNativeGzip ? undefined : DecompressionStream,
+    ResizeObserver: class { observe() {} },
     performance: { now: () => now }, navigator: {}, screen: { width: 390, height: 844 },
     location: { hash: '', reload() {} }, matchMedia: () => ({ matches: true }),
     innerWidth: 390, innerHeight: 844, devicePixelRatio: 1,
     addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target),
     console: { log() {}, info() {}, warn() {}, error: (error) => errors.push(error) },
     requestAnimationFrame: (callback) => frames.push(callback),
-    setTimeout: timer, clearTimeout: (id) => tasks.delete(id),
+    setTimeout: (callback, delay, ...args) => timer(() => callback(...args), delay), clearTimeout: (id) => tasks.delete(id),
     setInterval: (callback, delay) => timer(callback, delay, delay), clearInterval: (id) => tasks.delete(id),
-    fetch: async (filename) => { loads.push(filename); return new Response(await readFile(new URL(filename, root))); },
+    fetch: async (filename) => {
+      loads.push(filename);
+      if (missingPack && filename === 'assets/fan-phone.pack') return new Response(null, { status: 404 });
+      const bytes = await readFile(new URL(filename, root));
+      return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } });
+    },
     createImageBitmap: async () => ({ width: 8, height: 8, close() {} }),
     MessageChannel: class { port1 = {}; port2 = { postMessage: () => queueMicrotask(() => this.port1.onmessage()) }; },
   });
@@ -163,9 +176,18 @@ async function openPage({ failViewer = false } = {}) {
   };
 }
 
-function assertFallback(page) {
+async function until(check, message, tick = () => {}) {
+  const deadline = Date.now() + 5000;
+  while (!check() && Date.now() < deadline) {
+    tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.ok(check(), message);
+}
+
+function assertFallback(page, reason) {
   assert.equal(page.byId('viewer-state').hidden, false);
-  assert.match(page.byId('viewer-status').textContent, /viewer stopped/i);
+  assert.match(page.byId('viewer-status').textContent, reason);
   assert.equal(page.byId('viewer-fallback').hidden, false);
   assert.equal(page.byId('viewer-fallback').querySelector('img')?.getAttribute('src'), '../references/soul-lantern-fan.webp');
   assert.equal(page.byId('attacks').hidden, true);
@@ -173,7 +195,7 @@ function assertFallback(page) {
 }
 
 test('the built shell waits, boots the viewer, and runs all seven real attack bindings', { timeout: 12_000 }, async () => {
-  const page = await openPage();
+  const page = await openPage({ noNativeGzip: true });
   page.advance(7999);
   assert.match(page.byId('viewer-status').textContent, /^Loading/);
   page.advance(1);
@@ -181,21 +203,20 @@ test('the built shell waits, boots the viewer, and runs all seven real attack bi
   page.release();
   await page.viewer;
   page.frame();
-  const { log, ui, sound } = page.context.__fan;
+  const { log, ui, sound, status } = page.context.__fan;
+  assert.equal(status.view, 'ready');
   assert.equal(page.byId('viewer-state').hidden, true);
   assert.equal(page.byId('attacks').hidden, false);
   assert.equal(page.byId('sound').disabled, false);
   assert.equal(log.fanBytes, (await readFile(new URL('assets/fan-phone.pack', root))).length);
   // The fox loads separately. Do not begin its attack until the packed data has arrived.
-  for (let i = 0; i < 300 && !log.foxLoaded; i++) await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.ok(log.foxLoaded, 'the fox finished loading');
+  await until(() => log.foxLoaded, 'the fox finished loading');
   assert.deepEqual(page.loads.filter((url) => url.endsWith('.pack')), ['assets/fan-phone.pack', 'assets/fox-phone.pack']);
   assert.deepEqual(page.buttons.map((button) => button.dataset.id), attacks);
   for (const id of attacks) {
     const button = page.byId('attacks').querySelector(`[data-id=${id}]`);
     button.click();
-    page.advance(70); // a first press on an unbuilt skill queues its setup on a short timer
-    assert.equal(ui.attack?.id, id);
+    await until(() => ui.attack?.id === id, `${id} started`, () => page.frame());
     assert.equal(button.getAttribute('aria-pressed'), 'true');
     assert.equal(sound.ctx, null, `audio was created before opt-in: ${id}`);
   }
@@ -208,8 +229,15 @@ test('the built shell waits, boots the viewer, and runs all seven real attack bi
   time.dispatchEvent(new Event('focus'));
   assert.equal(time.getAttribute('aria-valuetext'), '2 seconds');
   time.dispatchEvent(new Event('blur'));
+  assert.deepEqual(page.loads.filter((url) => url.endsWith('.m4a')), [], 'muted viewer should not download audio');
+  // This context has no audio device. The opt-in must show the genuine viewer status without hiding the 3D picture.
+  page.byId('sound').click();
+  assert.equal(status.sound, 'unavailable');
+  assert.match(page.byId('sound-status').textContent, /Sound is unavailable/);
+  assert.equal(page.byId('viewer-state').hidden, true);
   page.byId('c').dispatchEvent(new Event('webglcontextlost'));
-  assertFallback(page);
+  assert.equal(status.view, 'lost');
+  assertFallback(page, /graphics card stopped drawing/i);
   assert.deepEqual(page.errors, []);
 });
 
@@ -219,5 +247,22 @@ test('a rejected viewer import displays the cover rather than leaving the loadin
   await assert.rejects(page.viewer, /viewer module unavailable/);
   await flush();
   page.advance(9000);
-  assertFallback(page);
+  assertFallback(page, /viewer stopped/i);
+});
+
+test('no WebGL2 shows a reason and a cover without attempting to load the geometry', async () => {
+  const page = await openPage({ noWebgl: true });
+  page.release();
+  await until(() => page.context.__fan?.status.view === 'unsupported', 'the viewer detected unsupported WebGL2');
+  assertFallback(page, /needs WebGL 2/i);
+  assert.deepEqual(page.loads, []);
+});
+
+test('a missing pack displays the viewer’s build-in-place state', async () => {
+  const page = await openPage({ missingPack: true });
+  page.release();
+  await until(() => page.context.__fan?.status.step === 'build', 'the viewer is building the missing pack');
+  assert.match(page.byId('viewer-status').textContent, /Building the fan here/i);
+  assert.equal(page.byId('viewer-fallback').hidden, true);
+  assert.equal(page.byId('sound').disabled, true);
 });

@@ -95,27 +95,69 @@ test('desktop number keys select attacks; pause, resume, replay and reset work',
   await page.waitForFunction(() => window.__fan.ui.attack === null);
 }));
 
-test('short phone layouts leave the center clear and scroll all seven attacks into view', { timeout: 45_000 }, async () => {
-  for (const [width, height] of [[320, 568], [844, 390]]) {
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
+test('camera frames the fan above the actual attack rail at four screen sizes', { timeout: 105_000 }, async () => {
+  for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [844, 390]]) {
+    const phone = Math.min(width, height) < 600;
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
     try {
       const page = await context.newPage();
       await page.goto(`${server.origin}/soul-lantern-fan/`);
+      const errors = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
       const rail = page.getByRole('group', { name: 'Attacks' });
       await rail.waitFor();
-      const box = await rail.boundingBox();
-      assert.ok(box.y > height * 0.55, `${width}x${height}: the attack rail obscures the scene center`);
-      assert.equal(await rail.evaluate((element) => element.scrollWidth > element.clientWidth), true);
+      await page.waitForFunction(() => {
+        const fan = window.__fan;
+        const bounds = document.getElementById('attacks').getBoundingClientRect();
+        return fan.log.foxBytes > 0 && fan.stage.camera.view?.enabled
+          && Math.abs(fan.stage.camera.view.fullHeight - (bounds.top - 8)) < 1;
+      });
       if (process.env.EVIDENCE) {
         await page.screenshot({ path: path.join(process.env.EVIDENCE, `fan-${width}x${height}.png`) });
       }
 
-      const last = rail.getByRole('button', { name: 'Seal of the Hundred Talismans' });
-      await last.scrollIntoViewIfNeeded();
-      assert.ok(await rail.evaluate((element) => element.scrollLeft) > 0, 'the last attack is reachable by scrolling');
-      await last.tap();
-      await started(page, 'seal');
-      assert.equal(await last.getAttribute('aria-pressed'), 'true');
+      const frames = await page.evaluate(() => {
+        const fan = window.__fan, camera = fan.stage.camera;
+        const railTop = document.getElementById('attacks').getBoundingClientRect().top;
+        const point = new fan.THREE.Vector3();
+        function sample(matrix) {
+          point.set(0, .75, 0).applyMatrix4(matrix).project(camera);
+          return {
+            y: (1 - point.y) / 2 * innerHeight,
+            frame: camera.view?.enabled ? camera.view.fullHeight : null,
+          };
+        }
+        fan.player.jump(null, 0);
+        fan.player.step(0);
+        const samples = [['rest', [sample(new fan.THREE.Matrix4())]]];
+        for (const attack of fan.ATTACKS) {
+          const results = [];
+          for (let seconds = 0; seconds < fan.length(attack); seconds += 0.25) {
+            fan.show(attack, seconds);
+            results.push(sample(fan.poseOf(attack.id, seconds).m));
+          }
+          samples.push([attack.id, results]);
+        }
+        return { railTop, samples };
+      });
+      assert.deepEqual(frames.samples.map(([id]) => id), ['rest', ...attacks.map(([id]) => id)]);
+      for (const [id, samples] of frames.samples) {
+        const label = `${width}x${height} ${id}`;
+        assert.ok(samples.every(({ frame }) => Math.abs(frame - (frames.railTop - 8)) < 1), `${label}: camera offset does not follow the attack rail`);
+        assert.ok(samples.every(({ y }) => y > 0 && y < frames.railTop), `${label}: the fan center left the area above the attack rail (${Math.min(...samples.map(({ y }) => y)).toFixed(1)} to ${Math.max(...samples.map(({ y }) => y)).toFixed(1)} vs rail ${frames.railTop.toFixed(1)})`);
+      }
+
+      if (height <= 568) {
+        assert.equal(await rail.evaluate((element) => element.scrollWidth > element.clientWidth), true);
+        const last = rail.getByRole('button', { name: 'Seal of the Hundred Talismans' });
+        await last.scrollIntoViewIfNeeded();
+        assert.ok(await rail.evaluate((element) => element.scrollLeft) > 0, 'the last attack is reachable by scrolling');
+        await last.tap();
+        await started(page, 'seal');
+        assert.equal(await last.getAttribute('aria-pressed'), 'true');
+      }
+      assert.deepEqual(errors, [], `${width}x${height}`);
     } finally { await context.close(); }
   }
 });

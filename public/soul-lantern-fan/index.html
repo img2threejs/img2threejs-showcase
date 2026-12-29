@@ -15,7 +15,7 @@
   <div id="stage"><canvas id="c" role="img" aria-label="Nine Soul Lanterns war fan in 3D"></canvas></div>
   <nav class="toolbar" aria-label="Viewer">
     <a class="control back" href="../">All showcases</a>
-    <button class="control icon" id="sound" type="button" title="Sound" aria-label="Sound" aria-pressed="false" disabled>
+    <button class="control icon" id="sound" type="button" title="Sound" aria-label="Sound" aria-describedby="sound-status" aria-pressed="false" disabled>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6m2.4-8.6a7.8 7.8 0 0 1 0 11.2"/><path class="off" d="m15.5 9.5 5 5m0-5-5 5"/></svg>
     </button>
     <button class="control icon" id="fullscreen" type="button" title="Fullscreen" aria-label="Fullscreen" aria-pressed="false" hidden>
@@ -57,9 +57,10 @@
     </div>
     <div class="viewer-note">
       <span class="input-hint"><span class="mouse-hint">Drag to orbit · Scroll to zoom</span><span class="touch-hint">Drag to orbit · Pinch to zoom</span></span>
+      <span id="sound-status" role="status"></span>
       <a href="credits.txt">Credits</a>
     </div>
-    <p class="visually-hidden" id="skill-status" role="status"></p>
+    <p class="visually-hidden" id="name" role="status"></p>
     <p class="visually-hidden" id="fullscreen-status" role="status"></p>
   </div>
 </main>

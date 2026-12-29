@@ -11,7 +11,7 @@ const page = new URL('soul-lantern-fan/', publicDir);
 const cover = new URL('references/soul-lantern-fan.webp', publicDir);
 const packs = ['fan', 'fox'].flatMap((kind) => ['desktop', 'phone'].map((tier) => `assets/${kind}-${tier}.pack`));
 const sounds = ['ambience', 'awakening', 'cuts', 'cyclone', 'judgment', 'lilies', 'phantoms', 'seal'].map((id) => `sounds/${id}.m4a`);
-const files = ['index.html', 'showcase.js', 'showcase.css', 'viewer.js', 'credits.txt', 'three-license.txt', 'vfx-license.txt', ...packs, ...sounds];
+const files = ['index.html', 'showcase.js', 'showcase.css', 'viewer.js', 'credits.txt', 'licenses.txt', ...packs, ...sounds];
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 
 async function walk(url, prefix = '') {
@@ -43,6 +43,8 @@ test('only the published files are shipped, and every one loads from the showcas
 
 test('all eight mixes have complete recording credits; every packed texture has a credit and valid image data', async () => {
   const credits = await readFile(new URL('credits.txt', page), 'utf8');
+  const licenses = await readFile(new URL('licenses.txt', page), 'utf8');
+  assert.match(licenses, /three\.js[\s\S]+MIT License[\s\S]+fflate[\s\S]+Copyright[\s\S]+Apache License/);
   const entries = [...credits.matchAll(/^".+" by .+\n  https:\/\/freesound\.org\/people\/[^/]+\/sounds\/(\d+)\/\n  CC0 1\.0, used in: (.+)$/gm)];
   const ids = entries.map((entry) => entry[1]).sort();
   // Web mix recording IDs, sorted and joined with commas; excludes recordings used only in the film.

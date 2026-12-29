@@ -2,7 +2,7 @@ Nine Soul Lanterns — credits and licenses
 
 Scene and textures
   The fan, fox and stage use original geometry, shaders and procedural textures.
-  The four geometry packs carry these textures in phone and desktop resolutions:
+  The geometry packs carry these textures in phone and desktop resolutions:
   fan.silk.map: Red silk colour
   fan.silk.orm: Silk roughness and weave
   fan.mask: Porcelain fox mask paint
@@ -16,8 +16,7 @@ Scene and textures
   Other surface details and effects are drawn procedurally at runtime.
 
 Software
-  Three.js and OrbitControls — MIT, see three-license.txt.
-  img2threejs VFX wind and particles — Apache 2.0, see vfx-license.txt.
+  Three.js and OrbitControls (MIT), fflate (MIT), and img2threejs VFX (Apache 2.0): see licenses.txt.
 
 Sound of the Nine Soul Lanterns
 

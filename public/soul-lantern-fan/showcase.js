@@ -2,31 +2,54 @@ const $ = (selector) => document.querySelector(selector);
 const state = $('#viewer-state');
 const status = $('#viewer-status');
 const fallback = $('#viewer-fallback');
+const sound = $('#sound');
+const soundStatus = $('#sound-status');
+const messages = {
+  unsupported: 'This browser needs WebGL 2 to show the fan. Turn on hardware acceleration or try another browser.',
+  failed: 'The 3D viewer stopped. Retry or return to the showcases.',
+  lost: 'The graphics card stopped drawing. Retry to restore the 3D viewer.',
+};
+const soundMessages = {
+  loading: 'Loading sound…',
+  unavailable: 'Sound is unavailable.',
+  missing: 'Sound is unavailable for this attack.',
+  blocked: 'The browser blocked sound.',
+};
 
+let slow = false;
 const loadNotice = setTimeout(() => {
-  status.textContent = 'Still preparing the 3D scene. This may take a moment.';
+  slow = true;
+  renderStatus(window.__fan?.status ?? { view: 'loading' });
 }, 8000);
 
-function showFallback() {
+function renderStatus(fan) {
   if (!fallback.hidden) return;
+  if (fan.view === 'loading') {
+    const text = fan.step === 'build'
+      ? 'The scene files didn’t load. Building the fan here may take a moment…'
+      : slow ? 'Still preparing the 3D scene. This may take a moment.'
+        : 'Loading Nine Soul Lanterns in 3D…' + (fan.progress > 0 && fan.progress < 1 ? ` ${Math.round(fan.progress * 100)}%` : '');
+    if (status.textContent !== text) status.textContent = text;
+    return;
+  }
+
   clearTimeout(loadNotice);
+  const ready = fan.view === 'ready';
+  state.hidden = ready;
+  $('#attacks').hidden = $('#transport').hidden = !ready;
+  sound.disabled = !ready;
+  const audio = ready ? soundMessages[fan.sound] ?? '' : '';
+  if (soundStatus.textContent !== audio) soundStatus.textContent = audio;
+  if (ready) return;
+
   document.body.classList.add('failed');
-  status.textContent = 'The 3D viewer stopped. Retry or return to the showcases.';
-  $('#attacks').hidden = $('#transport').hidden = true;
-  $('#sound').disabled = true;
+  status.textContent = messages[fan.view];
   fallback.prepend($('#fallback-picture').content.cloneNode(true));
-  state.hidden = fallback.hidden = false;
+  fallback.hidden = false;
 }
 
 $('#retry').addEventListener('click', () => location.reload());
-$('#c').addEventListener('webglcontextlost', showFallback);
-document.addEventListener('fan-ready', () => {
-  if (!fallback.hidden) return;
-  clearTimeout(loadNotice);
-  state.hidden = true;
-  $('#attacks').hidden = $('#transport').hidden = false;
-  $('#sound').disabled = false;
-}, { once: true });
+document.addEventListener('fan-status', (event) => renderStatus(event.detail));
 
 const fold = $('#fold');
 fold.addEventListener('input', () => {
@@ -70,7 +93,9 @@ if (document.fullscreenEnabled && document.documentElement.requestFullscreen && 
   });
 }
 
-import('./viewer.js').catch((error) => {
+import('./viewer.js').then(() => {
+  if (window.__fan?.status) renderStatus(window.__fan.status);
+}).catch((error) => {
   console.error(error);
-  showFallback();
+  renderStatus({ view: 'failed' });
 });
