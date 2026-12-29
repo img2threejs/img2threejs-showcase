@@ -89,6 +89,9 @@ html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
   #attacks { position: fixed; inset: auto var(--gutter-right) max(14px, env(safe-area-inset-bottom)) auto; width: min(25vw, 240px); grid-template-columns: 1fr; margin: 0 }
 }
 @media (max-width: 420px) and (max-height: 640px), (min-aspect-ratio: 6/5) and (max-height: 460px) {
+  #viewer-state { top: max(100px, calc(env(safe-area-inset-top) + 98px)) }
+  #viewer-state p, #viewer-fallback img { margin-bottom: 8px }
+  #viewer-fallback img { max-height: 16vh }
   .intro p { display: none }
   .action-dock { text-align: center }
   #attacks {

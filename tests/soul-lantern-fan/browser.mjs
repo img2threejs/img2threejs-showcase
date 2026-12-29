@@ -95,8 +95,8 @@ test('desktop number keys select attacks; pause, resume, replay and reset work',
   await page.waitForFunction(() => window.__fan.ui.attack === null);
 }));
 
-test('camera keeps the fan and spirit fox visible with the actual controls at six sizes', { timeout: 240_000 }, async () => {
-  for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [568, 320], [600, 360], [844, 390]]) {
+test('camera keeps the fan and spirit fox visible with the actual controls at seven sizes', { timeout: 270_000 }, async () => {
+  for (const [width, height] of [[1280, 720], [1920, 1080], [390, 844], [320, 568], [568, 320], [600, 360], [844, 390]]) {
     const phone = Math.min(width, height) < 600;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
     try {
@@ -118,16 +118,19 @@ test('camera keeps the fan and spirit fox visible with the actual controls at si
           assert.equal(await button.getAttribute('aria-pressed'), 'true');
           await press(page.getByRole('button', { name: 'Pause', exact: true }));
         }
-        const frames = await page.evaluate((id) => {
+        const desktop = !phone;
+        const frames = await page.evaluate(({ id, desktop }) => {
           const fan = window.__fan, { player, stage: { camera } } = fan;
           const attack = fan.ui.attack;
-          const { top } = document.getElementById('attacks').getBoundingClientRect();
+          const rail = document.getElementById('attacks').getBoundingClientRect();
           const point = new fan.THREE.Vector3();
           const failures = [];
           const project = () => {
             point.project(camera);
-            return Math.abs(point.x) < 1 && Math.abs(point.z) < 1
-              && point.y < 1 && (1 - point.y) / 2 * innerHeight < top;
+            if (Math.abs(point.x) >= 1 || Math.abs(point.y) >= 1 || Math.abs(point.z) >= 1) return false;
+            const x = (1 + point.x) / 2 * innerWidth;
+            const y = (1 - point.y) / 2 * innerHeight;
+            return y < rail.top || (desktop && x < rail.left);
           };
           const frameHeight = camera.view?.enabled ? camera.view.fullHeight : null;
           const end = attack ? fan.length(attack) : .1;
@@ -139,7 +142,18 @@ test('camera keeps the fan and spirit fox visible with the actual controls at si
             samples++;
             if (id) point.set(0, .75, 0).applyMatrix4(fan.poseOf(id, t).m);
             else point.set(0, .75, 0);
-            if (!project()) failures.push(`${t.toFixed(2)} fan (${point.x.toFixed(2)}, ${point.y.toFixed(2)}, ${point.z.toFixed(2)})`);
+            if (!project()) {
+              const marker = `${t.toFixed(2)} fan (${point.x.toFixed(2)}, ${point.y.toFixed(2)}, ${point.z.toFixed(2)})`;
+              let visible = 0;
+              // A full-size desktop swing can throw the center past a canvas edge. Its rim must still be visible.
+              if (desktop && id && (Math.abs(point.x) >= 1 || Math.abs(point.y) >= 1)) {
+                for (let i = 0; i <= 16; i++) {
+                  fan.fan.edgePoint(i / 16, point);
+                  if (project()) visible++;
+                }
+              }
+              if (visible < 4) failures.push(marker);
+            }
             const fox = id && fan.foxPose(id, t);
             if (fox?.form > .5 && fox.burn < .3) {
               const head = fan.spirit().headAt;
@@ -155,11 +169,39 @@ test('camera keeps the fan and spirit fox visible with the actual controls at si
             player.jump(attack, foxFrames[Math.floor(foxFrames.length / 2)] ?? end * .43);
             player.step(0);
           }
-          return { top, frameHeight, samples, foxFrames: foxFrames.length, failures };
-        }, id);
+          let rest = null;
+          if (desktop && !id) {
+            // Project the open silk rim and all nine lanterns in the camera that actually drew the rest pose.
+            let left = 1, right = -1;
+            const include = () => {
+              point.project(camera);
+              left = Math.min(left, point.x);
+              right = Math.max(right, point.x);
+            };
+            for (let i = 0; i <= 128; i++) {
+              fan.fan.edgePoint(i / 128, point);
+              include();
+            }
+            for (let i = 0; i < 9; i++) {
+              fan.fan.flameWorld(i, point);
+              include();
+            }
+            point.set(0, .75, 0).project(camera);
+            rest = { width: (right - left) / 2, middle: (1 - point.y) / 2, left, right };
+          }
+          return { top: rail.top, frameHeight, rest, samples, foxFrames: foxFrames.length, failures };
+        }, { id, desktop });
         const label = `${width}x${height} ${name}`;
-        assert.ok(Math.abs(frames.frameHeight - (frames.top - 8)) < 1, `${label}: camera frame ${frames.frameHeight}px vs rail ${frames.top}px`);
-        assert.deepEqual(frames.failures, [], `${label}: subject outside the area above the attack rail`);
+        const expectedFrame = desktop ? height : frames.top - 8;
+        assert.ok(Math.abs(frames.frameHeight - expectedFrame) < 1, `${label}: camera frame ${frames.frameHeight}px vs ${expectedFrame}px`);
+        assert.deepEqual(frames.failures, [], `${label}: subject is out of frame or behind the attack controls`);
+        if (frames.rest) {
+          const { width: span, middle, left, right } = frames.rest;
+          const metrics = `span ${(span * 100).toFixed(1)}%, middle ${(middle * 100).toFixed(1)}% down`;
+          console.log(`${label}: ${metrics}`);
+          assert.ok(span >= .55 && left > -1 && right < 1, `${label}: expected an unclipped fan at least 55% wide; ${metrics}`);
+          assert.ok(middle >= .35 && middle <= .60, `${label}: expected center 35–60% down; ${metrics}`);
+        }
         if (id === 'judgment') assert.ok(frames.foxFrames > 0, `${label}: sampled the formed spirit fox before the close-up`);
         console.log(`${label}: ${frames.samples} samples, ${frames.foxFrames} clear-fox samples`);
         if (process.env.EVIDENCE) {
@@ -237,6 +279,58 @@ test('if the fox fails, Judgment says unavailable and the other controls still w
     await page.getByRole('button', { name: 'Crimson Cuts', exact: true }).tap();
     await started(page, 'cuts');
   } finally { releaseFox(); await context.close(); }
+});
+
+test('Retry is visible and works without scrolling on low screens after graphics failures', { timeout: 100_000 }, async () => {
+  for (const [width, height] of [[568, 320], [600, 360], [844, 390]]) {
+    for (const [mode, message] of [['unsupported', /needs WebGL 2/], ['lost', /graphics card stopped drawing/]]) {
+      const context = await browser.newContext({
+        viewport: { width, height }, hasTouch: true, isMobile: true,
+      });
+      try {
+        const page = await context.newPage();
+        if (mode === 'unsupported') {
+          await page.addInitScript(() => {
+            const native = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type, ...options) {
+              return type === 'webgl2' ? null : native.call(this, type, ...options);
+            };
+          });
+        }
+        await page.goto(`${server.origin}/soul-lantern-fan/`);
+        if (mode === 'lost') {
+          await page.getByRole('group', { name: 'Attacks' }).waitFor();
+          await page.evaluate(() => {
+            const gl = window.__fan.stage.renderer.getContext();
+            gl.getExtension('WEBGL_lose_context').loseContext();
+          });
+        }
+        const panel = page.getByRole('region', { name: 'Viewer status' });
+        await panel.getByRole('status').filter({ hasText: message }).waitFor();
+        await panel.getByRole('img').evaluate((image) => image.decode());
+        const retry = panel.getByRole('button', { name: 'Retry 3D' });
+        const layout = await retry.evaluate((button) => {
+          const region = button.closest('#viewer-state');
+          const clip = region.getBoundingClientRect();
+          const rect = button.getBoundingClientRect();
+          const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+          return {
+            x, y, buttonBottom: rect.bottom, panelBottom: clip.bottom, scrollTop: region.scrollTop,
+            visible: rect.top >= clip.top && rect.bottom <= Math.min(clip.bottom, innerHeight)
+              && button.contains(document.elementFromPoint(x, y)),
+          };
+        });
+        const label = `${width}x${height} ${mode}`;
+        assert.equal(layout.scrollTop, 0, label);
+        assert.ok(layout.visible, `${label}: Retry bottom ${layout.buttonBottom}px vs visible panel bottom ${layout.panelBottom}px`);
+        console.log(`${label}: Retry is fully visible at scroll 0 (${layout.buttonBottom.toFixed(0)}px / ${layout.panelBottom.toFixed(0)}px)`);
+        if (process.env.EVIDENCE) {
+          await page.screenshot({ path: path.join(process.env.EVIDENCE, `retry-${width}x${height}-${mode}.png`) });
+        }
+        await Promise.all([page.waitForEvent('framenavigated'), page.touchscreen.tap(layout.x, layout.y)]);
+      } finally { await context.close(); }
+    }
+  }
 });
 
 test('low narrow screens keep both control groups in one row at rest and during playback', { timeout: 60_000 }, async () => {
