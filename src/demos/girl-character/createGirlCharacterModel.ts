@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { decodeSurfaces, type DecodedSurface, type EncodedNode } from './surfaceCodec';
+import { unpackSurfaceStream } from '../warrior/surfaceStream';
 import { buildWalkRig, captureRest, poseAttachments, poseIdle, poseWalk, type RestPose, type WalkRig }
   from './walkRig';
 import { FIGURE_BOUNDS } from './measuredAnchors';
@@ -1674,14 +1675,12 @@ type GirlCharacterSurfaceData = {
   SURFACE_STREAM: string;
 };
 
-/**
- * Keep the three encoded levels in separate Vite chunks. High remains the default, while choosing
- * Medium or Low avoids downloading and parsing the 25.5 MB high-resolution stream altogether.
- */
-function loadGirlCharacterSurfaceData(): Promise<GirlCharacterSurfaceData> {
+/** Medium and Low never load the high-resolution chunk. High restores the original stream before decoding. */
+async function loadGirlCharacterSurfaceData(): Promise<GirlCharacterSurfaceData> {
   if (GIRL_CHARACTER_QUALITY === 'medium') return import('./surfaceDataMedium');
   if (GIRL_CHARACTER_QUALITY === 'low') return import('./surfaceDataLow');
-  return import('./surfaceData');
+  const { SURFACE_LEVEL, SURFACE_NODES, SURFACE_STREAM_GZIP } = await import('./surfaceData');
+  return { SURFACE_LEVEL, SURFACE_NODES, SURFACE_STREAM: await unpackSurfaceStream(SURFACE_STREAM_GZIP) };
 }
 
 /**
