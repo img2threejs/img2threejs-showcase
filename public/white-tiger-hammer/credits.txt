@@ -1,0 +1,52 @@
+White Tiger Warhammer
+Original procedural Three.js hammer, arena, tiger spirit, animation and effects. The cover is rendered from the scene. No private reference image is included.
+
+Three.js is distributed under the MIT license; see three-license.txt. It includes fflate by Arjun Barrett, also under the MIT license; see fflate-license.txt.
+
+Sound
+Mixed and edited from these recordings on Freesound, all released under Creative Commons 0 (https://creativecommons.org/publicdomain/zero/1.0/):
+- Angry tiger.wav by schots: https://freesound.org/people/schots/sounds/439280/
+- ANI - Champagne flute - Hard 1a by ani_music: https://freesound.org/people/ani_music/sounds/198388/
+- ANI - Wine Glass - Hard by ani_music: https://freesound.org/people/ani_music/sounds/198401/
+- ANI - Wine glass - Rubbing 1a by ani_music: https://freesound.org/people/ani_music/sounds/198403/
+- ANI Big Pipe Hit by ani_music: https://freesound.org/people/ani_music/sounds/244983/
+- bassy hit(anvil).aif by plamdi1: https://freesound.org/people/plamdi1/sounds/95055/
+- Big falling debris (crash) by xkeril: https://freesound.org/people/xkeril/sounds/703247/
+- Big Tesla coil sound cut.wav by follytowers: https://freesound.org/people/follytowers/sounds/362975/
+- BOOMING PUNCHY EXPLOSION - close, big SCHOEPS MK41.wav by misosound: https://freesound.org/people/misosound/sounds/251759/
+- Cannon Shot by qubodup: https://freesound.org/people/qubodup/sounds/187767/
+- chain by nettimato: https://freesound.org/people/nettimato/sounds/387240/
+- chains.wav by wjoojoo: https://freesound.org/people/wjoojoo/sounds/538637/
+- Clawing or Scratching at wood by Wigglesworth: https://freesound.org/people/Wigglesworth/sounds/830466/
+- Close lightning strike 2018 07 07 by csengeri: https://freesound.org/people/csengeri/sounds/434359/
+- Cracking Earthquake (cracking soil, cracking stone) by uagadugu: https://freesound.org/people/uagadugu/sounds/222521/
+- Deep Whoosh #6 by Kinoton: https://freesound.org/people/Kinoton/sounds/558826/
+- Earthquake in cave by Bertsz: https://freesound.org/people/Bertsz/sounds/524307/
+- Electricity by FlashTrauma: https://freesound.org/people/FlashTrauma/sounds/398274/
+- Explosion and Rubble/Debris by deleted_user_1887925: https://freesound.org/people/deleted_user_1887925/sounds/132929/
+- Fall debris (crash) by xkeril: https://freesound.org/people/xkeril/sounds/703248/
+- Foley_Impact_Metal_Long_Mono.wav by Nox_Sound: https://freesound.org/people/Nox_Sound/sounds/569555/
+- G43-05-Small Rockslide.wav by craigsmith: https://freesound.org/people/craigsmith/sounds/438684/
+- Hammer hitting an anvil by draftcraft: https://freesound.org/people/draftcraft/sounds/434339/
+- Heavy Metal Thud on Ground by 7of9Designs: https://freesound.org/people/7of9Designs/sounds/640204/
+- Heavy rain, splatty on stone.wav by SpliceSound: https://freesound.org/people/SpliceSound/sounds/338109/
+- Heavy Whoosh by SoundBiterSFX: https://freesound.org/people/SoundBiterSFX/sounds/730959/
+- Heavy Whoosh, Swoosh, Low, sfx, effect by FALL-E: https://freesound.org/people/FALL-E/sounds/697432/
+- high-voltage-discharge-1.wav by follytowers: https://freesound.org/people/follytowers/sounds/415960/
+- Howling Wind Ambience by DBlover: https://freesound.org/people/DBlover/sounds/405601/
+- impact-stone-heavy.wav by kasparsj: https://freesound.org/people/kasparsj/sounds/513694/
+- jacobs ladder from side.wav by parabolix: https://freesound.org/people/parabolix/sounds/449013/
+- Lightning Strike by Turrus: https://freesound.org/people/Turrus/sounds/242048/
+- Lightning_direct_hit-Rowy101.wav by Rowy101: https://freesound.org/people/Rowy101/sounds/186907/
+- Lion loud.mp3 by Bidone: https://freesound.org/people/Bidone/sounds/69570/
+- LION ROAR by Podcapocalipsis: https://freesound.org/people/Podcapocalipsis/sounds/559600/
+- low mid afar explosion 1.wav by Logicogonist: https://freesound.org/people/Logicogonist/sounds/264031/
+- rock slide.wav by 21100495: https://freesound.org/people/21100495/sounds/655368/
+- RockFall1b.wav by AlanCat: https://freesound.org/people/AlanCat/sounds/381645/
+- S33-29 Boulders fall down mountain and crash explosively.wav by craigsmith: https://freesound.org/people/craigsmith/sounds/675733/
+- Stone Slab Door Grinding - Heavy Rock Scrape (Mono) by NahuelMartinez: https://freesound.org/people/NahuelMartinez/sounds/844329/
+- SWSH_Swish Of Heavy Stick.Artificial 1_EM by newlocknew: https://freesound.org/people/newlocknew/sounds/794818/
+- Thunder strike by AyaDrevis: https://freesound.org/people/AyaDrevis/sounds/652690/
+- Thunder2 by Yoyodaman234: https://freesound.org/people/Yoyodaman234/sounds/267551/
+- two large cobblestone blocks by jobel0092: https://freesound.org/people/jobel0092/sounds/268055/
+- wind_howl2_stereo.wav by swiftoid: https://freesound.org/people/swiftoid/sounds/117611/
