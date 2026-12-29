@@ -36,7 +36,7 @@ test('only the published files are shipped, and every one loads from the showcas
       assert.ok(Buffer.from(await response.arrayBuffer()).equals(expected), file);
     }
     for (const file of ['index.html', 'viewer.js', 'showcase.js']) {
-      assert.doesNotMatch(await readFile(new URL(file, page), 'utf8'), /reference\.png|\.conductor|side[-_ ]by[-_ ]side|outline[-_ ]overlay/i, file);
+      assert.doesNotMatch(await readFile(new URL(file, page), 'utf8'), /reference\.png|\/(?:Users|home)\/|side[-_ ]by[-_ ]side|outline[-_ ]overlay/i, file);
     }
   } finally { await server.close(); }
 });
@@ -45,8 +45,8 @@ test('all eight mixes have complete recording credits; every packed texture has 
   const credits = await readFile(new URL('credits.txt', page), 'utf8');
   const entries = [...credits.matchAll(/^".+" by .+\n  https:\/\/freesound\.org\/people\/[^/]+\/sounds\/(\d+)\/\n  CC0 1\.0, used in: (.+)$/gm)];
   const ids = entries.map((entry) => entry[1]).sort();
-  // Source mix.py's recording IDs, sorted and joined with commas. Refresh when the underlying recordings change.
-  assert.equal(hash(ids.join(',')), '97e179db9ed2d87c3d024947a719ad28526f8e19592bf3b25eba6912c6c62734');
+  // Web mix recording IDs, sorted and joined with commas; excludes recordings used only in the film.
+  assert.equal(hash(ids.join(',')), 'ce6067d2b556cc5cb52d0c99636cfb9f67c951cce97b1708bbc0f81786cb9741');
   const mixes = new Set(entries.flatMap((entry) => entry[2].split(', ')));
   for (const sound of sounds) {
     assert.ok(mixes.has(sound.slice('sounds/'.length, -'.m4a'.length)), sound);

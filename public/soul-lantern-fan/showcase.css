@@ -86,10 +86,28 @@ html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
   .transport { margin-inline-start: 0 }
   #attacks { position: fixed; inset: auto var(--gutter-right) max(14px, env(safe-area-inset-bottom)) auto; width: min(25vw, 240px); grid-template-columns: 1fr; margin: 0 }
 }
+@media (max-width: 420px) and (max-height: 640px), (min-aspect-ratio: 6/5) and (max-height: 460px) {
+  .action-dock { text-align: center }
+  #attacks {
+    position: static;
+    display: flex;
+    width: auto;
+    max-width: none;
+    margin: 0 auto 4px;
+    padding: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    pointer-events: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rim) var(--ink);
+  }
+  #attacks button { flex: 0 0 auto; white-space: nowrap }
+  .transport { margin-inline: auto }
+}
 @media (min-aspect-ratio: 6/5) and (max-height: 460px) {
   .intro p, .input-hint { display: none }
-  #attacks { width: min(47vw, 370px); grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .transport { max-width: 45vw; justify-content: flex-start }
+  .transport { display: inline-flex; vertical-align: middle }
+  .viewer-note { vertical-align: middle }
 }
 @media (max-width: 410px) {
   .control { padding-inline: 9px; font-size: 13px }

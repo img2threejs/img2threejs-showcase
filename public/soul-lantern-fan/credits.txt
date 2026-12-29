@@ -22,12 +22,12 @@ Software
 Sound of the Nine Soul Lanterns
 
 Every sound is a recording published under Creative Commons 0 1.0 (public domain dedication).
-The licence was read on each source page on 2026-12-29. The mixes are made by tools/mix.py; the only code-made part is the reverb.
+The licence was read on each source page on 2026-12-29. The mixes use recorded sounds and added reverb.
 Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "RAH_Flapping_Fabric_1.flac" by _earthbound_
   https://freesound.org/people/_earthbound_/sounds/57278/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "normal paint strokes_1-2.aif" by acrober
   https://freesound.org/people/acrober/sounds/86113/
@@ -47,7 +47,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Bell at Daitokuji temple,kyoto.wav" by nahmandub
   https://freesound.org/people/nahmandub/sounds/131348/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience
 
 "KleAudio_CrackingBone2_msST.wav" by kleanthism
   https://freesound.org/people/kleanthism/sounds/145363/
@@ -75,7 +75,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Bonfire Being Lit" by samararaine
   https://freesound.org/people/samararaine/sounds/186374/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, lilies, ambience, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, lilies, ambience
 
 "big wooden door open close.wav by Denis Chapon" by Denis%20Chapon
   https://freesound.org/people/Denis%20Chapon/sounds/191814/
@@ -187,7 +187,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Strong Wind Recorded with Soundfield Microphone Manchester 2" by keirofinch
   https://freesound.org/people/keirofinch/sounds/376534/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "13GBernardD_papir.wav" by 13GPanska_Bernard_David
   https://freesound.org/people/13GPanska_Bernard_David/sounds/376838/
@@ -219,7 +219,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Combust.wav" by GrimGrum
   https://freesound.org/people/GrimGrum/sounds/412558/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, lilies, ambience, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, lilies, ambience
 
 "Water_Spashing_One_Shot.wav" by IPaddeh
   https://freesound.org/people/IPaddeh/sounds/422872/
@@ -251,7 +251,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "ratchet pulley winch pull metal plastic junk slide rattle.flac" by kyles
   https://freesound.org/people/kyles/sounds/454148/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "Opening the sarcophagus" by Breviceps
   https://freesound.org/people/Breviceps/sounds/457529/
@@ -287,7 +287,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "taiko.wav" by Anuj_Shrestha1
   https://freesound.org/people/Anuj_Shrestha1/sounds/486140/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "Gong Brilliant Paiste 32"" by JensZygar
   https://freesound.org/people/JensZygar/sounds/486629/
@@ -303,7 +303,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Alfaia Hit" by Sassaby
   https://freesound.org/people/Sassaby/sounds/509528/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "Paper Petals ASMR 02.wav" by vero.marengere
   https://freesound.org/people/vero.marengere/sounds/513405/
@@ -351,7 +351,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Small Bell" by NachtmahrTV
   https://freesound.org/people/NachtmahrTV/sounds/553214/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience
 
 "Fox scream in the forest" by nielstii
   https://freesound.org/people/nielstii/sounds/554308/
@@ -359,7 +359,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "JM_NATURAL ELEMENTS_Wind 01 - Tornado - Inside a metalic squeaking building.wav" by Julien_Matthey
   https://freesound.org/people/Julien_Matthey/sounds/557188/
-  CC0 1.0, used in: cyclone, ambience, film
+  CC0 1.0, used in: cyclone, ambience
 
 "Bricks/Stones/Rocks/Gravel Falling" by iwanPlays
   https://freesound.org/people/iwanPlays/sounds/567249/
@@ -415,7 +415,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Iron Tools" by LaurenPonder
   https://freesound.org/people/LaurenPonder/sounds/635702/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "chain light solid rattle various rough and soft SM leash3.flac" by kyles
   https://freesound.org/people/kyles/sounds/637356/
@@ -471,7 +471,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "JH Big Tom 2 (F 1.5 sec).wav" by Johnnie_Holiday
   https://freesound.org/people/Johnnie_Holiday/sounds/687924/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "Bag of rubble impact" by Sadiquecat
   https://freesound.org/people/Sadiquecat/sounds/691985/
@@ -488,10 +488,6 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 "tiger, roar, growl, wild" by FALL-E
   https://freesound.org/people/FALL-E/sounds/696476/
   CC0 1.0, used in: judgment
-
-"Long Player - Singing Bowls Ensemble.wav" by Headphaze
-  https://freesound.org/people/Headphaze/sounds/697041/
-  CC0 1.0, used in: film
 
 "Big falling debris (crash)" by xkeril
   https://freesound.org/people/xkeril/sounds/703247/
@@ -539,11 +535,11 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Whipping T-shirt" by Sadiquecat
   https://freesound.org/people/Sadiquecat/sounds/742810/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "LEQUE BATENDO" by augustagui
   https://freesound.org/people/augustagui/sounds/743226/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
 
 "Stone Sliding" by qubodup
   https://freesound.org/people/qubodup/sounds/743262/
@@ -551,7 +547,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Glass Ping" by tix99
   https://freesound.org/people/tix99/sounds/745014/
-  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience, film
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience
 
 "DSGNImpt_Deep Cinematic Impact 1_ZAZZ" by zazz.sound.design
   https://freesound.org/people/zazz.sound.design/sounds/754420/
@@ -647,7 +643,7 @@ Licence text: https://creativecommons.org/publicdomain/zero/1.0/
 
 "Whoosh Deep Heavy" by Qvantor
   https://freesound.org/people/Qvantor/sounds/877977/
-  CC0 1.0, used in: awakening, cyclone, judgment, film
+  CC0 1.0, used in: awakening, cyclone, judgment
 
 "Heavy Slam Impact" by Qvantor
   https://freesound.org/people/Qvantor/sounds/879268/

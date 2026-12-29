@@ -94,3 +94,28 @@ test('desktop number keys select attacks; pause, resume, replay and reset work',
   await page.getByRole('button', { name: 'Reset view' }).click();
   await page.waitForFunction(() => window.__fan.ui.attack === null);
 }));
+
+test('short phone layouts leave the center clear and scroll all seven attacks into view', { timeout: 45_000 }, async () => {
+  for (const [width, height] of [[320, 568], [844, 390]]) {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/soul-lantern-fan/`);
+      const rail = page.getByRole('group', { name: 'Attacks' });
+      await rail.waitFor();
+      const box = await rail.boundingBox();
+      assert.ok(box.y > height * 0.55, `${width}x${height}: the attack rail obscures the scene center`);
+      assert.equal(await rail.evaluate((element) => element.scrollWidth > element.clientWidth), true);
+      if (process.env.EVIDENCE) {
+        await page.screenshot({ path: path.join(process.env.EVIDENCE, `fan-${width}x${height}.png`) });
+      }
+
+      const last = rail.getByRole('button', { name: 'Seal of the Hundred Talismans' });
+      await last.scrollIntoViewIfNeeded();
+      assert.ok(await rail.evaluate((element) => element.scrollLeft) > 0, 'the last attack is reachable by scrolling');
+      await last.tap();
+      await started(page, 'seal');
+      assert.equal(await last.getAttribute('aria-pressed'), 'true');
+    } finally { await context.close(); }
+  }
+});

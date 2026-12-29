@@ -43,7 +43,7 @@
     "test:skybound": "tsx --test tests/skybound-adventure/simulation.test.ts",
     "build:demos-json": "node --import tsx scripts/demos-json.mjs dist/demos.json",
     "test:raven-scythe": "node --test tests/raven-scythe/viewer.test.mjs",
-    "test:soul-lantern-fan": "node --test tests/soul-lantern-fan/viewer.test.mjs",
+    "test:soul-lantern-fan": "node --experimental-vm-modules --test tests/soul-lantern-fan/viewer.test.mjs tests/soul-lantern-fan/runtime.test.mjs",
     "test:soul-lantern-fan:browser": "node --test tests/soul-lantern-fan/browser.mjs",
     "test:demos-json": "node --import tsx --test scripts/demos-json.test.mjs"
   },

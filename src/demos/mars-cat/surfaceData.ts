@@ -8,6 +8,7 @@ import type { EncodedNode } from './surfaceCodec';
  *
  *     node scripts/encode_surfaces.mjs default
  *     node scripts/emit_surface_module.mjs default
+ *     node scripts/pack-warrior-surfaces.mjs src/demos/mars-cat/surfaceData.ts src/demos/mars-cat/surfaceData.ts
  *
  * Measured, on the level shipped here:
  *
