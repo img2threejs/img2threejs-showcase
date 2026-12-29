@@ -204,6 +204,41 @@ test('a queued Judgment shows loading; its missing mix does not silence another 
   } finally { releaseFox(); await context.close(); }
 });
 
+test('if the fox fails, Judgment says unavailable and the other controls still work', { timeout: 75_000 }, async () => {
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true,
+  });
+  let releaseFox;
+  const fox = new Promise((resolve) => { releaseFox = resolve; });
+  try {
+    const page = await context.newPage();
+    await page.route('**/assets/fox-phone.pack', (route) => fox.then(() => route.continue()));
+    await page.goto(`${server.origin}/soul-lantern-fan/`, { waitUntil: 'domcontentloaded' });
+    const judgment = page.getByRole('button', { name: 'Nine Souls Judgment', exact: true });
+    await judgment.tap();
+    await judgment.getByText('Loading…', { exact: true }).waitFor();
+    await page.evaluate(() => {
+      const { prototype } = window.__fan.THREE.BufferGeometry;
+      const setAttribute = prototype.setAttribute;
+      prototype.setAttribute = function (key, attribute) {
+        if (key === 'mk') throw new Error('fox geometry unavailable');
+        return setAttribute.call(this, key, attribute);
+      };
+    });
+    releaseFox();
+    const unavailable = page.getByRole('button', { name: 'Nine Souls Judgment unavailable', exact: true });
+    await unavailable.waitFor();
+    assert.equal(await unavailable.isDisabled(), true);
+    assert.equal(await unavailable.getAttribute('aria-busy'), null);
+    await page.waitForFunction(() => window.__fan.log.warm, null, { timeout: 55_000 });
+    assert.equal(await page.locator('#attacks button:disabled').count(), 1);
+    await page.keyboard.press('4');
+    assert.equal(await page.evaluate(() => window.__fan.ui.attack), null);
+    await page.getByRole('button', { name: 'Crimson Cuts', exact: true }).tap();
+    await started(page, 'cuts');
+  } finally { releaseFox(); await context.close(); }
+});
+
 test('low narrow screens keep both control groups in one row at rest and during playback', { timeout: 60_000 }, async () => {
   for (const [width, height] of [[568, 320], [600, 360]]) {
     const context = await browser.newContext({

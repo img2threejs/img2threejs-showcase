@@ -275,6 +275,40 @@ test('Judgment shows loading on its own button while the fox is still downloadin
   assert.equal(judgment.getAttribute('aria-pressed'), 'true');
 });
 
+test('a failed fox build marks only Judgment unavailable; other controls still play', { timeout: 12_000 }, async () => {
+  const page = await openPage({ holdFox: true });
+  page.release();
+  await page.viewer;
+  page.frame();
+  const { status, ui, THREE } = page.context.__fan;
+  const judgment = page.buttons.find((button) => button.dataset.id === 'judgment');
+  const setAttribute = THREE.BufferGeometry.prototype.setAttribute;
+  let attempts = 0;
+  THREE.BufferGeometry.prototype.setAttribute = function (key, attribute) {
+    if (key === 'mk') { attempts++; throw new Error('fox geometry unavailable'); }
+    return setAttribute.call(this, key, attribute);
+  };
+
+  judgment.click();
+  assert.equal(status.waiting, 'judgment');
+  page.releaseFox();
+  await until(() => judgment.disabled, 'failed fox build disables Judgment', () => page.frame());
+  assert.equal(status.view, 'ready');
+  assert.equal(status.waiting, null);
+  assert.equal(judgment.getAttribute('aria-busy'), null);
+  assert.ok(judgment.children.includes(' unavailable'));
+  assert.deepEqual(page.buttons.filter((button) => button.disabled), [judgment]);
+  assert.deepEqual(page.errors.map(({ message }) => message), ['fox geometry unavailable']);
+
+  const attemptsAfterFailure = attempts;
+  judgment.click();
+  page.buttons[0].click();
+  await until(() => ui.attack?.id === 'awakening', 'Lantern Awakening still starts');
+  page.frame();
+  assert.equal(status.view, 'ready');
+  assert.equal(attempts, attemptsAfterFailure, 'disabled Judgment does not retry geometry');
+});
+
 test('a rejected viewer import displays the cover rather than leaving the loading state', async () => {
   const page = await openPage({ failViewer: true });
   page.release();
