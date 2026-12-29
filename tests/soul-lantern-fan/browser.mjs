@@ -161,3 +161,60 @@ test('camera frames the fan above the actual attack rail at four screen sizes', 
     } finally { await context.close(); }
   }
 });
+
+test('low narrow screens keep both control groups in one row at rest and during playback', { timeout: 60_000 }, async () => {
+  for (const [width, height] of [[568, 320], [600, 360]]) {
+    const context = await browser.newContext({
+      viewport: { width, height }, hasTouch: true, isMobile: true,
+    });
+    try {
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        window.AudioContext = window.webkitAudioContext = undefined;
+      });
+      await page.goto(`${server.origin}/soul-lantern-fan/`);
+      const rail = page.getByRole('group', { name: 'Attacks' });
+      await rail.waitFor();
+      const checkRows = async (state) => {
+        const layout = await page.evaluate(() => {
+          const rail = document.getElementById('attacks'), bar = document.getElementById('transport');
+          const sliders = [...bar.querySelectorAll('label')];
+          const slider = sliders.find((item) => item.getBoundingClientRect().height > 0);
+          const buttons = [...bar.querySelectorAll('button')];
+          const middle = (element) => {
+            const { top, height } = element.getBoundingClientRect();
+            return top + height / 2;
+          };
+          return {
+            free: rail.getBoundingClientRect().top / innerHeight,
+            attackRows: new Set([...rail.children].map((button) => middle(button))).size,
+            scrolls: rail.scrollWidth > rail.clientWidth,
+            transportRows: new Set([slider, ...buttons].map(middle)).size,
+            transportFits: bar.scrollWidth <= bar.clientWidth,
+          };
+        });
+        const label = `${width}x${height} ${state}`;
+        assert.ok(layout.free >= 0.63, `${label}: only ${(layout.free * 100).toFixed(1)}% is above the buttons`);
+        assert.equal(layout.attackRows, 1, label);
+        assert.equal(layout.scrolls, true, label);
+        assert.equal(layout.transportRows, 1, label);
+        assert.equal(layout.transportFits, true, label);
+        console.log(`${label}: ${(layout.free * 100).toFixed(1)}% above the two control rows`);
+        if (process.env.EVIDENCE) await page.screenshot({ path: path.join(process.env.EVIDENCE, `fan-${width}x${height}-${state}.png`) });
+      };
+      await checkRows('rest');
+      const last = rail.getByRole('button', { name: 'Seal of the Hundred Talismans' });
+      await last.scrollIntoViewIfNeeded();
+      assert.ok(await rail.evaluate((element) => element.scrollLeft) > 0);
+      await last.tap();
+      await started(page, 'seal');
+      await checkRows('attack');
+      await page.getByRole('button', { name: 'Sound' }).tap();
+      const notice = page.getByText('Sound is unavailable.', { exact: true });
+      await notice.waitFor();
+      const box = await notice.boundingBox();
+      assert.ok(box.x > 125 && box.x + box.width < width - 110, `${width}x${height}: sound notice overlaps the toolbar`);
+      await checkRows('sound-unavailable');
+    } finally { await context.close(); }
+  }
+});

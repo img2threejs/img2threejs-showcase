@@ -108,8 +108,14 @@ html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
 }
 @media (min-aspect-ratio: 6/5) and (max-height: 460px) {
   .input-hint { display: none }
-  .transport { display: inline-flex; vertical-align: middle }
-  .viewer-note { vertical-align: middle }
+  .transport { display: inline-flex; flex-wrap: nowrap; vertical-align: middle }
+  .viewer-note { padding-inline: 6px; vertical-align: middle }
+  #sound-status {
+    position: fixed;
+    top: max(22px, calc(env(safe-area-inset-top) + 10px));
+    left: 50%;
+    transform: translateX(-50%);
+  }
 }
 @media (max-width: 410px) {
   .control { padding-inline: 9px; font-size: 13px }
