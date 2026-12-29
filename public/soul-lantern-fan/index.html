@@ -36,7 +36,7 @@
     </div>
     <noscript><style>#viewer-status { display: none }</style><p>Enable JavaScript to explore in 3D, or <a href="../references/soul-lantern-fan.webp">view a still of the fan</a>.</p></noscript>
   </section>
-  <div class="action-dock">
+  <div class="action-dock" id="action-dock">
     <div id="attacks" role="group" aria-label="Attacks" hidden>
       <button class="control" data-id="awakening" type="button" aria-keyshortcuts="1"><kbd aria-hidden="true">1</kbd>Lantern Awakening</button>
       <button class="control" data-id="cuts" type="button" aria-keyshortcuts="2"><kbd aria-hidden="true">2</kbd>Crimson Cuts</button>
@@ -46,6 +46,7 @@
       <button class="control" data-id="phantoms" type="button" aria-keyshortcuts="6"><kbd aria-hidden="true">6</kbd>Nine Moon Phantoms</button>
       <button class="control" data-id="seal" type="button" aria-keyshortcuts="7"><kbd aria-hidden="true">7</kbd>Seal of the Hundred Talismans</button>
     </div>
+    <span id="attack-waiting" aria-hidden="true" hidden>Loading…</span>
     <div class="transport" id="transport" role="group" aria-label="Playback" hidden>
       <label id="foldl">Fold <input id="fold" type="range" min="0" max="1" step="0.01" value="1" aria-label="Fold the fan" aria-valuetext="Open"></label>
       <label id="clock"><span class="visually-hidden">Attack time in seconds</span><input id="time" type="range" min="0" max="6" step="0.01" value="0"></label>

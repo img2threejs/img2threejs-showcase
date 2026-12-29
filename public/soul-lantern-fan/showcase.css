@@ -46,6 +46,7 @@ html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
 .control:disabled { color: #bda99c; border-color: #674839; cursor: default }
 #attacks .control[aria-pressed="true"] { background: #651e26; border-color: var(--focus) }
 #attacks .control[aria-busy="true"] { border-style: dashed; cursor: progress }
+#attack-waiting { color: #ffce91; font-size: .85em; white-space: nowrap }
 .control kbd { color: #ebbf9b; font: inherit; font-variant-numeric: tabular-nums }
 .icon { width: 44px; padding: 0 }
 .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }

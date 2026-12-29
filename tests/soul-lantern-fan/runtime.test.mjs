@@ -17,6 +17,7 @@ class Element extends EventTarget {
     super();
     this.attributes = new Map(Object.entries(attributes));
     this.dataset = { id: attributes['data-id'] };
+    this.id = attributes.id;
     this.hidden = 'hidden' in attributes;
     this.disabled = 'disabled' in attributes;
     this.value = attributes.value ?? '';
@@ -36,7 +37,8 @@ class Element extends EventTarget {
   getAttribute(key) { return this.attributes.get(key) ?? null; }
   removeAttribute(key) { this.attributes.delete(key); }
   prepend(node) { this.children.unshift(node); }
-  getBoundingClientRect() { return { top: 560, height: 200 }; }
+  append(node) { this.children.push(node); }
+  getBoundingClientRect() { return { top: 560, bottom: 760, left: 0, right: 390, height: 200 }; }
   querySelector(selector) {
     const id = /^\[data-id=([\w-]+)\]$/.exec(selector)?.[1];
     return this.children.find((child) => id ? child.dataset.id === id : child.tag === selector) ?? null;
@@ -86,7 +88,7 @@ function webgl(canvas) {
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, key, value]) => [key, value ?? '']));
 
-async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = false, missingPack = false } = {}) {
+async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = false, missingPack = false, holdFox = false } = {}) {
   const html = await readFile(new URL('index.html', root), 'utf8');
   const ids = new Map();
   const buttons = [];
@@ -128,8 +130,9 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
       task.callback();
     }
   };
-  let release;
+  let release, releaseFox;
   const start = new Promise((resolve) => { release = resolve; });
+  const fox = holdFox && new Promise((resolve) => { releaseFox = resolve; });
   const context = createContext({
     document, Event, CustomEvent, Blob, Response, TextDecoder, AbortController,
     DecompressionStream: noNativeGzip ? undefined : DecompressionStream,
@@ -145,6 +148,7 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
     fetch: async (filename) => {
       loads.push(filename);
       if (missingPack && filename === 'assets/fan-phone.pack') return new Response(null, { status: 404 });
+      if (fox && filename === 'assets/fox-phone.pack') await fox;
       const bytes = await readFile(new URL(filename, root));
       return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } });
     },
@@ -171,7 +175,7 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
   await load(new URL('showcase.js', root));
   assert.ok(viewer, 'the shell must import the viewer');
   return {
-    byId, document, errors, loads, advance, viewer, release, context, buttons,
+    byId, document, errors, loads, advance, viewer, release, releaseFox, context, buttons,
     frame() { advance(17); for (const draw of frames.splice(0)) draw(now); },
   };
 }
@@ -239,6 +243,36 @@ test('the built shell waits, boots the viewer, and runs all seven real attack bi
   assert.equal(status.view, 'lost');
   assertFallback(page, /graphics card stopped drawing/i);
   assert.deepEqual(page.errors, []);
+});
+
+test('Judgment shows loading on its own button while the fox is still downloading', { timeout: 12_000 }, async () => {
+  const page = await openPage({ holdFox: true });
+  page.release();
+  await page.viewer;
+  page.frame();
+  const { status, ui } = page.context.__fan;
+  const judgment = page.buttons.find((button) => button.dataset.id === 'judgment');
+  const note = page.byId('attack-waiting');
+
+  judgment.click();
+  assert.equal(status.waiting, 'judgment');
+  assert.equal(ui.attack, null);
+  assert.equal(judgment.getAttribute('aria-busy'), 'true');
+  assert.equal(judgment.getAttribute('aria-describedby'), note.id);
+  assert.equal(note.hidden, false);
+  assert.ok(judgment.children.includes(note));
+
+  page.buttons[0].click();
+  assert.equal(status.waiting, null);
+  assert.equal(judgment.getAttribute('aria-busy'), null);
+  assert.equal(note.hidden, true);
+
+  judgment.click();
+  page.releaseFox();
+  await until(() => ui.attack?.id === 'judgment', 'Judgment starts when the fox is ready', () => page.frame());
+  assert.equal(status.waiting, null);
+  assert.equal(judgment.getAttribute('aria-busy'), null);
+  assert.equal(judgment.getAttribute('aria-pressed'), 'true');
 });
 
 test('a rejected viewer import displays the cover rather than leaving the loading state', async () => {

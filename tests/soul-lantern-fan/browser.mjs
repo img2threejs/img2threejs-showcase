@@ -1,5 +1,5 @@
 // Use an installed CloakBrowser package or set CLOAK_MODULE to its ESM entry.
-// EVIDENCE can be set to a directory for the two viewport captures.
+// EVIDENCE can be set to a directory for browser screenshots.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -95,8 +95,8 @@ test('desktop number keys select attacks; pause, resume, replay and reset work',
   await page.waitForFunction(() => window.__fan.ui.attack === null);
 }));
 
-test('camera frames the fan above the actual attack rail at four screen sizes', { timeout: 105_000 }, async () => {
-  for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [844, 390]]) {
+test('camera keeps the fan and spirit fox visible with the actual controls at six sizes', { timeout: 240_000 }, async () => {
+  for (const [width, height] of [[1280, 720], [390, 844], [320, 568], [568, 320], [600, 360], [844, 390]]) {
     const phone = Math.min(width, height) < 600;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
     try {
@@ -107,59 +107,101 @@ test('camera frames the fan above the actual attack rail at four screen sizes', 
       page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
       const rail = page.getByRole('group', { name: 'Attacks' });
       await rail.waitFor();
-      await page.waitForFunction(() => {
-        const fan = window.__fan;
-        const bounds = document.getElementById('attacks').getBoundingClientRect();
-        return fan.log.foxBytes > 0 && fan.stage.camera.view?.enabled
-          && Math.abs(fan.stage.camera.view.fullHeight - (bounds.top - 8)) < 1;
-      });
-      if (process.env.EVIDENCE) {
-        await page.screenshot({ path: path.join(process.env.EVIDENCE, `fan-${width}x${height}.png`) });
-      }
-
-      const frames = await page.evaluate(() => {
-        const fan = window.__fan, camera = fan.stage.camera;
-        const railTop = document.getElementById('attacks').getBoundingClientRect().top;
-        const point = new fan.THREE.Vector3();
-        function sample(matrix) {
-          point.set(0, .75, 0).applyMatrix4(matrix).project(camera);
-          return {
-            y: (1 - point.y) / 2 * innerHeight,
-            frame: camera.view?.enabled ? camera.view.fullHeight : null,
+      await page.waitForFunction(() => window.__fan.log.foxLoaded);
+      const reset = page.getByRole('button', { name: 'Reset view' });
+      const press = (button) => phone ? button.tap() : button.click();
+      for (const [id, name] of [[null, 'Rest'], ...attacks]) {
+        if (id) {
+          const button = rail.getByRole('button', { name, exact: true });
+          await press(button);
+          await started(page, id);
+          assert.equal(await button.getAttribute('aria-pressed'), 'true');
+          await press(page.getByRole('button', { name: 'Pause', exact: true }));
+        }
+        const frames = await page.evaluate((id) => {
+          const fan = window.__fan, { player, stage: { camera } } = fan;
+          const attack = fan.ui.attack;
+          const { top } = document.getElementById('attacks').getBoundingClientRect();
+          const point = new fan.THREE.Vector3();
+          const failures = [];
+          const project = () => {
+            point.project(camera);
+            return Math.abs(point.x) < 1 && Math.abs(point.z) < 1
+              && point.y < 1 && (1 - point.y) / 2 * innerHeight < top;
           };
-        }
-        fan.player.jump(null, 0);
-        fan.player.step(0);
-        const samples = [['rest', [sample(new fan.THREE.Matrix4())]]];
-        for (const attack of fan.ATTACKS) {
-          const results = [];
-          for (let seconds = 0; seconds < fan.length(attack); seconds += 0.25) {
-            fan.show(attack, seconds);
-            results.push(sample(fan.poseOf(attack.id, seconds).m));
+          const frameHeight = camera.view?.enabled ? camera.view.fullHeight : null;
+          const end = attack ? fan.length(attack) : .1;
+          const foxFrames = [];
+          let samples = 0, jaws = false;
+          for (let t = 0; t < end; t += .25) {
+            player.jump(attack, t);
+            player.step(0);
+            samples++;
+            if (id) point.set(0, .75, 0).applyMatrix4(fan.poseOf(id, t).m);
+            else point.set(0, .75, 0);
+            if (!project()) failures.push(`${t.toFixed(2)} fan (${point.x.toFixed(2)}, ${point.y.toFixed(2)}, ${point.z.toFixed(2)})`);
+            const fox = id && fan.foxPose(id, t);
+            if (fox?.form > .5 && fox.burn < .3) {
+              const head = fan.spirit().headAt;
+              jaws ||= camera.position.distanceTo(head) < 5;
+              if (!jaws) {
+                foxFrames.push(t);
+                point.copy(head);
+                if (!project()) failures.push(`${t.toFixed(2)} fox (${point.x.toFixed(2)}, ${point.y.toFixed(2)}, ${point.z.toFixed(2)})`);
+              }
+            }
           }
-          samples.push([attack.id, results]);
+          if (attack) {
+            player.jump(attack, foxFrames[Math.floor(foxFrames.length / 2)] ?? end * .43);
+            player.step(0);
+          }
+          return { top, frameHeight, samples, foxFrames: foxFrames.length, failures };
+        }, id);
+        const label = `${width}x${height} ${name}`;
+        assert.ok(Math.abs(frames.frameHeight - (frames.top - 8)) < 1, `${label}: camera frame ${frames.frameHeight}px vs rail ${frames.top}px`);
+        assert.deepEqual(frames.failures, [], `${label}: subject outside the area above the attack rail`);
+        if (id === 'judgment') assert.ok(frames.foxFrames > 0, `${label}: sampled the formed spirit fox before the close-up`);
+        console.log(`${label}: ${frames.samples} samples, ${frames.foxFrames} clear-fox samples`);
+        if (process.env.EVIDENCE) {
+          await page.screenshot({ path: path.join(process.env.EVIDENCE, `final-${width}x${height}-${id ?? 'rest'}.png`) });
         }
-        return { railTop, samples };
-      });
-      assert.deepEqual(frames.samples.map(([id]) => id), ['rest', ...attacks.map(([id]) => id)]);
-      for (const [id, samples] of frames.samples) {
-        const label = `${width}x${height} ${id}`;
-        assert.ok(samples.every(({ frame }) => Math.abs(frame - (frames.railTop - 8)) < 1), `${label}: camera offset does not follow the attack rail`);
-        assert.ok(samples.every(({ y }) => y > 0 && y < frames.railTop), `${label}: the fan center left the area above the attack rail (${Math.min(...samples.map(({ y }) => y)).toFixed(1)} to ${Math.max(...samples.map(({ y }) => y)).toFixed(1)} vs rail ${frames.railTop.toFixed(1)})`);
+        if (id) await press(reset);
       }
-
-      if (height <= 568) {
-        assert.equal(await rail.evaluate((element) => element.scrollWidth > element.clientWidth), true);
-        const last = rail.getByRole('button', { name: 'Seal of the Hundred Talismans' });
-        await last.scrollIntoViewIfNeeded();
-        assert.ok(await rail.evaluate((element) => element.scrollLeft) > 0, 'the last attack is reachable by scrolling');
-        await last.tap();
-        await started(page, 'seal');
-        assert.equal(await last.getAttribute('aria-pressed'), 'true');
-      }
+      if (height <= 568) assert.ok(await rail.evaluate((element) => element.scrollLeft) > 0, 'the last attack is reachable by scrolling');
       assert.deepEqual(errors, [], `${width}x${height}`);
     } finally { await context.close(); }
   }
+});
+
+test('a queued Judgment shows loading; its missing mix does not silence another attack', { timeout: 45_000 }, async () => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+  });
+  let releaseFox;
+  const fox = new Promise((resolve) => { releaseFox = resolve; });
+  try {
+    const page = await context.newPage();
+    await page.route('**/assets/fox-phone.pack', (route) => fox.then(() => route.continue()));
+    await page.route('**/sounds/judgment.m4a', (route) => route.abort());
+    await page.goto(`${server.origin}/soul-lantern-fan/`, { waitUntil: 'domcontentloaded' });
+    const judgment = page.getByRole('button', { name: 'Nine Souls Judgment', exact: true });
+    await judgment.tap();
+    await judgment.getByText('Loading…', { exact: true }).waitFor();
+    assert.equal(await judgment.getAttribute('aria-busy'), 'true');
+    assert.equal(await judgment.getAttribute('aria-pressed'), 'false');
+    await page.getByRole('button', { name: 'Sound' }).tap();
+    releaseFox();
+    await started(page, 'judgment');
+    await judgment.getByText('Loading…', { exact: true }).waitFor({ state: 'hidden' });
+    const missing = page.getByText('Sound is unavailable for this attack.', { exact: true });
+    await missing.waitFor();
+    assert.equal(await page.evaluate(() => window.__fan.status.sound), 'missing');
+
+    await page.getByRole('button', { name: 'Lantern Awakening', exact: true }).tap();
+    await started(page, 'awakening');
+    await missing.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => window.__fan.status.sound === 'ready' && window.__fan.sound.key === 'awakening');
+  } finally { releaseFox(); await context.close(); }
 });
 
 test('low narrow screens keep both control groups in one row at rest and during playback', { timeout: 60_000 }, async () => {

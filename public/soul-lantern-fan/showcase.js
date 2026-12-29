@@ -4,6 +4,9 @@ const status = $('#viewer-status');
 const fallback = $('#viewer-fallback');
 const sound = $('#sound');
 const soundStatus = $('#sound-status');
+const attackList = $('#attacks');
+const waitingNote = $('#attack-waiting');
+let waitingButton = null;
 const messages = {
   unsupported: 'This browser needs WebGL 2 to show the fan. Turn on hardware acceleration or try another browser.',
   failed: 'The 3D viewer stopped. Retry or return to the showcases.',
@@ -36,7 +39,21 @@ function renderStatus(fan) {
   clearTimeout(loadNotice);
   const ready = fan.view === 'ready';
   state.hidden = ready;
-  $('#attacks').hidden = $('#transport').hidden = !ready;
+  attackList.hidden = $('#transport').hidden = !ready;
+  const next = ready && fan.waiting ? attackList.querySelector(`[data-id=${fan.waiting}]`) : null;
+  if (next !== waitingButton) {
+    if (waitingButton) {
+      waitingButton.removeAttribute('aria-busy');
+      waitingButton.removeAttribute('aria-describedby');
+    }
+    waitingButton = next;
+    waitingNote.hidden = !next;
+    if (next) {
+      next.append(waitingNote);
+      next.setAttribute('aria-busy', 'true');
+      next.setAttribute('aria-describedby', waitingNote.id);
+    }
+  }
   sound.disabled = !ready;
   const audio = ready ? soundMessages[fan.sound] ?? '' : '';
   if (soundStatus.textContent !== audio) soundStatus.textContent = audio;
