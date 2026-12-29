@@ -46,7 +46,7 @@ test('all eight mixes have complete recording credits; every packed texture has 
   const entries = [...credits.matchAll(/^".+" by .+\n  https:\/\/freesound\.org\/people\/[^/]+\/sounds\/(\d+)\/\n  CC0 1\.0, used in: (.+)$/gm)];
   const ids = entries.map((entry) => entry[1]).sort();
   // Source mix.py's recording IDs, sorted and joined with commas. Refresh when the underlying recordings change.
-  assert.equal(hash(ids.join(',')), 'ce6067d2b556cc5cb52d0c99636cfb9f67c951cce97b1708bbc0f81786cb9741');
+  assert.equal(hash(ids.join(',')), '97e179db9ed2d87c3d024947a719ad28526f8e19592bf3b25eba6912c6c62734');
   const mixes = new Set(entries.flatMap((entry) => entry[2].split(', ')));
   for (const sound of sounds) {
     assert.ok(mixes.has(sound.slice('sounds/'.length, -'.m4a'.length)), sound);
