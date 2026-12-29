@@ -173,6 +173,23 @@ test('each button plays its skill and its sound; mute, leaving and a lost graphi
       { const seen = await over('requiem', 8, () => reset.click()), end = seen.findLastIndex(s => s.trench); assert.ok(seen[0].trench.wide > .3, 'the ground is open'); assert.ok(seen[end].trench.wide < .01 && seen[end].trench.healed > .99, 'it has closed, rim and all, before it is dropped'); }
     } finally { st.apply = apply; press('wheel'); await until(() => loud().some(s => s.buffer.name === 'wheel.m4a'), 'sound'); }
   });
+  await t.test('a late press does not throw or spin what the move is already tidying away', async () => {
+    const { st } = raven, { data, home, mesh } = st.targets, tick = ms => { clock += ms; frames.splice(0).forEach(f => f(clock)); };
+    // Each broken piece as drawn: its middle, its turn (three axes without their length), how much of it is left, and whether it lies on the ground.
+    const look = () => home.map((h, i) => { const m = data.slice(i * 16, i * 16 + 16), size = Math.hypot(m[0], m[1], m[2]); return mesh.visible && size > .02 && m[13] > -49 ? { at: [m[12], m[13], m[14]], axes: [0, 1, 2, 4, 5, 6, 8, 9, 10].map(k => m[k] / size), seen: m[13] + h.r / .62 * size > 0, lies: m[13] < h.r * .75 + .02 } : null; });
+    const turned = (a, b) => Math.acos(Math.max(-1, Math.min(1, (a.axes.reduce((n, v, k) => n + v * b.axes[k], 0) - 1) / 2))), aside = (a, b) => Math.hypot(b.at[0] - a.at[0], b.at[2] - a.at[2]);
+    const after = async (id, at, next, last) => { reset.click(); raven.still('wheel', 0); raven.go(); press(id); await play(at - last.reduce((a, b) => a + b, 0) / 1000); last.forEach(tick); const start = look(); let was = start, fast = 0, spin = 0, slid = 0, flew = 0; next();
+      for (let i = 0; i < 26; i++) { tick(1000 / 60); const now = look(); now.forEach((p, k) => { const a = was[k], b = start[k]; if (!p?.seen || !a || !b) return; fast = Math.max(fast, aside(a, p) * 60); spin = Math.max(spin, turned(a, p) * 60); if (b.lies) slid = Math.max(slid, aside(b, p)); else flew = Math.max(flew, aside(b, p)); }); was = now; } await wait(0);
+      return { fast, spin, slid, flew }; };
+    const even = Array(6).fill(1000 / 60), uneven = [65, 8, 27];
+    try {
+      // The limits lie just above what the moves really throw: 14.3 m/s sideways and 8.9 rad/s.
+      for (const [id, times] of [['storm', [5.3, 5.4, 5.5]], ['step', [5.1, 5.2, 5.367]]]) for (const at of times) for (const [pace, last] of [['even', even], ['uneven', uneven]]) for (const [to, next] of [['Reset', () => reset.click()], ...(at === times[1] && pace === 'even' ? [["Reaper's Wheel", () => press('wheel')]] : [])]) {
+        const r = await after(id, at, next, last), name = `${id} at ${at} s to ${to}, ${pace} steps: `; assert.ok(r.fast < 15, `${name}no piece shoots off (${r.fast.toFixed(1)} m/s)`); assert.ok(r.spin < 9.5, `${name}or whirls (${r.spin.toFixed(1)} rad/s)`); assert.ok(r.slid < .02, `${name}and what lies on the ground stays there (${r.slid.toFixed(2)} m)`); }
+      // Not by stopping everything: what is really in the air flies on, before the tidying begins and just after.
+      for (const at of [4.3, 5.25]) { const r = await after('storm', at, () => reset.click(), even); assert.ok(r.flew > 2 && r.fast > 6 && r.spin > 5, `blocks in the air at ${at} s fly on (${r.flew.toFixed(1)} m)`); }
+    } finally { press('wheel'); await until(() => loud().some(s => s.buffer.name === 'wheel.m4a'), 'sound'); }
+  });
   await t.test('leaving', () => { win.dispatchEvent({ type: 'pagehide' }); assert.equal(loud().length, 0); });
   await t.test('graphics card lost', async () => {
     buttons[1].click(); await until(() => loud().length, 'sound'); let told = 0; page.addEventListener('raven-lost', () => told++); raven.st.renderer.domElement.dispatchEvent({ type: 'webglcontextlost', preventDefault() {} }); const n = raven.stats.n; await play(.5);
