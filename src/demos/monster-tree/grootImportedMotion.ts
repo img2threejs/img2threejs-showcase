@@ -31,7 +31,7 @@ export function importedClip(spec:GrootAction,baseline:THREE.AnimationClip,rig:M
     const source=quaternion?decode(data.rotations[n]):decode(data.positions),target=new Float32Array((count+1)*size);
     const track=quaternion?new THREE.QuaternionKeyframeTrack(ref.name,sourceTimes,source):new THREE.VectorKeyframeTrack(ref.name,sourceTimes,source);
     const idle=GROOT_FBX_DATA['grove-idle'],rest=quaternion?decode(idle.rotations[n]):decode(idle.positions);
-    const interpolant=track.createInterpolant(),q=new THREE.Quaternion(),base=new THREE.Quaternion().fromArray(rest);
+    const interpolant=track.InterpolantFactoryMethodLinear(),q=new THREE.Quaternion(),base=new THREE.Quaternion().fromArray(rest);
     for(let f=0;f<=count;f++){
       const t=f/count*spec.duration;times[f]=t;
       const value=interpolant.evaluate(THREE.MathUtils.clamp(t-entry,0,data.duration));

@@ -19,7 +19,7 @@ import {
   texture,
   uniform,
   vec3,
-} from 'three/webgpu';
+} from 'three/tsl';
 import { assignRobotSegments, ROBOT_SEGMENTS, type RobotSegmentBucket, type RobotSegmentId, type RobotSegmentation } from './segments';
 import { getRobotAnimationProfile, loadRobotExportedAnimationClips, loadRobotGreetingClips, ROBOT_ANIMATION_PROFILE } from './animationProfile';
 export type { RobotSegmentId } from './segments';

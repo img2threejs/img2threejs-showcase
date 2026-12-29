@@ -8,9 +8,7 @@ import {
   Zip,
   ZipPassThrough,
   strFromU8,
-  strToU8,
   unzipSync,
-  zipSync,
 } from 'three/examples/jsm/libs/fflate.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -67,7 +65,7 @@ export const EXPORT_FORMATS: ReadonlyArray<ExportFormatDefinition> = [
     label: 'USDZ',
     note: 'posed AR preview with normalized materials',
     keeps: 'Current posed geometry plus Quick Look-compatible normalized PBR materials and portable image textures.',
-    limits: 'Three.js r169 exports a posed preview, not editable armatures or clips; custom shaders, procedural motion and runtime VFX are approximated or omitted.',
+    limits: 'The USDZ export is a posed preview, not editable armatures or clips; custom shaders, procedural motion and runtime VFX are approximated or omitted.',
   },
 ];
 
@@ -305,7 +303,7 @@ function allMaterialTextures(material: THREE.Material): THREE.Texture[] {
   return [...textures];
 }
 
-/** Texture slots which GLTFExporter r169 can map to core glTF or a registered material extension. */
+/** Texture slots which GLTFExporter can map to core glTF or a registered material extension. */
 function portableMaterialTextures(material: THREE.Material): {
   textures: THREE.Texture[];
   bindingCount: number;
@@ -364,13 +362,18 @@ function dataTextureAsCanvas(texture: THREE.DataTexture): THREE.Texture {
     rgba.data[out + 3] = channels > 3 ? byte(source[at + 3] ?? maximum) : 255;
   }
   context.putImageData(rgba, 0, 0);
-  const converted = texture.clone();
-  converted.source = new THREE.Source(canvas);
+  const converted: THREE.Texture = texture.clone();
+  converted.source = new THREE.TextureSource(canvas);
   converted.needsUpdate = true;
   return converted;
 }
 
-/** GLTFExporter r169 cannot draw raw DataTexture.image records while packing PBR channels. */
+/** The interpolant for the track's own interpolation mode; Three.js sets the method but does not type it. */
+function createInterpolant(track: THREE.KeyframeTrack): THREE.Interpolant {
+  return (track as THREE.KeyframeTrack & { createInterpolant(): THREE.Interpolant }).createInterpolant();
+}
+
+/** GLTFExporter cannot draw raw DataTexture.image records while packing PBR channels. */
 function normalizeMaterialTextures(
   material: THREE.Material,
   convertedTextures = new Map<THREE.DataTexture, THREE.Texture>(),
@@ -675,7 +678,7 @@ function cloneForExport(source: THREE.Group, selectedRoot?: THREE.Object3D): THR
     const materials = new Map<THREE.Material, THREE.Material>();
     const convertedTextures = new Map<THREE.DataTexture, THREE.Texture>();
     for (let i = 0; i < Math.min(sourceNodes.length, cleanNodes.length); i += 1) {
-      cleanNodes[i].uuid = sourceNodes[i].uuid;
+      (cleanNodes[i] as { uuid: string }).uuid = sourceNodes[i].uuid;
       const sourceMesh = sourceNodes[i] as THREE.Mesh;
       const cleanMesh = cleanNodes[i] as THREE.Mesh;
       if (!sourceMesh.isMesh || !cleanMesh.isMesh) continue;
@@ -760,7 +763,7 @@ function componentTrack(
   const interpolants = tracks.map((track) => ({
     track,
     binding: THREE.PropertyBinding.parseTrackName(track.name),
-    interpolant: track.createInterpolant(),
+    interpolant: createInterpolant(track),
   }));
   const values: number[] = [];
   for (const time of times) {
@@ -833,7 +836,7 @@ function prepareAnimations(root: THREE.Object3D, source: THREE.AnimationClip[]):
         const times = sampledTimes(entry.tracks, duration);
         const interpolants = entry.tracks.map((track) => ({
           binding: THREE.PropertyBinding.parseTrackName(track.name),
-          interpolant: track.createInterpolant(),
+          interpolant: createInterpolant(track),
         }));
         const base = entry.target.rotation.clone();
         const values: number[] = [];
@@ -997,6 +1000,61 @@ function removeHiddenStaticSubtrees(root: THREE.Group): THREE.Group {
   return root;
 }
 
+/** OBJExporter would add colours to every vertex, which makes the text of the largest studies too long for a string. */
+function withoutColours(root: THREE.Group): THREE.Group {
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry.getAttribute('color')) return;
+    const geometry = new THREE.BufferGeometry().setIndex(mesh.geometry.index);
+    for (const name of ['position', 'normal', 'uv']) {
+      const attribute = mesh.geometry.getAttribute(name);
+      if (attribute) geometry.setAttribute(name, attribute);
+    }
+    mesh.geometry = geometry;
+  });
+  return root;
+}
+
+/**
+ * PLYExporter writes every attribute in its own number type, but most readers expect float geometry and
+ * 0-255 colours. Colours therefore travel as a custom byte attribute; a mesh without colours stays white.
+ */
+function preparePly(root: THREE.Group): THREE.Group {
+  const prepared = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const colour = new THREE.Color();
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const source = mesh.geometry;
+    let geometry = prepared.get(source);
+    if (!geometry) {
+      geometry = new THREE.BufferGeometry().setIndex(source.index);
+      for (const name of ['position', 'normal', 'uv']) {
+        const attribute = source.getAttribute(name);
+        if (!attribute) continue;
+        if (attribute.normalized || attribute.array instanceof Float32Array) {
+          geometry.setAttribute(name, attribute);
+          continue;
+        }
+        const { count, itemSize } = attribute;
+        const values = new Float32Array(count * itemSize);
+        for (let i = 0; i < values.length; i += 1) values[i] = attribute.getComponent(Math.floor(i / itemSize), i % itemSize);
+        geometry.setAttribute(name, new THREE.BufferAttribute(values, itemSize));
+      }
+      const bytes = new Uint8ClampedArray(source.getAttribute('position').count * 3).fill(255);
+      const colours = source.getAttribute('color');
+      for (let i = 0; colours && i < colours.count; i += 1) {
+        colour.fromBufferAttribute(colours as THREE.BufferAttribute, i).convertLinearToSRGB();
+        bytes.set([Math.floor(colour.r * 255), Math.floor(colour.g * 255), Math.floor(colour.b * 255)], i * 3);
+      }
+      geometry.setAttribute('plyColour', new THREE.BufferAttribute(bytes, 3));
+      prepared.set(source, geometry);
+    }
+    mesh.geometry = geometry;
+  });
+  return root;
+}
+
 function ownedBuffer(view: ArrayBufferView): ArrayBuffer {
   const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
   const copy = new Uint8Array(bytes.byteLength);
@@ -1008,46 +1066,6 @@ function asBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {
   return value instanceof ArrayBuffer
     ? new Uint8Array(value)
     : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-}
-
-/**
- * r169 writes two UV shader inputs with `token` types and omits the required scale/bias transform
- * for 8-bit normal maps. Repair those declarations and rebuild the uncompressed archive with
- * USDZ's required 64-byte file alignment.
- */
-function repairUsdzShaderTypes(source: Uint8Array): Uint8Array {
-  const files = unzipSync(source);
-  const model = files['model.usda'];
-  if (!model) throw new Error('USDZ validation failed: model.usda is missing');
-  const original = strFromU8(model);
-  const repaired = original
-    .replace(/\btoken inputs:varname =/g, 'string inputs:varname =')
-    .replace(/\btoken inputs:in\.connect =/g, 'float2 inputs:in.connect =')
-    .replace(
-      /(def Shader "[^"]+_normal"\s*\{\s*uniform token info:id = "UsdUVTexture"\s*\n)/g,
-      '$1\t\t\tfloat4 inputs:scale = (2, 2, 2, 1)\n\t\t\tfloat4 inputs:bias = (-1, -1, -1, 0)\n',
-    );
-  if (repaired === original) return source;
-  files['model.usda'] = strToU8(repaired);
-
-  type AlignedFile = Uint8Array | [Uint8Array, { extra: Record<number, Uint8Array> }];
-  const aligned: Record<string, AlignedFile> = {};
-  let offset = 0;
-  for (const [filename, file] of Object.entries(files)) {
-    // Four bytes are reserved for the extra-field id/length header when padding is present.
-    const headerSize = 34 + filename.length;
-    offset += headerSize;
-    const offsetMod64 = offset & 63;
-    if (offsetMod64 !== 4) {
-      const padLength = 64 - offsetMod64;
-      aligned[filename] = [file, { extra: { 12345: new Uint8Array(padLength) } }];
-    } else {
-      aligned[filename] = file;
-    }
-    // Every payload starts at a 64-byte boundary, so only its length affects the next modulo.
-    offset = file.length;
-  }
-  return zipSync(aligned, { level: 0 });
 }
 
 function gltfJsonFromGlb(buffer: ArrayBuffer): Record<string, unknown> {
@@ -1356,7 +1374,8 @@ function validateStaticArtifact(
   const modelText = model ? strFromU8(model) : '';
   const geometries = Object.keys(files).filter((name) => name.startsWith('geometries/Geometry_'));
   const textureFiles = Object.keys(files).filter((name) => name.startsWith('textures/Texture_'));
-  const meshXforms = [...modelText.matchAll(/def Xform "Object_\d+"/g)].length;
+  // Prims carry the object's own name, so a mesh is recognised by the geometry file it references.
+  const meshXforms = [...modelText.matchAll(/prepend references = @\.\/geometries\/Geometry_/g)].length;
   if (!signature || !modelText.startsWith('#usda 1.0') || !geometries.length) {
     throw new Error('USDZ validation failed: archive contains no renderable geometry');
   }
@@ -1371,7 +1390,7 @@ function validateStaticArtifact(
   if (/\btoken inputs:(?:varname|in\.connect) =/.test(modelText)) {
     throw new Error('USDZ validation failed: material UV inputs have invalid USD types');
   }
-  const normalShaders = [...modelText.matchAll(/def Shader "[^"]+_normal"\s*\{([\s\S]*?)\n\t\t\}/g)];
+  const normalShaders = [...modelText.matchAll(/def Shader "[^"]+_normal"\s*\{([\s\S]*?)\n\t*\}/g)];
   if (normalShaders.some(([, body]) => (
     body.includes('uniform token info:id = "UsdUVTexture"')
       && (!body.includes('float4 inputs:scale = (2, 2, 2, 1)')
@@ -1386,6 +1405,7 @@ function toStandardMaterial(material: THREE.Material): THREE.MeshStandardMateria
   if (standard.isMeshStandardMaterial) {
     const compatible = standard.clone();
     compatible.side = THREE.FrontSide;
+    compatible.normalScale.set(1, 1); // USD accepts no other strength for an 8-bit normal map
     return compatible;
   }
   const source = material as THREE.Material & {
@@ -1440,7 +1460,7 @@ function sliceGeometry(source: THREE.BufferGeometry, start: number, count: numbe
   return result;
 }
 
-/** Normalize materials and split multi-material meshes for the stricter r169 USDZ exporter. */
+/** Normalize materials and split multi-material meshes for the stricter USDZ exporter. */
 function prepareUsdz(root: THREE.Group): THREE.Group {
   const multi: THREE.Mesh[] = [];
   root.traverse((node) => {
@@ -1631,10 +1651,10 @@ export async function exportModel(
   } else if (format === 'ply') {
     warnings.push('PLY flattens the assembly; vertex colours survive, but hierarchy, named parts and materials do not');
   } else if (format === 'usdz') {
-    warnings.push('USDZ contains a posed Quick Look asset; armatures and editable animation clips are not exported by Three.js r169');
+    warnings.push('USDZ contains a posed Quick Look asset; armatures and editable animation clips are not exported');
   }
   if (format === 'obj') {
-    const text = new OBJExporter().parse(posed);
+    const text = new OBJExporter().parse(withoutColours(posed));
     const bytes = new TextEncoder().encode(text);
     validateStaticArtifact(format, bytes, staticModel, text);
     const blob = new Blob([text], { type: 'text/plain' });
@@ -1658,9 +1678,13 @@ export async function exportModel(
   if (format === 'ply') {
     const exporter = new PLYExporter();
     const result = exporter.parse(
-      posed,
+      preparePly(posed),
       () => undefined,
-      { binary: true, littleEndian: true },
+      {
+        binary: true,
+        littleEndian: true,
+        customPropertyMapping: staticModel.vertexColourMeshCount ? { plyColour: ['red', 'green', 'blue'] } : {},
+      },
     );
     if (!(result instanceof ArrayBuffer)) throw new Error('PLY export could not represent this geometry');
     validateStaticArtifact(format, new Uint8Array(result), staticModel);
@@ -1674,8 +1698,7 @@ export async function exportModel(
   const usdzRoot = prepareUsdz(posed);
   const usdzModel = validateGeometry(usdzRoot);
   const usdz = await new USDZExporter().parseAsync(usdzRoot, { quickLookCompatible: true });
-  const repairedUsdz = repairUsdzShaderTypes(asBytes(usdz));
-  const buffer = ownedBuffer(repairedUsdz);
+  const buffer = ownedBuffer(asBytes(usdz));
   validateStaticArtifact(format, new Uint8Array(buffer), usdzModel);
   const blob = new Blob([buffer], { type: 'model/vnd.usdz+zip' });
   return {

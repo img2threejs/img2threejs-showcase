@@ -1447,7 +1447,7 @@ export async function createIphoneDuoModel(): Promise<THREE.Group> {
   let screenFinishMix = 0;
   const coverReflectionUniform = { value: 1 };
   const coverBlurUniform = { value: 0 };
-  const coverSharpUniform = { value: sharpTexture };
+  const coverSharpUniform: { value: THREE.Texture } = { value: sharpTexture };
   const coverMaterial = new THREE.MeshBasicMaterial({
     map: coverTexture,
     color: 0xffffff,

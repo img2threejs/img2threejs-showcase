@@ -36,8 +36,10 @@ export function createMistMaterial(shared, WAVES) {
     fragmentShader: `
       precision highp float;
       precision highp sampler3D;
+      precision highp sampler2DShadow;
       varying vec2 vUv;
-      uniform sampler2D tDepth,tSh;
+      uniform sampler2D tDepth;
+      uniform sampler2DShadow tSh;
       uniform sampler3D tN;
       uniform mat4 uInv,uSh;
       uniform vec3 uCam,uSun,uSunCol,uRim,uRimCol,uLampCol;
@@ -45,9 +47,6 @@ export function createMistMaterial(shared, WAVES) {
       uniform float uLampR[${FLASH_N}],uT,uJit,uHasSh,uLow,uAir,uGodR,uAmb;
       uniform vec2 uSpan;
       ${WORLD}
-      float unp(vec4 v){
-        return dot(v,vec4(255./256.,255./(256.*256.),255./(256.*256.*256.),1./(256.*256.*256.)));
-      }
       // How thick the air is at p: rolling ground mist, thin haze,
       // the cloud the giant rises from, the wave front.
       float dens(vec3 p){
@@ -105,7 +104,7 @@ export function createMistMaterial(shared, WAVES) {
             sh=exp(-self*30.);
           if(uHasSh>.5){
             vec4 c=uSh*vec4(p,1.);
-            if(all(greaterThan(c.xyz,vec3(0.)))&&all(lessThan(c.xyz,vec3(1.))))sh*=step(c.z-.0015,unp(texture2D(tSh,c.xy)));
+            if(all(greaterThan(c.xyz,vec3(0.)))&&all(lessThan(c.xyz,vec3(1.))))sh*=texture(tSh,vec3(c.xy,c.z-.0015));
           }
           float rs=exp(-dens(p+uRim*9.)*20.);
           vec3 L=vec3(.78,.88,1.)*uSunCol*sh*pk*.070

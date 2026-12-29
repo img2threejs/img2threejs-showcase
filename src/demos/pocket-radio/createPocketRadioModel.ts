@@ -161,7 +161,7 @@ function belt(points: Point[], stations: Station[]) {
 
 function face(points: Point[], z: number, holes: Point[][] = [], back = false) {
   const shape = new THREE.Shape(outline(points));
-  shape.holes = holes.map(loop => new THREE.Path(outline(loop)));
+  shape.holes.push(...holes.map(loop => new THREE.Path(outline(loop))));
   const geometry = new THREE.ShapeGeometry(shape);
   if (back) {
     const indices = geometry.index!.array;

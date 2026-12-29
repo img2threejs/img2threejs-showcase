@@ -1,6 +1,7 @@
 // Geometry kit: parametric grids, normal repair, meshes and extrusions.
 // The tube sweep lives in `geo-sweep.js`; it is re-exported here so the kit has one door.
 import * as THREE from 'three';
+import { ExtrudeGeometry } from '../../../extrude-r169.ts';
 import { V } from './math.js';
 
 export { sweep } from './geo-sweep.js';
@@ -73,7 +74,7 @@ export const mesh = (g, m, parent) => {
 export function extrude(
   shape, depth, bevel = .012, seg = 3, curveSegments = 32,
 ) {
-  const g = new THREE.ExtrudeGeometry(shape, {
+  const g = new ExtrudeGeometry(shape, {
     depth: Math.max(.001, depth - 2 * bevel),
     bevelEnabled: true,
     bevelSize: bevel,

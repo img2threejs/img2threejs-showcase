@@ -1,4 +1,5 @@
 import * as T from 'three';
+import '../lighting-r169.js';
 import type { Framing } from './story';
 import { Workbench } from './workbench';
 import { preparePicking } from './archive';

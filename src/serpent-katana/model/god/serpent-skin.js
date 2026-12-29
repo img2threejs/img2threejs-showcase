@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { ss, rng, PI, TAU } from '../lib/math.js';
 import { radius, LANES, SIDE } from './serpent-form.js';
 import { scaleGeo, plateGeo, spineGeo } from './parts.js';
+import { U0, DU, NS } from './mats-spine.js';
 
 // One instanced draw: the base geometry's vertices, plus two vec4 attributes per instance.
 function instanced(base, A, B) {
@@ -16,13 +17,38 @@ function instanced(base, A, B) {
   return g;
 }
 
+function trimBatch(geometry) {
+  const u = geometry.attributes.iA;
+  const suffix = new Float32Array(u.count);
+  let min = Infinity;
+  for (let i = u.count - 1; i >= 0; --i) {
+    // A row's random offsets can put its instances out of order.
+    suffix[i] = min = Math.min(min, u.getX(i));
+  }
+  return limit => {
+    let lo = 0, hi = suffix.length;
+    if (suffix[hi - 1] <= limit) lo = hi;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (suffix[mid] <= limit) lo = mid + 1;
+      else hi = mid;
+    }
+    geometry.instanceCount = lo;
+  };
+}
+
 export function growBody(group, M, maxU, seed, detail) {
   const R = rng(seed);
+  const trims = [];
   const add = (g, m, cast) => {
     const o = new THREE.Mesh(g, m);
     o.frustumCulled = false; o.receiveShadow = true; o.castShadow = !!cast;
     if (cast && m.userData.depth) o.customDepthMaterial = m.userData.depth;
     group.add(o); return o;
+  };
+  const trim = (g, m, cast) => {
+    add(g, m, cast);
+    trims.push(trimBatch(g));
   };
 
   // Skin: u runs along the body, angle runs around it. position = (u, angle, 0).
@@ -63,9 +89,9 @@ export function growBody(group, M, maxU, seed, detail) {
     belly[1].push(R(), R(), R(), 0);
     u += .4 * r;
   }
-  add(instanced(scaleGeo(true), ...near), M.scale);
-  add(instanced(scaleGeo(false), ...far), M.scale);
-  add(instanced(plateGeo(), ...belly), M.plate);
+  trim(instanced(scaleGeo(true), ...near), M.scale);
+  trim(instanced(scaleGeo(false), ...far), M.scale);
+  trim(instanced(plateGeo(), ...belly), M.plate);
 
   // Dorsal spines: a main row of uneven size, with smaller ones breaking through alongside.
   const sA = [], sB = [], SPINES = [];
@@ -83,6 +109,20 @@ export function growBody(group, M, maxU, seed, detail) {
     }
     u += r * (.7 + .42 * R()) * (i % 3 === 1 ? .85 : 1.05);  // uneven spacing
   }
-  add(instanced(spineGeo(), sA, sB), M.spine, true);  // casts a shadow
-  return { SPINES };
+  trim(instanced(spineGeo(), sA, sB), M.spine, true);  // casts a shadow
+  return {
+    SPINES,
+    trimHidden(data) {
+      let last = NS - 1;
+      while (last >= 0 && data[last * 4 + 3] === 0) last--;
+      // In both colour and depth, these shaders collapse every vertex of an
+      // instance to one point when spAt(u).vis is zero. Keep its interpolation
+      // neighbour and one extra texel for GLSL rounding. Don't trim the tube:
+      // its depth shader doesn't discard the hidden surface.
+      const limit = last < 0 ? -Infinity
+        : last >= NS - 2 ? Infinity
+          : U0 + (last + 2) * DU;
+      for (const trim of trims) trim(limit);
+    },
+  };
 }

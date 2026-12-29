@@ -1153,7 +1153,7 @@ export function createRazVfx(): RazVfx {
     // The renderer may not have refreshed the source skeleton yet this frame, and a capture is only
     // as current as the matrices it copies.
     source.skeleton.update();
-    slot.skeleton.boneMatrices.set(source.skeleton.boneMatrices);
+    slot.skeleton.boneMatrices!.set(source.skeleton.boneMatrices!);
     if (slot.skeleton.boneTexture) slot.skeleton.boneTexture.needsUpdate = true;
     slot.mesh.matrixWorld.copy(source.matrixWorld);
     slot.mesh.bindMatrix.copy(source.bindMatrix);

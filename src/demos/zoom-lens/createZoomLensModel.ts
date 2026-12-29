@@ -1,5 +1,6 @@
 // Adapted from the Apache-2.0 img2threejs lens study at c618e965; see NOTICE.txt.
 import * as THREE from 'three';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169';
 import { detailPose, lensParts as parts, zoomRepeat, type Point, type Profile, type Repeat } from './parts';
 import { mountZoomLensControls } from './controls';
 import type { Viewer } from '../../scene';
@@ -96,7 +97,8 @@ function materials() {
   const coating = (name: string, tint: number, thickness: [number, number], opacity: number, roughness: number) => new THREE.MeshPhysicalMaterial({
     name, color: 0x050608, opacity, transparent: true, depthWrite: false, roughness,
     specularColor: tint, specularIntensity: 0.9,
-    iridescence: 0.45, iridescenceIOR: 1.38, iridescenceThicknessRange: thickness,
+    iridescence: 0.45, iridescenceIOR: 1.38,
+    iridescenceThicknessMinimum: thickness[0], iridescenceThicknessMaximum: thickness[1],
   });
   return {
     housing: finish('Satin engineering polymer', 0x303741, 0.57, 0.08, 0.045),
@@ -262,13 +264,13 @@ function barrel(root: THREE.Group, m: Finishes, zoom: Repeat) {
   const { points, holes, depth } = parts.selectorBezel;
   const outline = (loop: readonly Point[]) => loop.map(([x, y]) => new THREE.Vector2(x, y));
   const bezelShape = new THREE.Shape(outline(points));
-  bezelShape.holes = holes.map(loop => new THREE.Path(outline(loop)));
+  bezelShape.holes.push(...holes.map(loop => new THREE.Path(outline(loop))));
   const bezel = mesh(selector, 'Release-bezel-with-opening', new THREE.ExtrudeGeometry(
     bezelShape, { depth, steps: 1, bevelEnabled: false }), m.anodized, 29.69);
   bezel.rotation.y = TO_Z;
   const rockerShape = new THREE.Shape();
   rockerShape.absellipse(0, 0, 3.05, 1.02, 0, TAU, false);
-  const rocker = mesh(selector, 'Release-rocker', new THREE.ExtrudeGeometry(rockerShape, {
+  const rocker = mesh(selector, 'Release-rocker', new UnmergedExtrudeGeometry(rockerShape, {
     depth: 0.56, bevelEnabled: true, bevelSize: 0.11, bevelThickness: 0.11, bevelSegments: 2, curveSegments: 16,
   }), m.housing, 30.03);
   rocker.rotation.y = TO_Z;

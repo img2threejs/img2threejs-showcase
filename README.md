@@ -13,7 +13,7 @@ running live in the browser.
 [![GitHub stars](https://img.shields.io/github/stars/img2threejs/img2threejs-showcase?style=flat&logo=github&color=EA8B73)](https://github.com/img2threejs/img2threejs-showcase/stargazers)
 [![Deploy](https://github.com/img2threejs/img2threejs-showcase/actions/workflows/deploy.yml/badge.svg)](https://github.com/img2threejs/img2threejs-showcase/actions/workflows/deploy.yml)
 [![PR safety check](https://github.com/img2threejs/img2threejs-showcase/actions/workflows/pr-safety-check.yml/badge.svg)](https://github.com/img2threejs/img2threejs-showcase/actions/workflows/pr-safety-check.yml)
-[![Three.js r169](https://img.shields.io/badge/three.js-r169-000000?logo=three.js&logoColor=white)](https://threejs.org/)
+[![Three.js r188](https://img.shields.io/badge/three.js-r188-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![img2threejs v1.5.2](https://img.shields.io/badge/img2threejs-v1.5.2-1AB9E8)](https://github.com/img2threejs/img2threejs/releases)
 
 <a href="https://img2threejs.io/">
@@ -631,7 +631,7 @@ interactive curtains, reference comparison, and a collapsible Panel. This is not
 procedural img2threejs reconstruction. The synthetic Customuse reference is labelled
 as a design image; Poly Haven materials/models are CC0, not the synthetic reference.
 
-`showcases/living-room/` is an independent npm workspace pinning Three.js 0.180.0 and
+`showcases/living-room/` is an independent npm workspace pinning Three.js 0.188.0 and
 Vite 6.4.1. The gallery keeps its existing dependency versions and procedural safety
 rules. `npm ci` installs both dependency sets; Python 3 is also required.
 
@@ -671,7 +671,7 @@ viewport; the **Panel** button opens an overlay without resizing or resetting th
 camera. The panel contains the overview, synthetic design reference, room-colour
 customisation and source / portable GLB / editable Blender downloads.
 
-- `showcases/modern-bedroom/` pins Three.js 0.180.0 and Vite 6.4.1.
+- `showcases/modern-bedroom/` pins Three.js 0.188.0 and Vite 6.4.1.
 - Run `npm run dev:modern-bedroom` for the standalone viewer, or
   `npm run build:modern-bedroom` before gallery development.
 - `npm run build` builds both interior workspaces before the gallery.

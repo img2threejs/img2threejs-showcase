@@ -3,6 +3,7 @@
 // Frame: long axis = X (+X = tip, -X = pommel), spine = +Y, edge = -Y, thickness = Z.
 // Action-ready: root.userData.sculptRuntime = { nodes, sockets, colliders, destructionGroups }.
 import * as THREE from 'three';
+import { UnmergedExtrudeGeometry } from '../../extrude-r169.ts';
 
 // ---------- dimensions (measured off the reference) ----------
 const SPINE = 0.25, EDGE = -0.25, LB = 2.2;      // blade half-heights, length
@@ -203,7 +204,7 @@ function buildTracedBlade(bg, mat, options) {
     shape.holes.push(p);
   }
   const depth = 0.048;                                  // thin blade (was too thick)
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 1, steps: 1 });
+  const g = new UnmergedExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 1, steps: 1 });
   g.translate(0, 0, -depth / 2 - 0.004);
   const interp = (arr, x) => {
     if (x <= arr[0][0]) return arr[0][1];

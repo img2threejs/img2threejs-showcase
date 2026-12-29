@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import './lighting-r169.js';
+import { createRoomEnvironment } from './room-environment';
 import { fitDistance, fitScale, subjectExtent, type SubjectExtent } from './framing';
 
 export interface ViewerOptions {
@@ -311,7 +312,7 @@ export class Viewer {
         : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = options.exposure ?? 1.0;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     mount.appendChild(this.renderer.domElement);
 
@@ -354,7 +355,7 @@ export class Viewer {
     }
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = pmrem.fromScene(createRoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = options.environmentIntensity ?? 1.0;
     pmrem.dispose();
 

@@ -118,8 +118,6 @@ button:disabled { opacity: 0.45; cursor: default; }
   opacity: 0;
 }
 #caption b { font-size: clamp(17px, 2.2vw, 42px); font-weight: 600; line-height: 1.2; }
-#caption span { font-size: clamp(11px, 1.15vw, 22px); font-weight: 400; opacity: 0.8; }
-
 #panel {
   z-index: 2;
   justify-self: end;

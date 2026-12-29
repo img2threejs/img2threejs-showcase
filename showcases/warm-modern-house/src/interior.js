@@ -1,6 +1,7 @@
 import './interior.css';
 import videoReference from '../../../public/references/warm-modern-house.webp?url';
 import * as THREE from 'three';
+import './lighting-r169.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RuntimeAssetLoader } from './interior-assets.js';
 import { createObjectController, createHouseObjects, describeCondition, objectMetadata } from './interior-objects.js';
@@ -1637,7 +1638,7 @@ async function start() {
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = manifest.lighting.exposure;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.setClearColor('#282722');
     renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
       current.shaderError = new Error(`PBR/lightmap shader failed: ${gl.getProgramInfoLog(program)} ${gl.getShaderInfoLog(vertex)} ${gl.getShaderInfoLog(fragment)}`);

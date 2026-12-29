@@ -19,7 +19,9 @@ function copies(mesh: THREE.Mesh): number {
   const instanced = mesh as THREE.InstancedMesh;
   if (instanced.isInstancedMesh) return instanced.count;
   const geometry = mesh.geometry as THREE.InstancedBufferGeometry;
-  return geometry.isInstancedBufferGeometry ? geometry.instanceCount : 1;
+  if (!geometry.isInstancedBufferGeometry) return 1;
+  // The serpent's iA stores every authored instance; its draw count changes with the pose.
+  return geometry.attributes.iA?.count ?? geometry.instanceCount;
 }
 
 /** Textures that hold a picture. Tables computed by the code and render targets are not image textures. */
@@ -42,8 +44,9 @@ export function countModel(parts: [name: string, ...roots: THREE.Object3D[]][]):
       const mesh = object as THREE.Mesh;
       if (mesh.isMesh) {
         const { index, attributes } = mesh.geometry;
+        const triangles = mesh.userData.authoredTriangles ?? (index?.count ?? attributes.position.count) / 3;
         row.meshes++;
-        row.triangles += (index?.count ?? attributes.position.count) / 3 * copies(mesh);
+        row.triangles += triangles * copies(mesh);
         for (const material of [mesh.material].flat()) {
           materials.add(material);
           for (const texture of images(material)) textures.add(texture);

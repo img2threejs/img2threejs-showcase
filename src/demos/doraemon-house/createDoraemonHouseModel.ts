@@ -487,7 +487,7 @@ function makeNobita(ctx: Ctx): THREE.Group {
   const hair = mkStd(HAIR, { roughness: 0.9 });
 
   // torso
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.2, 6, 12), tee);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.2, 12, 12), tee);
   torso.position.y = 0.55;
   torso.castShadow = ctx.shadows;
   g.add(torso);
@@ -508,7 +508,7 @@ function makeNobita(ctx: Ctx): THREE.Group {
   }
   // arms (down at sides, hands on roof)
   for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.24, 4, 8), tee);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.24, 8, 8), tee);
     arm.position.set(sx * 0.2, 0.5, 0.02);
     arm.rotation.z = sx * 0.35;
     g.add(arm);
@@ -518,11 +518,11 @@ function makeNobita(ctx: Ctx): THREE.Group {
   }
   // legs dangling forward/down
   for (const sx of [-1, 1]) {
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.16, 4, 8), shorts);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.16, 8, 8), shorts);
     thigh.position.set(sx * 0.09, 0.34, 0.16);
     thigh.rotation.x = 1.15;
     g.add(thigh);
-    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 4, 8), skin);
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 8, 8), skin);
     shin.position.set(sx * 0.09, 0.12, 0.26);
     g.add(shin);
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.16), mkStd(0xf4f4f4));
@@ -573,7 +573,7 @@ function makeDoraemon(ctx: Ctx): THREE.Group {
   g.add(bell);
   // little arms forward (prone)
   for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.14, 4, 8), blue);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.14, 8, 8), blue);
     arm.position.set(sx * 0.24, -0.02, 0.16);
     arm.rotation.z = sx * 0.6;
     arm.rotation.x = 0.5;

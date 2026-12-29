@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "check:donate": "node scripts/check-donate-integrity.mjs",
-    "prebuild": "npm run check:donate && npm run test:raven-scythe && npm run check:iphone-duo && npm run check:tropical-island && npm run build:living-room && npm run build:modern-bedroom && npm run build:warm-modern-house && npm run build:phoenix",
+    "prebuild": "npm run check:donate && npm run test:raven-scythe && npm run test:lighting && npm run test:serpent-draw && npm run check:iphone-duo && npm run check:tropical-island && npm run build:living-room && npm run build:modern-bedroom && npm run build:warm-modern-house && npm run build:phoenix",
     "dev": "vite",
     "build": "tsc --noEmit && node --max-old-space-size=8192 node_modules/vite/bin/vite.js build",
-    "postbuild": "npm run check:tropical-island -- --dist && npm run test:source && node --import tsx --test tests/warrior/surface-data.test.ts tests/warrior/reload.test.ts && npm run build:demos-json && npm run build:share-pages && npm run check:share-pages && npm run test:share && npm run test:share:http && npm run test:share:zip && node scripts/check-pages-size.mjs",
+    "postbuild": "npm run check:tropical-island -- --dist && npm run test:source && npm run test:r169-notice && node --import tsx --test tests/warrior/surface-data.test.ts tests/warrior/reload.test.ts && node --test tests/white-tiger-hammer/page.test.mjs && npm run build:demos-json && npm run build:share-pages && npm run check:share-pages && npm run test:share && npm run test:share:http && npm run test:share:zip && node scripts/check-pages-size.mjs",
     "build:share-pages": "node --import tsx scripts/share-pages.mjs dist",
     "check:share-pages": "node --import tsx scripts/check-share-pages.mjs dist",
     "test:share": "node --import tsx --test scripts/share-pages.test.mjs tests/share/route.test.ts",
@@ -37,6 +37,9 @@
     "test:source": "node --import tsx --test scripts/source-release.test.mjs scripts/source-archives.test.mjs tests/source-download.test.ts",
     "check:iphone-duo": "node scripts/check-iphone-duo-no-glb.mjs",
     "check:tropical-island": "node scripts/check-tropical-island-no-glb.mjs",
+    "test:lighting": "node --import tsx --test tests/lighting-r169.test.mjs tests/extrude-r169.test.mjs tests/r169-wiring.test.mjs",
+    "test:serpent-draw": "node --import tsx --test tests/serpent-katana/serpent-draw.test.mjs",
+    "test:r169-notice": "node --import tsx --test tests/distributed-r169-notice.test.mjs",
     "test:skybound": "tsx --test tests/skybound-adventure/simulation.test.ts",
     "build:demos-json": "node --import tsx scripts/demos-json.mjs dist/demos.json",
     "test:raven-scythe": "node --test tests/raven-scythe/viewer.test.mjs",
@@ -45,11 +48,11 @@
   "dependencies": {
     "meshoptimizer": "~0.18.1",
     "pixi.js": "8.22.0",
-    "three": "^0.169.0",
+    "three": "^0.188.0",
     "three-mesh-bvh": "^0.9.15"
   },
   "devDependencies": {
-    "@types/three": "^0.169.0",
+    "@types/three": "^0.188.0",
     "tsx": "^4.23.15",
     "typescript": "^5.6.0",
     "vite": "^5.4.0"
