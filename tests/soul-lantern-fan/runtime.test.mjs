@@ -213,8 +213,8 @@ test('the built shell waits, boots the viewer, and runs all seven real attack bi
   assert.equal(page.byId('attacks').hidden, false);
   assert.equal(page.byId('sound').disabled, false);
   assert.equal(log.fanBytes, (await readFile(new URL('assets/fan-phone.pack', root))).length);
-  // The fox loads separately. Do not begin its attack until the packed data has arrived.
-  await until(() => log.foxLoaded, 'the fox finished loading');
+  // Judgment's spirit head loads separately. Do not start the attack until its packed data has arrived.
+  await until(() => log.foxLoaded, 'the spirit fox head finished loading');
   assert.deepEqual(page.loads.filter((url) => url.endsWith('.pack')), ['assets/fan-phone.pack', 'assets/fox-phone.pack']);
   assert.deepEqual(page.buttons.map((button) => button.dataset.id), attacks);
   for (const id of attacks) {
@@ -245,7 +245,7 @@ test('the built shell waits, boots the viewer, and runs all seven real attack bi
   assert.deepEqual(page.errors, []);
 });
 
-test('Judgment shows loading on its own button while the fox is still downloading', { timeout: 12_000 }, async () => {
+test('Judgment shows loading on its own button while the spirit fox head downloads', { timeout: 12_000 }, async () => {
   const page = await openPage({ holdFox: true });
   page.release();
   await page.viewer;
@@ -269,13 +269,13 @@ test('Judgment shows loading on its own button while the fox is still downloadin
 
   judgment.click();
   page.releaseFox();
-  await until(() => ui.attack?.id === 'judgment', 'Judgment starts when the fox is ready', () => page.frame());
+  await until(() => ui.attack?.id === 'judgment', 'Judgment starts when the spirit fox head is ready', () => page.frame());
   assert.equal(status.waiting, null);
   assert.equal(judgment.getAttribute('aria-busy'), null);
   assert.equal(judgment.getAttribute('aria-pressed'), 'true');
 });
 
-test('a failed fox build marks only Judgment unavailable; other controls still play', { timeout: 12_000 }, async () => {
+test('a failed spirit head build marks only Judgment unavailable; other controls still play', { timeout: 12_000 }, async () => {
   const page = await openPage({ holdFox: true });
   page.release();
   await page.viewer;
@@ -285,20 +285,20 @@ test('a failed fox build marks only Judgment unavailable; other controls still p
   const setAttribute = THREE.BufferGeometry.prototype.setAttribute;
   let attempts = 0;
   THREE.BufferGeometry.prototype.setAttribute = function (key, attribute) {
-    if (key === 'mk') { attempts++; throw new Error('fox geometry unavailable'); }
+    if (key === 'mk') { attempts++; throw new Error('spirit head geometry unavailable'); }
     return setAttribute.call(this, key, attribute);
   };
 
   judgment.click();
   assert.equal(status.waiting, 'judgment');
   page.releaseFox();
-  await until(() => judgment.disabled, 'failed fox build disables Judgment', () => page.frame());
+  await until(() => judgment.disabled, 'failed spirit head build disables Judgment', () => page.frame());
   assert.equal(status.view, 'ready');
   assert.equal(status.waiting, null);
   assert.equal(judgment.getAttribute('aria-busy'), null);
   assert.ok(judgment.children.includes(' unavailable'));
   assert.deepEqual(page.buttons.filter((button) => button.disabled), [judgment]);
-  assert.deepEqual(page.errors.map(({ message }) => message), ['fox geometry unavailable']);
+  assert.deepEqual(page.errors.map(({ message }) => message), ['spirit head geometry unavailable']);
 
   const attemptsAfterFailure = attempts;
   judgment.click();

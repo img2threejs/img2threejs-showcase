@@ -95,7 +95,7 @@ test('desktop number keys select attacks; pause, resume, replay and reset work',
   await page.waitForFunction(() => window.__fan.ui.attack === null);
 }));
 
-test('camera keeps the fan and spirit fox visible with the actual controls at seven sizes', { timeout: 270_000 }, async () => {
+test('camera keeps the fan and spirit fox head visible with the actual controls at seven sizes', { timeout: 270_000 }, async () => {
   for (const [width, height] of [[1280, 720], [1920, 1080], [390, 844], [320, 568], [568, 320], [600, 360], [844, 390]]) {
     const phone = Math.min(width, height) < 600;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
@@ -135,7 +135,7 @@ test('camera keeps the fan and spirit fox visible with the actual controls at se
           const frameHeight = camera.view?.enabled ? camera.view.fullHeight : null;
           const end = attack ? fan.length(attack) : .1;
           const foxFrames = [];
-          let samples = 0, jaws = false;
+          let samples = 0, engulfed = false;
           for (let t = 0; t < end; t += .25) {
             player.jump(attack, t);
             player.step(0);
@@ -157,11 +157,11 @@ test('camera keeps the fan and spirit fox visible with the actual controls at se
             const fox = id && fan.foxPose(id, t);
             if (fox?.form > .5 && fox.burn < .3) {
               const head = fan.spirit().headAt;
-              jaws ||= camera.position.distanceTo(head) < 5;
-              if (!jaws) {
+              engulfed ||= camera.position.distanceTo(head) < 5;
+              if (!engulfed) {
                 foxFrames.push(t);
                 point.copy(head);
-                if (!project()) failures.push(`${t.toFixed(2)} fox (${point.x.toFixed(2)}, ${point.y.toFixed(2)}, ${point.z.toFixed(2)})`);
+                if (!project()) failures.push(`${t.toFixed(2)} spirit head (${point.x.toFixed(2)}, ${point.y.toFixed(2)}, ${point.z.toFixed(2)})`);
               }
             }
           }
@@ -202,8 +202,8 @@ test('camera keeps the fan and spirit fox visible with the actual controls at se
           assert.ok(span >= .55 && left > -1 && right < 1, `${label}: expected an unclipped fan at least 55% wide; ${metrics}`);
           assert.ok(middle >= .35 && middle <= .60, `${label}: expected center 35–60% down; ${metrics}`);
         }
-        if (id === 'judgment') assert.ok(frames.foxFrames > 0, `${label}: sampled the formed spirit fox before the close-up`);
-        console.log(`${label}: ${frames.samples} samples, ${frames.foxFrames} clear-fox samples`);
+        if (id === 'judgment') assert.ok(frames.foxFrames > 0, `${label}: sampled the formed spirit head before it swallows the camera`);
+        console.log(`${label}: ${frames.samples} samples, ${frames.foxFrames} visible spirit-head samples`);
         if (process.env.EVIDENCE) {
           await page.screenshot({ path: path.join(process.env.EVIDENCE, `final-${width}x${height}-${id ?? 'rest'}.png`) });
         }
@@ -246,7 +246,7 @@ test('a queued Judgment shows loading; its missing mix does not silence another 
   } finally { releaseFox(); await context.close(); }
 });
 
-test('if the fox fails, Judgment says unavailable and the other controls still work', { timeout: 75_000 }, async () => {
+test('if the spirit head fails to build, Judgment says unavailable and the other controls still work', { timeout: 75_000 }, async () => {
   const context = await browser.newContext({
     viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true,
   });
@@ -263,7 +263,7 @@ test('if the fox fails, Judgment says unavailable and the other controls still w
       const { prototype } = window.__fan.THREE.BufferGeometry;
       const setAttribute = prototype.setAttribute;
       prototype.setAttribute = function (key, attribute) {
-        if (key === 'mk') throw new Error('fox geometry unavailable');
+        if (key === 'mk') throw new Error('spirit head geometry unavailable');
         return setAttribute.call(this, key, attribute);
       };
     });
