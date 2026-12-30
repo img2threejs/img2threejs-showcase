@@ -1,0 +1,19 @@
+{
+  "commit": "7916f6df269fac810f1086ed35a9a6d91bd2ef0a",
+  "files": {
+    "bake.js": "e6c6316d8bfdaccf14889f4655248e7110bb6a70146d870064fbfb75167fb2ae",
+    "block.js": "51207735c6e936537b5f49654d0ee4fff1f015c469cd171dca312cfa7dd4fcf6",
+    "film.js": "062a5ffdd626285554927eb652262e3841320396076e463b38998a2f7759d317",
+    "hammer.js": "7eb9cff5a0a3f26a456f061a81f87b4fdba564a996b5fed4f93b55a20860cc5d",
+    "head.js": "284c5e3d2f8537139e234e278be00bea5b378ab7f0ba55d9e2416f080a412e1b",
+    "headform.js": "ce406079d65540feebbf36166b05cf4bcef48620cabbea8a740b443f95df77c9",
+    "lib/geo.js": "951dc61fc21ed6bdff9448334918a28afa98f1b681bc9e0b6658da190197f064",
+    "lib/math.js": "196da2ac4195288b0730b70c63a059f8b2e6d1f5def06da8e8b1d7acae8ac206",
+    "lib/mats.js": "40eb9231f6f7fd1b787bc4672739de28a96661b54ee0a6f0884fbce0e47887a4",
+    "mat.js": "1a1f642c6adf9d65deeedd8c17df2521db131153642e231ae4947a26be8c68eb",
+    "px.js": "d5ee7a1f521e525ecc0a8a1ae602bc9432677d46f23bdce3de3b5367fb4d4032",
+    "ring.js": "baa1557c996a26d210f31ec8a195e5a8d4fe9599291bbb4a954fa3a5efec1b4a",
+    "sdf.js": "8287561dad07b3216542c06ceb1a0c176c97e17505b09aa46622debc1465cd5d"
+  },
+  "source": "weapons/tiger-hammer/detail/src"
+}

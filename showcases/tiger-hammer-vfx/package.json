@@ -1,0 +1,11 @@
+{
+  "name": "@img2threejs/tiger-hammer-vfx",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bundle": "esbuild play.js --bundle --minify --format=esm --target=chrome130 --legal-comments=linked --outfile=../../public/tiger-hammer-vfx/player.js"
+  },
+  "dependencies": {"three": "0.180.0"},
+  "devDependencies": {"esbuild": "0.28.2"}
+}
