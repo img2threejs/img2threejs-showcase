@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Play seven attacks with a nine-lantern war fan. In Nine Souls Judgment, a giant translucent fox head forms from soul fire, with nine plumes and red markings on its mask-like face. It roars and swallows the camera.">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="showcase.css">
-  <link rel="preload" href="startup.js" as="script">
-  <link rel="modulepreload" href="viewer.js">
-  <script type="module" src="showcase.js"></script>
+  <link rel="stylesheet" href="showcase.css?v=2">
+  <link rel="preload" href="startup.js?v=2" as="script">
+  <link rel="modulepreload" href="viewer.js?v=2">
+  <script type="module" src="showcase.js?v=2"></script>
   <title>Nine Soul Lanterns — Interactive 3D | img2threejs</title>
 </head>
 <body class="loading">
@@ -38,7 +38,13 @@
       </template>
       <button class="control" id="retry" type="button">Retry 3D</button>
     </div>
-    <noscript><style>#viewer-status { display: none }</style><p>Enable JavaScript to explore in 3D, or <a href="../references/soul-lantern-fan.webp">view a still of the fan</a>.</p></noscript>
+    <noscript>
+      <style>
+        #viewer-status, #attacks, #transport, #sound, .input-hint { display: none }
+        .loading #viewer-state { bottom: max(54px, calc(env(safe-area-inset-bottom) + 54px)); pointer-events: auto }
+      </style>
+      <p>Enable JavaScript to explore in 3D, or <a href="../references/soul-lantern-fan.webp">view a still of the fan</a>.</p>
+    </noscript>
   </section>
   <div class="action-dock" id="action-dock">
     <div id="attacks" role="group" aria-label="Attacks">
@@ -69,6 +75,6 @@
     <p class="visually-hidden" id="fullscreen-status" role="status"></p>
   </div>
 </main>
-<script src="startup.js"></script>
+<script src="startup.js?v=2"></script>
 </body>
 </html>

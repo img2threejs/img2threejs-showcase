@@ -184,7 +184,9 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
   const startup = /<script src="([^"]+)"/.exec(html)?.[1];
   assert.ok(startup, 'the page must execute its startup script');
   runInContext(await readFile(new URL(startup, root), 'utf8'), context);
-  await load(new URL('showcase.js', root));
+  const shell = /<script type="module" src="([^"]+)"/.exec(html)?.[1];
+  assert.ok(shell, 'the page must execute its showcase module');
+  await load(new URL(shell, root));
   assert.ok(viewer, 'the shell must import the viewer');
   let standInRenderer;
   return {

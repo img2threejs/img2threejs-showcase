@@ -1,6 +1,7 @@
 // Use an installed CloakBrowser package or set CLOAK_MODULE to its ESM entry.
 // EVIDENCE can be set to a directory for browser screenshots.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,7 +39,7 @@ async function visit(phone, run) {
   page.on('request', (request) => requests.push(new URL(request.url()).pathname));
   let release;
   const hold = new Promise((resolve) => { release = resolve; });
-  await page.route('**/viewer.js', (route) => hold.then(() => route.continue()));
+  await page.route('**/viewer.js*', (route) => hold.then(() => route.continue()));
   await page.addInitScript(() => {
     window.packWorkers = [];
     window.Worker = class extends Worker {
@@ -112,6 +113,42 @@ async function visit(phone, run) {
 
 const started = (page, id) => page.waitForFunction((name) => window.__fan?.ui?.attack?.id === name && window.__fan.ui.T > 0, id);
 
+test('cached HTML works with the new showcase shell and viewer on a phone', { timeout: 90_000 }, async () => {
+  const oldHtml = execFileSync('git', ['show', 'd22ab4e91eae18ce471f0568a88924641a4547ba:public/soul-lantern-fan/index.html'], {
+    cwd: fileURLToPath(new URL('../../', import.meta.url)), encoding: 'utf8',
+  });
+  assert.doesNotMatch(oldHtml, /startup\.js/);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    const requests = [];
+    page.on('request', (request) => requests.push(new URL(request.url()).pathname));
+    await page.route('**/soul-lantern-fan/', (route) => route.fulfill({ contentType: 'text/html', body: oldHtml }));
+    await page.goto(`${server.origin}/soul-lantern-fan/`, { waitUntil: 'commit' });
+    await page.waitForFunction(() => window.__fan?.log.foxLoaded, null, { timeout: 60_000 });
+    await page.getByRole('button', { name: 'Crimson Cuts', exact: true }).tap();
+    await started(page, 'cuts');
+    assert.equal(await page.getByRole('button', { name: 'Sound' }).getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.evaluate(() => window.__fan.sound.ctx), null);
+    assert.deepEqual(requests.filter((request) => request.endsWith('.pack')).map((request) => path.basename(request)).sort(),
+      ['fan-phone.pack', 'fox-phone.pack']);
+    assert.equal(requests.some((request) => /\.m4a$/.test(request)), false);
+  } finally { await context.close(); }
+});
+
+test('with JavaScript off the phone notice is clear of Credits and inert controls are hidden', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, javaScriptEnabled: false });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${server.origin}/soul-lantern-fan/`);
+    assert.equal(await page.locator('#attacks').isVisible(), false);
+    assert.equal(await page.locator('#transport').isVisible(), false);
+    const notice = await page.locator('#viewer-state noscript p').boundingBox();
+    const credits = await page.getByRole('link', { name: 'Credits' }).boundingBox();
+    assert.ok(notice && credits && notice.y + notice.height <= credits.y, 'notice is completely above Credits');
+  } finally { await context.close(); }
+});
+
 test('first phone visit downloads only the phone packs; seven taps animate without starting sound', { timeout: 90_000 }, () => visit(true, async (page) => {
   const sound = page.getByRole('button', { name: 'Sound' });
   assert.equal(await sound.getAttribute('aria-pressed'), 'false');
@@ -137,7 +174,7 @@ test('during loading, Turn the fan, 0 and Escape take back a press; fold and mut
     const page = await context.newPage();
     const audio = [];
     page.on('request', (request) => { if (request.url().endsWith('.m4a')) audio.push(request.url()); });
-    await page.route('**/viewer.js', (route) => hold.then(() => route.continue()));
+    await page.route('**/viewer.js*', (route) => hold.then(() => route.continue()));
     await page.goto(`${server.origin}/soul-lantern-fan/`, { waitUntil: 'commit' });
     const sound = page.getByRole('button', { name: 'Sound' });
     const cuts = page.getByRole('button', { name: 'Crimson Cuts', exact: true });
@@ -273,7 +310,7 @@ test('Awakening lights one lantern, then all nine in the rendered scene', { time
 
 test('loading and every attack fit the real showcase controls on desktop, tablet, and phone', { timeout: 480_000 }, async () => {
   const framingFailures = [];
-  for (const [width, height] of [[1920, 1080], [1440, 900], [768, 1024], [390, 844], [844, 390]]) {
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1280, 720], [768, 1024], [390, 844], [320, 568], [568, 320], [600, 360], [844, 390]]) {
     const phone = width <= 768 || height < 600;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
     try {
@@ -284,7 +321,7 @@ test('loading and every attack fit the real showcase controls on desktop, tablet
       page.on('response', (response) => { if (response.status() >= 400) misses.push(response.url()); });
       let release;
       const hold = new Promise((resolve) => { release = resolve; });
-      await page.route('**/viewer.js', (route) => hold.then(() => route.continue()));
+      await page.route('**/viewer.js*', (route) => hold.then(() => route.continue()));
       await page.goto(`${server.origin}/soul-lantern-fan/`, { waitUntil: 'commit' });
       const rail = page.getByRole('group', { name: 'Attacks' });
       const still = page.locator('#loading-still[src]');
@@ -400,6 +437,15 @@ test('loading and every attack fit the real showcase controls on desktop, tablet
         console.log(`${label}: ${frames.samples} samples, ${frames.foxFrames} visible spirit-head samples`);
         if (process.env.EVIDENCE) {
           await page.screenshot({ path: path.join(process.env.EVIDENCE, `final-${width}x${height}-${id ?? 'rest'}.png`) });
+          if (id && frames.failures.length) {
+            const time = Number.parseFloat(frames.failures[0]);
+            await page.evaluate((at) => {
+              const { ui, player } = window.__fan;
+              player.jump(ui.attack, at);
+              player.step(0);
+            }, time);
+            await page.screenshot({ path: path.join(process.env.EVIDENCE, `framing-failure-${width}x${height}-${id}-${time}.png`) });
+          }
         }
         if (id) await press(reset);
       }

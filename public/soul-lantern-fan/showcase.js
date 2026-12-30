@@ -37,8 +37,8 @@ function renderStatus(fan) {
 
   clearTimeout(loadNotice);
   const ready = fan.view === 'ready';
-  window.__fanStartup.finish();
-  window.__fanStartup.showWaiting(ready ? fan.waiting : null);
+  window.__fanStartup?.finish();
+  window.__fanStartup?.showWaiting(ready ? fan.waiting : null);
   state.hidden = ready;
   attackList.hidden = $('#transport').hidden = !ready;
   sound.disabled = $('#fold').disabled = $('#idle').disabled = !ready;
@@ -97,7 +97,9 @@ if (document.fullscreenEnabled && document.documentElement.requestFullscreen && 
   });
 }
 
-import('./viewer.js').then(() => {
+window.__mute ??= true;
+window.__fanTier ??= matchMedia('(pointer: coarse), (max-width: 699px)').matches || Math.min(screen.width, screen.height) < 700 ? 'phone' : 'desktop';
+import('./viewer.js?v=2').then(() => {
   if (window.__fan?.status) renderStatus(window.__fan.status);
 }).catch((error) => {
   console.error(error);

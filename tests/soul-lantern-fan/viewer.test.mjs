@@ -27,11 +27,21 @@ async function walk(url, prefix = '') {
 
 test('only the published files are shipped, and every one loads from the showcase route', async () => {
   assert.deepEqual(await walk(page), files.toSorted());
+  const html = await readFile(new URL('index.html', page), 'utf8');
+  const shell = await readFile(new URL('showcase.js', page), 'utf8');
+  const versioned = new Map();
+  for (const file of ['showcase.css', 'startup.js', 'viewer.js', 'showcase.js']) {
+    const urls = [...html.matchAll(new RegExp(`(?:href|src)="(${file.replace('.', '\\.')}\\?v=\\d+)"`, 'g'))].map(([, url]) => url);
+    assert.equal(urls.length, file === 'startup.js' ? 2 : 1, `${file}: cache-busted references`);
+    assert.equal(new Set(urls).size, 1, `${file}: preload and execution URL must match`);
+    versioned.set(file, urls[0]);
+  }
+  assert.equal(/\bimport\('\.\/([^']+)'\)/.exec(shell)?.[1], versioned.get('viewer.js'), 'viewer preload matches the dynamic import');
   const server = await startPagesServer(fileURLToPath(publicDir));
   try {
     for (const file of [...files, '../references/soul-lantern-fan.webp']) {
       const expected = await readFile(new URL(file, page));
-      const response = await fetch(`${server.origin}/soul-lantern-fan/${file}`);
+      const response = await fetch(`${server.origin}/soul-lantern-fan/${versioned.get(file) ?? file}`);
       assert.equal(response.status, 200, file);
       assert.ok(expected.length > 0, file);
       assert.ok(Buffer.from(await response.arrayBuffer()).equals(expected), file);
