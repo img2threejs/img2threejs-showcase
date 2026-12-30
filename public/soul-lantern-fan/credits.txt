@@ -1,0 +1,653 @@
+Nine Soul Lanterns — credits and licenses
+
+Scene and textures
+  The fan, fox and stage use original geometry, shaders and procedural textures.
+  The geometry packs carry these textures in phone and desktop resolutions:
+  fan.silk.map: Red silk colour
+  fan.silk.orm: Silk roughness and weave
+  fan.mask: Porcelain fox mask paint
+  fan.craze.map: Porcelain glaze cracks
+  fan.craze.fine: Glaze grain and pinholes
+  fan.broken: Fractured porcelain
+  fan.tail.map: Painted flame blades
+  fan.tail.orm: Flame blade roughness and metalness
+  fan.paper: Lantern paper
+  fox.flow: Spirit fox flame flow
+  Other surface details and effects are drawn procedurally at runtime.
+
+Software
+  Three.js and OrbitControls (MIT), fflate (MIT), and img2threejs VFX (Apache 2.0): see licenses.txt.
+
+Sound of the Nine Soul Lanterns
+
+Every sound is a recording published under Creative Commons 0 1.0 (public domain dedication).
+The licence was read on each source page on 2026-12-29. The mixes use recorded sounds and added reverb.
+Licence text: https://creativecommons.org/publicdomain/zero/1.0/
+
+"RAH_Flapping_Fabric_1.flac" by _earthbound_
+  https://freesound.org/people/_earthbound_/sounds/57278/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"normal paint strokes_1-2.aif" by acrober
+  https://freesound.org/people/acrober/sounds/86113/
+  CC0 1.0, used in: seal
+
+"slowpaintstrokes_1-2.aif" by acrober
+  https://freesound.org/people/acrober/sounds/86114/
+  CC0 1.0, used in: seal
+
+"Paper_Shake.aif" by kbnevel
+  https://freesound.org/people/kbnevel/sounds/119847/
+  CC0 1.0, used in: lilies, phantoms, seal
+
+"Slow Creaking Stereo.wav" by harveyism
+  https://freesound.org/people/harveyism/sounds/130364/
+  CC0 1.0, used in: lilies
+
+"Bell at Daitokuji temple,kyoto.wav" by nahmandub
+  https://freesound.org/people/nahmandub/sounds/131348/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience
+
+"KleAudio_CrackingBone2_msST.wav" by kleanthism
+  https://freesound.org/people/kleanthism/sounds/145363/
+  CC0 1.0, used in: judgment
+
+"Fire Breath.wav" by bspiller5
+  https://freesound.org/people/bspiller5/sounds/157616/
+  CC0 1.0, used in: judgment
+
+"Sliding Trailer Woosh" by qubodup
+  https://freesound.org/people/qubodup/sounds/171255/
+  CC0 1.0, used in: cuts, cyclone
+
+"Ice Hit 1.wav" by ecfike
+  https://freesound.org/people/ecfike/sounds/177222/
+  CC0 1.0, used in: judgment
+
+"rustling paper.wav" by keweldog
+  https://freesound.org/people/keweldog/sounds/181774/
+  CC0 1.0, used in: seal
+
+"vault.aiff" by franzzle
+  https://freesound.org/people/franzzle/sounds/184843/
+  CC0 1.0, used in: phantoms, seal
+
+"Bonfire Being Lit" by samararaine
+  https://freesound.org/people/samararaine/sounds/186374/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, lilies, ambience
+
+"big wooden door open close.wav by Denis Chapon" by Denis%20Chapon
+  https://freesound.org/people/Denis%20Chapon/sounds/191814/
+  CC0 1.0, used in: seal
+
+"underwater_loop1.wav" by cubicApocalypse
+  https://freesound.org/people/cubicApocalypse/sounds/195509/
+  CC0 1.0, used in: lilies
+
+"Knife throw 1.aif" by kylepyke
+  https://freesound.org/people/kylepyke/sounds/196562/
+  CC0 1.0, used in: phantoms
+
+"Knife throw 2.aif" by kylepyke
+  https://freesound.org/people/kylepyke/sounds/196563/
+  CC0 1.0, used in: phantoms
+
+"singing bowl sing.wav" by ryancacophony
+  https://freesound.org/people/ryancacophony/sounds/202004/
+  CC0 1.0, used in: lilies, phantoms, seal
+
+"Wine Glass Tones" by Zott820
+  https://freesound.org/people/Zott820/sounds/209581/
+  CC0 1.0, used in: lilies
+
+"crotales.wav" by andrescompovigo
+  https://freesound.org/people/andrescompovigo/sounds/219633/
+  CC0 1.0, used in: phantoms
+
+"Chinese Gong, finish Session 2014-06-10-29,143" by the_very_Real_Horst
+  https://freesound.org/people/the_very_Real_Horst/sounds/240382/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"burning air" by sergeeo
+  https://freesound.org/people/sergeeo/sounds/242721/
+  CC0 1.0, used in: lilies, seal
+
+"fire-whoosh.wav" by hnhnh
+  https://freesound.org/people/hnhnh/sounds/244926/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, lilies
+
+"Umbrella Open Sound" by Kodack
+  https://freesound.org/people/Kodack/sounds/256481/
+  CC0 1.0, used in: cuts
+
+"Ice Crack 1" by j_p_higgins
+  https://freesound.org/people/j_p_higgins/sounds/262635/
+  CC0 1.0, used in: judgment
+
+"Sub Rush 2" by JarredGibb
+  https://freesound.org/people/JarredGibb/sounds/263895/
+  CC0 1.0, used in: judgment
+
+"lion_growls.wav" by stratcat322
+  https://freesound.org/people/stratcat322/sounds/270383/
+  CC0 1.0, used in: cyclone, judgment
+
+"The Deep Elevator.wav" by Arcadium1
+  https://freesound.org/people/Arcadium1/sounds/316873/
+  CC0 1.0, used in: seal
+
+"Paper Sketchbook Page Flips 2" by OwlStorm
+  https://freesound.org/people/OwlStorm/sounds/320149/
+  CC0 1.0, used in: seal
+
+"Depth Charges Kaboom SFX" by Renovatio871
+  https://freesound.org/people/Renovatio871/sounds/324924/
+  CC0 1.0, used in: cyclone
+
+"knife sharpen 02.wav" by Anthousai
+  https://freesound.org/people/Anthousai/sounds/336593/
+  CC0 1.0, used in: phantoms
+
+"Ghost Breath.wav" by Argon098
+  https://freesound.org/people/Argon098/sounds/338344/
+  CC0 1.0, used in: awakening, judgment
+
+"Spooky Breath" by pqr
+  https://freesound.org/people/pqr/sounds/341751/
+  CC0 1.0, used in: seal
+
+"Ice cracking" by timbreknight
+  https://freesound.org/people/timbreknight/sounds/342546/
+  CC0 1.0, used in: judgment
+
+"Pages Flipping" by amholma
+  https://freesound.org/people/amholma/sounds/344359/
+  CC0 1.0, used in: seal
+
+"Paper Rustle" by BenjaminNelan
+  https://freesound.org/people/BenjaminNelan/sounds/353125/
+  CC0 1.0, used in: seal
+
+"Wind Whipping By.wav" by FunWithSound
+  https://freesound.org/people/FunWithSound/sounds/361487/
+  CC0 1.0, used in: cyclone, judgment
+
+"Lanzamiento_Cuchillo_s.wav" by Samusasi
+  https://freesound.org/people/Samusasi/sounds/364471/
+  CC0 1.0, used in: cuts, judgment, lilies, phantoms
+
+"LeavesRustling.mp3" by SierraHWills
+  https://freesound.org/people/SierraHWills/sounds/368453/
+  CC0 1.0, used in: lilies
+
+"Water drops_northern87" by northern87
+  https://freesound.org/people/northern87/sounds/369989/
+  CC0 1.0, used in: lilies
+
+"Strong Wind Recorded with Soundfield Microphone Manchester 2" by keirofinch
+  https://freesound.org/people/keirofinch/sounds/376534/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"13GBernardD_papir.wav" by 13GPanska_Bernard_David
+  https://freesound.org/people/13GPanska_Bernard_David/sounds/376838/
+  CC0 1.0, used in: cuts, lilies, phantoms, seal
+
+"Paper Fluttering.wav" by bbrocer
+  https://freesound.org/people/bbrocer/sounds/382654/
+  CC0 1.0, used in: seal
+
+"Steel - Combination drop short" by ldezem
+  https://freesound.org/people/ldezem/sounds/386218/
+  CC0 1.0, used in: cuts, cyclone, judgment
+
+"Sword Movement Single 2" by deleted_user_6479820
+  https://freesound.org/people/deleted_user_6479820/sounds/395265/
+  CC0 1.0, used in: cuts, cyclone
+
+"throwing knives - hit.wav" by Anthousai
+  https://freesound.org/people/Anthousai/sounds/398725/
+  CC0 1.0, used in: phantoms
+
+"Chain Rattling - 1" by Roxis_Boy
+  https://freesound.org/people/Roxis_Boy/sounds/401622/
+  CC0 1.0, used in: seal
+
+"door metal big heavy close kinda slam thud echo offmic.wav" by kyles
+  https://freesound.org/people/kyles/sounds/406197/
+  CC0 1.0, used in: phantoms, seal
+
+"Combust.wav" by GrimGrum
+  https://freesound.org/people/GrimGrum/sounds/412558/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, lilies, ambience
+
+"Water_Spashing_One_Shot.wav" by IPaddeh
+  https://freesound.org/people/IPaddeh/sounds/422872/
+  CC0 1.0, used in: lilies
+
+"Crumpling Paper" by Black_River_Phonogram
+  https://freesound.org/people/Black_River_Phonogram/sounds/424606/
+  CC0 1.0, used in: lilies
+
+"Reversed Crotale Hit" by Infinita08
+  https://freesound.org/people/Infinita08/sounds/434745/
+  CC0 1.0, used in: phantoms, seal
+
+"singing bowl.wav" by zambolino
+  https://freesound.org/people/zambolino/sounds/439235/
+  CC0 1.0, used in: lilies
+
+"Vault 2" by lezaarth
+  https://freesound.org/people/lezaarth/sounds/445099/
+  CC0 1.0, used in: phantoms, seal
+
+"Rustling Paper" by HarpyHarpHarp
+  https://freesound.org/people/HarpyHarpHarp/sounds/449127/
+  CC0 1.0, used in: seal
+
+"jingle bells jingling 5" by toddcircle
+  https://freesound.org/people/toddcircle/sounds/451639/
+  CC0 1.0, used in: awakening
+
+"ratchet pulley winch pull metal plastic junk slide rattle.flac" by kyles
+  https://freesound.org/people/kyles/sounds/454148/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Opening the sarcophagus" by Breviceps
+  https://freesound.org/people/Breviceps/sounds/457529/
+  CC0 1.0, used in: phantoms
+
+"1.10_burning-paper.wav" by 15GKovacovaJulie
+  https://freesound.org/people/15GKovacovaJulie/sounds/461075/
+  CC0 1.0, used in: cuts, lilies, phantoms, seal
+
+"Pressure Plate" by proolsen
+  https://freesound.org/people/proolsen/sounds/466272/
+  CC0 1.0, used in: phantoms
+
+"Demon_Lion_Monster_Growl_Roar" by Manim8
+  https://freesound.org/people/Manim8/sounds/469123/
+  CC0 1.0, used in: judgment
+
+"FX - Swoosh - Low Pitch" by bolkmar
+  https://freesound.org/people/bolkmar/sounds/475135/
+  CC0 1.0, used in: cuts, cyclone
+
+"ESE - WHOOSH - CALM - Fire Flame.wav" by EpicSoundEffects
+  https://freesound.org/people/EpicSoundEffects/sounds/475879/
+  CC0 1.0, used in: cuts, cyclone
+
+"Impact: Stone" by Sheyvan
+  https://freesound.org/people/Sheyvan/sounds/476117/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Leave reed rustle" by JonCon_Library
+  https://freesound.org/people/JonCon_Library/sounds/483123/
+  CC0 1.0, used in: lilies
+
+"taiko.wav" by Anuj_Shrestha1
+  https://freesound.org/people/Anuj_Shrestha1/sounds/486140/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Gong Brilliant Paiste 32"" by JensZygar
+  https://freesound.org/people/JensZygar/sounds/486629/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Fluttering Chinese Fan 02" by leonelmail
+  https://freesound.org/people/leonelmail/sounds/508673/
+  CC0 1.0, used in: phantoms, seal
+
+"Fluttering Chinese Fan 01" by leonelmail
+  https://freesound.org/people/leonelmail/sounds/508674/
+  CC0 1.0, used in: phantoms, seal
+
+"Alfaia Hit" by Sassaby
+  https://freesound.org/people/Sassaby/sounds/509528/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Paper Petals ASMR 02.wav" by vero.marengere
+  https://freesound.org/people/vero.marengere/sounds/513405/
+  CC0 1.0, used in: lilies
+
+"TRIANGLE - 2" by SamuelGremaud
+  https://freesound.org/people/SamuelGremaud/sounds/517646/
+  CC0 1.0, used in: phantoms
+
+"TRIANGLE - 1" by SamuelGremaud
+  https://freesound.org/people/SamuelGremaud/sounds/517647/
+  CC0 1.0, used in: phantoms
+
+"Crickets At Night - Raw sound" by Defelozedd94
+  https://freesound.org/people/Defelozedd94/sounds/522299/
+  CC0 1.0, used in: ambience
+
+"ceramic cup shatters on tile floor" by geraldfiebig
+  https://freesound.org/people/geraldfiebig/sounds/524999/
+  CC0 1.0, used in: judgment
+
+"Knife throw wood hits" by shtran
+  https://freesound.org/people/shtran/sounds/531877/
+  CC0 1.0, used in: phantoms
+
+"dragon breathe ire" by soundmast123
+  https://freesound.org/people/soundmast123/sounds/532156/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, lilies
+
+"Chain.ogg" by egomassive
+  https://freesound.org/people/egomassive/sounds/536737/
+  CC0 1.0, used in: seal
+
+"Fire Burst Flash" by Za-Games
+  https://freesound.org/people/Za-Games/sounds/539972/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Sword drawn" by colorsCrimsonTears
+  https://freesound.org/people/colorsCrimsonTears/sounds/545695/
+  CC0 1.0, used in: phantoms
+
+"squelching.mp3" by tiddles451
+  https://freesound.org/people/tiddles451/sounds/547446/
+  CC0 1.0, used in: lilies
+
+"Small Bell" by NachtmahrTV
+  https://freesound.org/people/NachtmahrTV/sounds/553214/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience
+
+"Fox scream in the forest" by nielstii
+  https://freesound.org/people/nielstii/sounds/554308/
+  CC0 1.0, used in: awakening, judgment
+
+"JM_NATURAL ELEMENTS_Wind 01 - Tornado - Inside a metalic squeaking building.wav" by Julien_Matthey
+  https://freesound.org/people/Julien_Matthey/sounds/557188/
+  CC0 1.0, used in: cyclone, ambience
+
+"Bricks/Stones/Rocks/Gravel Falling" by iwanPlays
+  https://freesound.org/people/iwanPlays/sounds/567249/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Thunder big crack explosive close ms 77mel 190903.flac" by TRP
+  https://freesound.org/people/TRP/sounds/574412/
+  CC0 1.0, used in: awakening, cyclone
+
+"Heavy stone door opens 2" by PostProdDog
+  https://freesound.org/people/PostProdDog/sounds/578491/
+  CC0 1.0, used in: seal
+
+"Sword draw unsheathe" by SamsterBirdies
+  https://freesound.org/people/SamsterBirdies/sounds/581594/
+  CC0 1.0, used in: phantoms
+
+"spooky ghost wind 01.mp3" by TitanKaempfer
+  https://freesound.org/people/TitanKaempfer/sounds/582300/
+  CC0 1.0, used in: cyclone
+
+"Chain rattling" by georgesavic
+  https://freesound.org/people/georgesavic/sounds/593458/
+  CC0 1.0, used in: phantoms, seal
+
+"Katana unsheathing.wav" by Scottrex05
+  https://freesound.org/people/Scottrex05/sounds/593484/
+  CC0 1.0, used in: phantoms
+
+"Rustling leaves.wav" by Elandre01
+  https://freesound.org/people/Elandre01/sounds/594400/
+  CC0 1.0, used in: lilies
+
+"DRAGGING CHAIN.wav" by genel
+  https://freesound.org/people/genel/sounds/611671/
+  CC0 1.0, used in: seal
+
+"Singing Bowl - Soft Stick Meditative Hit" by Rimych
+  https://freesound.org/people/Rimych/sounds/616335/
+  CC0 1.0, used in: lilies, phantoms, seal
+
+"Multiple Bones Cracking" by rydra_wong
+  https://freesound.org/people/rydra_wong/sounds/621977/
+  CC0 1.0, used in: judgment
+
+"paper, thin, tracing, blueprint, rustle.wav" by golovlev.sound
+  https://freesound.org/people/golovlev.sound/sounds/632220/
+  CC0 1.0, used in: seal
+
+"Fox Screams" by Soundburst
+  https://freesound.org/people/Soundburst/sounds/634005/
+  CC0 1.0, used in: awakening, judgment
+
+"Iron Tools" by LaurenPonder
+  https://freesound.org/people/LaurenPonder/sounds/635702/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"chain light solid rattle various rough and soft SM leash3.flac" by kyles
+  https://freesound.org/people/kyles/sounds/637356/
+  CC0 1.0, used in: seal
+
+"Big Metal Shine 02.m4a" by WhiteFire43
+  https://freesound.org/people/WhiteFire43/sounds/641388/
+  CC0 1.0, used in: phantoms
+
+"Big Metal Shine 01.m4a" by WhiteFire43
+  https://freesound.org/people/WhiteFire43/sounds/641389/
+  CC0 1.0, used in: phantoms
+
+"LargeBrush.wav" by Ches_Bar
+  https://freesound.org/people/Ches_Bar/sounds/650348/
+  CC0 1.0, used in: seal
+
+"paper flipping.wav" by 12beesinatrenchcoat
+  https://freesound.org/people/12beesinatrenchcoat/sounds/653954/
+  CC0 1.0, used in: seal
+
+"Unsheathe Blade" by Blazewasbored
+  https://freesound.org/people/Blazewasbored/sounds/655341/
+  CC0 1.0, used in: phantoms
+
+"rock slide.wav" by 21100495
+  https://freesound.org/people/21100495/sounds/655368/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"chains dragging and dropping.m4a" by smjosephrn
+  https://freesound.org/people/smjosephrn/sounds/663921/
+  CC0 1.0, used in: seal
+
+"Sword or knife draw" by 2create
+  https://freesound.org/people/2create/sounds/668607/
+  CC0 1.0, used in: cuts, judgment
+
+"temple_bell_002.wav" by tec_studio
+  https://freesound.org/people/tec_studio/sounds/668647/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Stretch - Short" by NearTheAtmoshphere
+  https://freesound.org/people/NearTheAtmoshphere/sounds/676988/
+  CC0 1.0, used in: lilies
+
+"partially dried rose petal rubbed, crushed and torn.wav" by whalesofjupiter
+  https://freesound.org/people/whalesofjupiter/sounds/677402/
+  CC0 1.0, used in: lilies
+
+"Metal gate closing.WAV" by thomasanthony321
+  https://freesound.org/people/thomasanthony321/sounds/682775/
+  CC0 1.0, used in: seal
+
+"JH Big Tom 2 (F 1.5 sec).wav" by Johnnie_Holiday
+  https://freesound.org/people/Johnnie_Holiday/sounds/687924/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Bag of rubble impact" by Sadiquecat
+  https://freesound.org/people/Sadiquecat/sounds/691985/
+  CC0 1.0, used in: judgment
+
+"Windy Wind Chimes" by SugarANDRocks
+  https://freesound.org/people/SugarANDRocks/sounds/695627/
+  CC0 1.0, used in: ambience
+
+"Water drops with reverb" by Patrick_Corra
+  https://freesound.org/people/Patrick_Corra/sounds/696438/
+  CC0 1.0, used in: lilies
+
+"tiger, roar, growl, wild" by FALL-E
+  https://freesound.org/people/FALL-E/sounds/696476/
+  CC0 1.0, used in: judgment
+
+"Big falling debris (crash)" by xkeril
+  https://freesound.org/people/xkeril/sounds/703247/
+  CC0 1.0, used in: cuts, cyclone, judgment
+
+"Female exhale_JLD" by jladuca
+  https://freesound.org/people/jladuca/sounds/710369/
+  CC0 1.0, used in: lilies
+
+"Bowed Crotales 9" by josh.stovall
+  https://freesound.org/people/josh.stovall/sounds/711619/
+  CC0 1.0, used in: phantoms
+
+"Stone crash" by discofield
+  https://freesound.org/people/discofield/sounds/711657/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"- Deep Breath" by rrehl
+  https://freesound.org/people/rrehl/sounds/717167/
+  CC0 1.0, used in: lilies
+
+"paper_rustling_03" by Spaghetto87
+  https://freesound.org/people/Spaghetto87/sounds/731484/
+  CC0 1.0, used in: seal
+
+"Whoosh Triple" by velcronator
+  https://freesound.org/people/velcronator/sounds/733891/
+  CC0 1.0, used in: cyclone
+
+"Leather - Creak, soft" by Vrymaa
+  https://freesound.org/people/Vrymaa/sounds/734598/
+  CC0 1.0, used in: lilies
+
+"Chains - heavy" by Vrymaa
+  https://freesound.org/people/Vrymaa/sounds/734608/
+  CC0 1.0, used in: seal
+
+"Heavy Stone Scraping, Being Dragged" by CheatinSloth
+  https://freesound.org/people/CheatinSloth/sounds/738784/
+  CC0 1.0, used in: phantoms
+
+"Crackling and Tearing (Fire, Ice, Stone breaking, Paper)" by CheatinSloth
+  https://freesound.org/people/CheatinSloth/sounds/738785/
+  CC0 1.0, used in: seal
+
+"Whipping T-shirt" by Sadiquecat
+  https://freesound.org/people/Sadiquecat/sounds/742810/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"LEQUE BATENDO" by augustagui
+  https://freesound.org/people/augustagui/sounds/743226/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Stone Sliding" by qubodup
+  https://freesound.org/people/qubodup/sounds/743262/
+  CC0 1.0, used in: phantoms
+
+"Glass Ping" by tix99
+  https://freesound.org/people/tix99/sounds/745014/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience
+
+"DSGNImpt_Deep Cinematic Impact 1_ZAZZ" by zazz.sound.design
+  https://freesound.org/people/zazz.sound.design/sounds/754420/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"DSGNImpt_Deep Cinematic Impact 3_ZAZZ" by zazz.sound.design
+  https://freesound.org/people/zazz.sound.design/sounds/754422/
+  CC0 1.0, used in: cuts, cyclone, judgment
+
+"Bear Angry Growl" by celldroid
+  https://freesound.org/people/celldroid/sounds/763026/
+  CC0 1.0, used in: judgment
+
+"glass middle smooth" by platomica
+  https://freesound.org/people/platomica/sounds/787904/
+  CC0 1.0, used in: lilies
+
+"Temple Gong 1" by kerozenne
+  https://freesound.org/people/kerozenne/sounds/803158/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment, ambience
+
+"Manticore growls and snarls" by Ovkovko
+  https://freesound.org/people/Ovkovko/sounds/826787/
+  CC0 1.0, used in: cyclone, judgment
+
+"Metallic Slam Bang from Closing Gate" by bassimat
+  https://freesound.org/people/bassimat/sounds/833566/
+  CC0 1.0, used in: lilies, seal
+
+"DOORSton_Stone Door Opening, Secret Passage Entry" by harrisonlace
+  https://freesound.org/people/harrisonlace/sounds/833925/
+  CC0 1.0, used in: phantoms
+
+"Closeup Thunder Strike 01" by loganzsound
+  https://freesound.org/people/loganzsound/sounds/840628/
+  CC0 1.0, used in: awakening, cyclone, judgment
+
+"Dog Teeth Clattering Clicking" by qubodup
+  https://freesound.org/people/qubodup/sounds/841350/
+  CC0 1.0, used in: judgment
+
+"Deep Explosion with Falling Debris" by Robo9418
+  https://freesound.org/people/Robo9418/sounds/841831/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Concrete Breaks Several Denoised" by loganzsound
+  https://freesound.org/people/loganzsound/sounds/843339/
+  CC0 1.0, used in: awakening, cuts, cyclone, judgment
+
+"Stone Slab Door Grinding - Heavy Rock Scrape (Mono)" by NahuelMartinez
+  https://freesound.org/people/NahuelMartinez/sounds/844329/
+  CC0 1.0, used in: phantoms
+
+"Cigarette drag embers crackle - inhale - exhale (CC0)" by ATP2-kh
+  https://freesound.org/people/ATP2-kh/sounds/853043/
+  CC0 1.0, used in: lilies, seal
+
+"Suction tube with fade in and pop" by Hazelr1ver
+  https://freesound.org/people/Hazelr1ver/sounds/855977/
+  CC0 1.0, used in: seal
+
+"Ink Quill Writing on Parchment ASMR" by brktkrgll
+  https://freesound.org/people/brktkrgll/sounds/856167/
+  CC0 1.0, used in: seal
+
+"260710- Celery Stalk Snap 1" by Valerie-Vivegnis
+  https://freesound.org/people/Valerie-Vivegnis/sounds/862073/
+  CC0 1.0, used in: lilies
+
+"260710- Celery Stalk Snap 2" by Valerie-Vivegnis
+  https://freesound.org/people/Valerie-Vivegnis/sounds/862074/
+  CC0 1.0, used in: lilies
+
+"260710- Celery Stalk Snap 3" by Valerie-Vivegnis
+  https://freesound.org/people/Valerie-Vivegnis/sounds/862075/
+  CC0 1.0, used in: judgment, lilies
+
+"260710- Celery Stalk Snap 4" by Valerie-Vivegnis
+  https://freesound.org/people/Valerie-Vivegnis/sounds/862076/
+  CC0 1.0, used in: lilies
+
+"Plant Stem Break" by JuneBeetle
+  https://freesound.org/people/JuneBeetle/sounds/862942/
+  CC0 1.0, used in: judgment, lilies
+
+"Plant Stem Break 2" by JuneBeetle
+  https://freesound.org/people/JuneBeetle/sounds/863011/
+  CC0 1.0, used in: judgment, lilies
+
+"Storm_Boelo_Heavy_Wind_Gusts_Whistling_5" by SignatureSoundsOrg
+  https://freesound.org/people/SignatureSoundsOrg/sounds/875997/
+  CC0 1.0, used in: cyclone
+
+"Whoosh Deep Heavy" by Qvantor
+  https://freesound.org/people/Qvantor/sounds/877977/
+  CC0 1.0, used in: awakening, cyclone, judgment
+
+"Heavy Slam Impact" by Qvantor
+  https://freesound.org/people/Qvantor/sounds/879268/
+  CC0 1.0, used in: seal
+
+"Water Rumble" by CAT-FOX_ALEX
+  https://freesound.org/people/CAT-FOX_ALEX/sounds/885125/
+  CC0 1.0, used in: lilies

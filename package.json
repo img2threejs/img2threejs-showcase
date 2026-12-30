@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "check:donate": "node scripts/check-donate-integrity.mjs",
-    "prebuild": "npm run check:donate && npm run test:raven-scythe && npm run test:lighting && npm run test:serpent-draw && npm run check:iphone-duo && npm run check:tropical-island && npm run build:living-room && npm run build:modern-bedroom && npm run build:warm-modern-house && npm run build:phoenix",
+    "prebuild": "npm run check:donate && npm run test:raven-scythe && npm run test:soul-lantern-fan && npm run test:lighting && npm run test:serpent-draw && npm run check:iphone-duo && npm run check:tropical-island && npm run build:living-room && npm run build:modern-bedroom && npm run build:warm-modern-house && npm run build:phoenix",
     "dev": "vite",
     "build": "tsc --noEmit && node --max-old-space-size=8192 node_modules/vite/bin/vite.js build",
     "postbuild": "npm run check:tropical-island -- --dist && npm run test:source && npm run test:r169-notice && node --import tsx --test tests/warrior/surface-data.test.ts tests/warrior/reload.test.ts && node --test tests/white-tiger-hammer/page.test.mjs && npm run build:demos-json && npm run build:share-pages && npm run check:share-pages && npm run test:share && npm run test:share:http && npm run test:share:zip && node scripts/check-pages-size.mjs",
@@ -43,6 +43,8 @@
     "test:skybound": "tsx --test tests/skybound-adventure/simulation.test.ts",
     "build:demos-json": "node --import tsx scripts/demos-json.mjs dist/demos.json",
     "test:raven-scythe": "node --test tests/raven-scythe/viewer.test.mjs",
+    "test:soul-lantern-fan": "node --experimental-vm-modules --test tests/soul-lantern-fan/viewer.test.mjs tests/soul-lantern-fan/runtime.test.mjs",
+    "test:soul-lantern-fan:browser": "node --test tests/soul-lantern-fan/browser.mjs",
     "test:demos-json": "node --import tsx --test scripts/demos-json.test.mjs"
   },
   "dependencies": {

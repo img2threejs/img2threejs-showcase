@@ -226,13 +226,13 @@ function decodeSurfaceStream(stream: Uint8Array, nodes: readonly EncodedNode[]):
   return surfaces;
 }
 
-export function decodeSurfaces(base64: string, nodes: readonly EncodedNode[]): DecodedSurface[] {
-  return decodeSurfaceStream(decodeBase64(base64), nodes);
+export function decodeSurfaces(stream: string | Uint8Array, nodes: readonly EncodedNode[]): DecodedSurface[] {
+  return decodeSurfaceStream(typeof stream === 'string' ? decodeBase64(stream) : stream, nodes);
 }
 
 /** Decode one node without rebuilding every higher-detail sibling in the shared stream. */
 export function decodeSurfaceNode(
-  base64: string,
+  input: string | Uint8Array,
   nodes: readonly EncodedNode[],
   node: number,
 ): DecodedSurface {
@@ -243,7 +243,7 @@ export function decodeSurfaceNode(
   );
   let start = 0;
   for (let i = 0; i < index; i += 1) start += byteLength(nodes[i]);
-  const stream = decodeBase64(base64);
+  const stream = typeof input === 'string' ? decodeBase64(input) : input;
   const end = start + byteLength(nodes[index]);
   if (end > stream.length) throw new Error(`encoded surfaces: node ${node} ends beyond stream`);
   return decodeSurfaceStream(stream.subarray(start, end), [nodes[index]])[0];

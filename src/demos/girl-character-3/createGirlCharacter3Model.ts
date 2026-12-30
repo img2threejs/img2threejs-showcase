@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { TRIANGLE_BUDGET, REFERENCE_TOTALS, CHARACTER_LEFT_SIGN } from './measuredRings';
 import { nodeGeometries, strandsForNode } from './sectionLoft';
 import { sheetFor } from './atlas';
-import { decodeMeshes, type DecodedMesh, type EncodedMesh } from './meshCodec';
+import { decodeMeshes, type DecodedMesh } from './meshCodec';
+import { unpackSurfaceBytes } from '../warrior/surfaceStream';
 import { createGirlCharacter3Materials, type MaterialSet } from './materials';
 import {
   buildSkeleton, bindGeometryToSkeleton, bindRigidToNearestBone, overrideWeights, blendBoneInSphere,
@@ -391,7 +392,6 @@ function withAtlas(base: THREE.MeshPhysicalMaterial, node: number): THREE.MeshPh
  * main bundle stays small; it arrives as a script chunk like the rest of the demo, not as a GLB, a .bin
  * or an image.
  */
-type MeshData = { MESH_LEVEL: string; MESH_PARTS: readonly EncodedMesh[]; MESH_STREAM: string };
 
 /**
  * Quality levels, and why they are done by INDEX REDUCTION rather than by rebuilding the surface.
@@ -511,7 +511,11 @@ function loadSurfaces(): Promise<void> {
   // Both modules are code-split: together they are the bulk of this demo, and the main bundle has no
   // business carrying them for the demos nobody opened.
   decodePromise ??= Promise.all([
-    import('./meshData') as Promise<MeshData>,
+    import('./meshData').then(async ({ MESH_LEVEL, MESH_PARTS, MESH_STREAM_GZIP }) => ({
+      level: MESH_LEVEL,
+      parts: MESH_PARTS,
+      bytes: await unpackSurfaceBytes(MESH_STREAM_GZIP),
+    })),
     import('./textureData'),
     // Code-split with the surfaces it reduces, and awaited here because its WASM is not ready
     // synchronously -- the model build is, so the wait has to happen where there already is one.
@@ -520,9 +524,9 @@ function loadSurfaces(): Promise<void> {
       .catch(() => null),
   ]).then(([data, textures, simplify]) => {
     simplifier = simplify as Simplifier | null;
-    const decoded = decodeMeshes(data.MESH_STREAM, data.MESH_PARTS);
+    const decoded = decodeMeshes(data.bytes, data.parts);
     decodedParts = new Map(decoded.map((part) => [part.node, part]));
-    decodedLevel = data.MESH_LEVEL;
+    decodedLevel = data.level;
     referenceTextures = {
       colour: textures.TEXTURE_COLOUR,
       normal: textures.TEXTURE_NORMAL,
