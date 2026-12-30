@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { test } from 'node:test';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, inflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { startPagesServer } from '../share/pages-server.mjs';
 
 const publicDir = new URL('../../public/', import.meta.url);
 const page = new URL('soul-lantern-fan/', publicDir);
 const cover = new URL('references/soul-lantern-fan.webp', publicDir);
-const packs = ['fan', 'fox'].flatMap((kind) => ['desktop', 'phone'].map((tier) => `assets/${kind}-${tier}.pack`));
+const packs = ['fan-desktop', 'fan-phone', 'fox-page', 'fox-phone'].map((name) => `assets/${name}.pack`);
+const stills = ['still-wide', 'still-tall'].map((name) => `assets/${name}.webp`);
 const sounds = ['ambience', 'awakening', 'cuts', 'cyclone', 'judgment', 'lilies', 'phantoms', 'seal'].map((id) => `sounds/${id}.m4a`);
-const files = ['index.html', 'showcase.js', 'showcase.css', 'viewer.js', 'credits.txt', 'licenses.txt', ...packs, ...sounds];
+const files = ['index.html', 'startup.js', 'showcase.js', 'showcase.css', 'viewer.js', 'credits.txt', 'licenses.txt', ...packs, ...stills, ...sounds];
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 
 async function walk(url, prefix = '') {
@@ -26,17 +27,28 @@ async function walk(url, prefix = '') {
 
 test('only the published files are shipped, and every one loads from the showcase route', async () => {
   assert.deepEqual(await walk(page), files.toSorted());
+  const html = await readFile(new URL('index.html', page), 'utf8');
+  const shell = await readFile(new URL('showcase.js', page), 'utf8');
+  const versioned = new Map();
+  for (const file of ['showcase.css', 'startup.js', 'viewer.js', 'showcase.js']) {
+    const urls = [...html.matchAll(new RegExp(`(?:href|src)="(${file.replace('.', '\\.')}\\?v=\\d+)"`, 'g'))].map(([, url]) => url);
+    assert.equal(urls.length, file === 'startup.js' ? 2 : 1, `${file}: cache-busted references`);
+    assert.equal(new Set(urls).size, 1, `${file}: preload and execution URL must match`);
+    versioned.set(file, urls[0]);
+  }
+  assert.equal(/\bimport\('\.\/([^']+)'\)/.exec(shell)?.[1], versioned.get('viewer.js'), 'viewer preload matches the dynamic import');
   const server = await startPagesServer(fileURLToPath(publicDir));
   try {
     for (const file of [...files, '../references/soul-lantern-fan.webp']) {
       const expected = await readFile(new URL(file, page));
-      const response = await fetch(`${server.origin}/soul-lantern-fan/${file}`);
+      const response = await fetch(`${server.origin}/soul-lantern-fan/${versioned.get(file) ?? file}`);
       assert.equal(response.status, 200, file);
       assert.ok(expected.length > 0, file);
       assert.ok(Buffer.from(await response.arrayBuffer()).equals(expected), file);
     }
-    for (const file of ['index.html', 'viewer.js', 'showcase.js']) {
-      assert.doesNotMatch(await readFile(new URL(file, page), 'utf8'), /reference\.png|\/(?:Users|home)\/|side[-_ ]by[-_ ]side|outline[-_ ]overlay/i, file);
+    for (const file of ['index.html', 'viewer.js', 'showcase.js', 'startup.js', 'credits.txt']) {
+      const forbidden = (await readFile(new URL(file, page), 'utf8')).match(/reference\.png|\/(?:Users|home)\/|(?:side[-_ ]by[-_ ]side|outline[-_ ]overlay)\.(?:png|jpe?g|webp)|fox-desktop\.pack/i);
+      assert.equal(forbidden?.[0], undefined, file);
     }
   } finally { await server.close(); }
 });
@@ -57,16 +69,35 @@ test('all eight mixes have complete recording credits; every packed texture has 
   }
   for (const file of packs) {
     const bytes = await readFile(new URL(file, page));
-    const offset = 4 + bytes.readUInt32LE(0);
-    const { gz, tex } = JSON.parse(bytes.subarray(4, offset));
-    assert.ok(gunzipSync(bytes.subarray(offset, offset + gz)).length, file);
-    assert.ok(tex.length, file);
-    for (const { key, at, size } of tex) {
-      assert.ok(credits.includes(`\n  ${key}: `), `${file}: missing credit for ${key}`);
-      const start = offset + gz + at;
-      assert.ok(size > 12 && start + size <= bytes.length, `${file}: incomplete texture ${key}`);
-      assert.equal(bytes.toString('ascii', start + 8, start + 12), 'WEBP', key);
+    assert.equal(bytes.toString('ascii', 0, 4), 'SLF2', file);
+    let start = 8 + bytes.readUInt32LE(4);
+    const { first, all } = JSON.parse(inflateRawSync(bytes.subarray(8, start)));
+    assert.ok(first > 0 && first <= all.length, file);
+    if (file.startsWith('assets/fan-')) {
+      const later = all.slice(first);
+      assert.ok(later.some(({ key }) => all.slice(0, first).some((early) => early.key === key)), `${file}: fine fan must replace coarse data`);
     }
+    const textureKeys = new Set();
+    for (const { key, parts, type, size } of all) {
+      if (!parts) {
+        assert.ok(size > 0 && start + size <= bytes.length, `${file}: incomplete mesh ${key}`);
+        start += size;
+        continue;
+      }
+      assert.ok(credits.includes(`\n  ${key}: `), `${file}: missing credit for ${key}`);
+      textureKeys.add(key);
+      for (const length of parts) {
+        assert.ok(length > 12 && start + length <= bytes.length, `${file}: incomplete texture ${key}`);
+        if (type === 'avif') assert.equal(bytes.toString('ascii', start + 4, start + 12), 'ftypavif', key);
+        else {
+          assert.equal(type, 'webp', key);
+          assert.equal(bytes.toString('ascii', start + 8, start + 12), 'WEBP', key);
+        }
+        start += length;
+      }
+    }
+    assert.ok(textureKeys.size > 0, file);
+    assert.equal(start, bytes.length, `${file}: trailing data`);
   }
 });
 

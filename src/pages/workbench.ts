@@ -271,7 +271,7 @@ export function renderWorkbench(
       updatedAt: '2026-12-30',
       title: 'Nine Soul Lanterns',
       subjectClass: 'object',
-      blurb: 'Turn and fold a fox-masked war fan with nine lanterns, then play seven attacks, including one that summons a nine-tailed fox.',
+      blurb: 'Turn and fold a nine-lantern war fan and play seven attacks. In Nine Souls Judgment, a giant spirit fox head rises from soul fire, roars, and swallows the camera.',
       referenceImage: `${import.meta.env.BASE_URL}references/soul-lantern-fan.webp`,
       imageAlt: 'An open war fan with a porcelain fox mask and nine glowing lanterns',
       imageLabel: 'Rendered scene',

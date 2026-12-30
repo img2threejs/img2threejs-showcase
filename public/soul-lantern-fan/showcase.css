@@ -14,7 +14,19 @@
 html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
 #stage, #stage canvas { position: fixed; inset: 0; width: 100%; height: 100% }
 #stage canvas { display: block; opacity: 0; touch-action: none; cursor: grab }
-.ready #stage canvas { opacity: 1 }
+#loading-still {
+  position: fixed;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, black 5%, black 95%, transparent),
+    linear-gradient(transparent, black 4%, black 96%, transparent);
+  mask-composite: intersect;
+}
+.ready #stage canvas { opacity: 1; transition: opacity .6s }
+.ready #loading-still { visibility: hidden; transition: visibility 0s .7s }
+.failed #loading-still { display: none }
+@media (prefers-reduced-motion: reduce) {
+  .ready #stage canvas, .ready #loading-still { transition: none }
+}
 .acting #stage canvas { cursor: default }
 .failed #stage canvas { opacity: 0 }
 .toolbar, .intro, #viewer-state, .action-dock { position: fixed }
@@ -46,7 +58,7 @@ html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
 .control:disabled { color: #bda99c; border-color: #674839; cursor: default }
 #attacks .control[aria-pressed="true"] { background: #651e26; border-color: var(--focus) }
 #attacks .control[aria-busy="true"] { border-style: dashed; cursor: progress }
-#attack-waiting { color: #ffce91; font-size: .85em; white-space: nowrap }
+#attack-waiting { color: #ffce91; font-size: 11px; white-space: nowrap; line-height: 1 }
 .control kbd { color: #ebbf9b; font: inherit; font-variant-numeric: tabular-nums }
 .icon { width: 44px; padding: 0 }
 .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
@@ -63,6 +75,14 @@ html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
   text-align: center;
 }
 #viewer-state p { margin: 0 0 12px }
+.loading #viewer-state {
+  inset: auto var(--gutter-right) var(--loading-bottom, max(10px, env(safe-area-inset-bottom))) var(--gutter-left);
+  align-content: end;
+  text-shadow: 0 2px 5px #000;
+  pointer-events: none;
+}
+.loading #viewer-state p { margin: 0; font-size: 13px }
+.loading .action-dock .input-hint { visibility: hidden }
 #viewer-fallback img { display: block; width: min(100%, 520px); height: auto; max-height: 38vh; object-fit: contain; margin: 0 auto 12px }
 .action-dock { inset: auto var(--gutter-right) max(4px, env(safe-area-inset-bottom)) var(--gutter-left); text-align: center }
 #attacks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-width: 460px; margin: 0 auto 7px }
@@ -114,9 +134,11 @@ html, body { margin: 0; overflow: hidden; overscroll-behavior: none }
   .input-hint { display: none }
   .transport { display: inline-flex; flex-wrap: nowrap; vertical-align: middle }
   .viewer-note { padding-inline: 6px; vertical-align: middle }
-  #sound-status {
+  .loading #viewer-state, #sound-status {
     position: fixed;
     top: max(22px, calc(env(safe-area-inset-top) + 10px));
+    bottom: auto;
+    right: auto;
     left: 50%;
     transform: translateX(-50%);
   }

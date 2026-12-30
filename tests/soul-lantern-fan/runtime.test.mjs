@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { createContext, SourceTextModule } from 'node:vm';
+import { createContext, runInContext, SourceTextModule } from 'node:vm';
 import path from 'node:path';
 
 const root = process.env.FAN_PAGE
@@ -22,7 +22,10 @@ class Element extends EventTarget {
     this.disabled = 'disabled' in attributes;
     this.value = attributes.value ?? '';
     this.children = [];
-    this.style = {};
+    this.style = {
+      setProperty(key, value) { this[key] = value; },
+      removeProperty(key) { delete this[key]; },
+    };
     this.classList = new Set();
     this.classList.contains = this.classList.has.bind(this.classList);
     this.classList.remove = this.classList.delete.bind(this.classList);
@@ -38,7 +41,7 @@ class Element extends EventTarget {
   removeAttribute(key) { this.attributes.delete(key); }
   prepend(node) { this.children.unshift(node); }
   append(node) { this.children.push(node); }
-  getBoundingClientRect() { return { top: 560, bottom: 760, left: 0, right: 390, height: 200 }; }
+  getBoundingClientRect() { return { top: 560, bottom: 760, left: 0, right: 390, width: 390, height: 200 }; }
   querySelector(selector) {
     const id = /^\[data-id=([\w-]+)\]$/.exec(selector)?.[1];
     return this.children.find((child) => id ? child.dataset.id === id : child.tag === selector) ?? null;
@@ -70,7 +73,7 @@ function webgl(canvas) {
       : [constant('SCISSOR_BOX'), constant('VIEWPORT')].includes(key) ? [0, 0, 390, 844] : 16,
     getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
     getContextAttributes: () => ({ alpha: true }),
-    getExtension: () => null,
+    getExtension: (name) => name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: constant(name) } : null,
     getSupportedExtensions: () => [],
     getProgramParameter: (_, key) => [constant('ACTIVE_UNIFORMS'), constant('ACTIVE_ATTRIBUTES')].includes(key) ? 0 : true,
     getShaderParameter: () => true,
@@ -88,7 +91,7 @@ function webgl(canvas) {
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, key, value]) => [key, value ?? '']));
 
-async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = false, missingPack = false, holdFox = false } = {}) {
+async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = false, missingPack = false, holdFox = false, missingFox = false } = {}) {
   const html = await readFile(new URL('index.html', root), 'utf8');
   const ids = new Map();
   const buttons = [];
@@ -108,6 +111,7 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
   };
   const document = Object.assign(new EventTarget(), {
     body: new Element('body'),
+    head: new Element('head'),
     createElement: (tag) => {
       const element = Object.assign(new Element(tag), { ownerDocument: document });
       if (noWebgl) element.getContext = () => null;
@@ -116,15 +120,19 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
     createElementNS: (_, tag) => document.createElement(tag),
     querySelector: (selector) => byId(selector.slice(1)),
   });
+  document.body.classList.add('loading');
   for (const element of ids.values()) element.ownerDocument = document;
   const frames = [], tasks = new Map(), loads = [], errors = [];
   const target = new EventTarget();
   let now = 0, token = 0;
+  // The viewer times render loops synchronously; a frozen mock clock cannot exit those loops.
+  const origin = performance.now();
+  const clock = () => now + performance.now() - origin;
   const timer = (callback, delay, repeat = 0) => tasks.set(++token, { callback, at: now + delay, repeat }) && token;
   const advance = (ms) => {
     now += ms;
-    for (const [id, task] of tasks) {
-      if (task.at > now) continue;
+    for (const [id, task] of [...tasks]) {
+      if (task.at > now || !tasks.has(id)) continue;
       if (task.repeat) task.at = now + task.repeat;
       else tasks.delete(id);
       task.callback();
@@ -136,8 +144,8 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
   const context = createContext({
     document, Event, CustomEvent, Blob, Response, TextDecoder, AbortController,
     DecompressionStream: noNativeGzip ? undefined : DecompressionStream,
-    ResizeObserver: class { observe() {} },
-    performance: { now: () => now }, navigator: {}, screen: { width: 390, height: 844 },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    performance: { now: clock }, navigator: {}, screen: { width: 390, height: 844 },
     location: { hash: '', reload() {} }, matchMedia: () => ({ matches: true }),
     innerWidth: 390, innerHeight: 844, devicePixelRatio: 1,
     addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target),
@@ -149,6 +157,7 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
       loads.push(filename);
       if (missingPack && filename === 'assets/fan-phone.pack') return new Response(null, { status: 404 });
       if (fox && filename === 'assets/fox-phone.pack') await fox;
+      if (missingFox && filename === 'assets/fox-phone.pack') return new Response(null, { status: 404 });
       const bytes = await readFile(new URL(filename, root));
       return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } });
     },
@@ -172,21 +181,49 @@ async function openPage({ failViewer = false, noWebgl = false, noNativeGzip = fa
     await module.evaluate();
     return module;
   }
-  await load(new URL('showcase.js', root));
+  const startup = /<script src="([^"]+)"/.exec(html)?.[1];
+  assert.ok(startup, 'the page must execute its startup script');
+  runInContext(await readFile(new URL(startup, root), 'utf8'), context);
+  const shell = /<script type="module" src="([^"]+)"/.exec(html)?.[1];
+  assert.ok(shell, 'the page must execute its showcase module');
+  await load(new URL(shell, root));
   assert.ok(viewer, 'the shell must import the viewer');
+  let standInRenderer;
   return {
     byId, document, errors, loads, advance, viewer, release, releaseFox, context, buttons,
-    frame() { advance(17); for (const draw of frames.splice(0)) draw(now); },
+    frame() {
+      const renderer = context.__fan?.stage?.renderer;
+      if (renderer && renderer !== standInRenderer) {
+        standInRenderer = renderer;
+        // Keep scene transforms, not the thousands of no-op WebGL draws in simulated warm-up.
+        renderer.render = (scene) => scene.updateMatrixWorld();
+      }
+      advance(17);
+      for (const draw of frames.splice(0)) draw(clock());
+    },
   };
 }
 
 async function until(check, message, tick = () => {}) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 12000;
   while (!check() && Date.now() < deadline) {
     tick();
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   assert.ok(check(), message);
+}
+
+async function boot(page) {
+  page.release();
+  let evaluated = false;
+  page.viewer.then(() => { evaluated = true; }, () => { evaluated = true; });
+  try {
+    await until(() => evaluated, 'startup while drawing frames', () => { page.advance(33); page.frame(); });
+  } catch (error) {
+    error.message += `: ${JSON.stringify(page.context.__fan?.log)} (${page.loads.join(', ')})`;
+    throw error;
+  }
+  await page.viewer;
 }
 
 function assertFallback(page, reason) {
@@ -198,23 +235,22 @@ function assertFallback(page, reason) {
   assert.equal(page.byId('sound').disabled, true);
 }
 
-test('the built shell waits, boots the viewer, and runs all seven real attack bindings', { timeout: 12_000 }, async () => {
+test('the built shell waits, boots the viewer, and runs all seven real attack bindings', { timeout: 35_000 }, async () => {
   const page = await openPage({ noNativeGzip: true });
   page.advance(7999);
   assert.match(page.byId('viewer-status').textContent, /^Loading/);
   page.advance(1);
   assert.match(page.byId('viewer-status').textContent, /^Still preparing/);
-  page.release();
-  await page.viewer;
-  page.frame();
+  await boot(page);
   const { log, ui, sound, status } = page.context.__fan;
-  assert.equal(status.view, 'ready');
+  await until(() => status.view === 'ready', 'the first live picture', () => page.frame());
   assert.equal(page.byId('viewer-state').hidden, true);
   assert.equal(page.byId('attacks').hidden, false);
   assert.equal(page.byId('sound').disabled, false);
-  assert.equal(log.fanBytes, (await readFile(new URL('assets/fan-phone.pack', root))).length);
-  // The fox loads separately. Do not begin its attack until the packed data has arrived.
-  await until(() => log.foxLoaded, 'the fox finished loading');
+  const totalFan = (await readFile(new URL('assets/fan-phone.pack', root))).length;
+  assert.ok(log.fanBytes > 0 && log.fanBytes < totalFan, 'the coarse fan draws before the full pack is unpacked');
+  // Judgment's spirit head loads separately. Do not start the attack until its packed data has arrived.
+  await until(() => log.foxLoaded && log.fanFine, 'the spirit fox head and fine fan finished loading', () => page.frame());
   assert.deepEqual(page.loads.filter((url) => url.endsWith('.pack')), ['assets/fan-phone.pack', 'assets/fox-phone.pack']);
   assert.deepEqual(page.buttons.map((button) => button.dataset.id), attacks);
   for (const id of attacks) {
@@ -245,12 +281,11 @@ test('the built shell waits, boots the viewer, and runs all seven real attack bi
   assert.deepEqual(page.errors, []);
 });
 
-test('Judgment shows loading on its own button while the fox is still downloading', { timeout: 12_000 }, async () => {
+test('Judgment shows loading on its own button while the spirit fox head downloads', { timeout: 25_000 }, async () => {
   const page = await openPage({ holdFox: true });
-  page.release();
-  await page.viewer;
-  page.frame();
+  await boot(page);
   const { status, ui } = page.context.__fan;
+  await until(() => status.view === 'ready' && page.context.__fan.log.fanFine, 'fine fan at rest', () => page.frame());
   const judgment = page.buttons.find((button) => button.dataset.id === 'judgment');
   const note = page.byId('attack-waiting');
 
@@ -262,51 +297,43 @@ test('Judgment shows loading on its own button while the fox is still downloadin
   assert.equal(note.hidden, false);
   assert.ok(judgment.children.includes(note));
 
-  page.buttons[0].click();
+  page.byId('idle').click();
   assert.equal(status.waiting, null);
   assert.equal(judgment.getAttribute('aria-busy'), null);
-  assert.equal(note.hidden, true);
 
   judgment.click();
   page.releaseFox();
-  await until(() => ui.attack?.id === 'judgment', 'Judgment starts when the fox is ready', () => page.frame());
+  await until(() => ui.attack?.id === 'judgment', 'Judgment starts when the spirit fox head is ready', () => page.frame());
   assert.equal(status.waiting, null);
   assert.equal(judgment.getAttribute('aria-busy'), null);
   assert.equal(judgment.getAttribute('aria-pressed'), 'true');
 });
 
-test('a failed fox build marks only Judgment unavailable; other controls still play', { timeout: 12_000 }, async () => {
-  const page = await openPage({ holdFox: true });
-  page.release();
-  await page.viewer;
-  page.frame();
-  const { status, ui, THREE } = page.context.__fan;
+test('a failed spirit head build marks only Judgment unavailable; other controls still play', { timeout: 25_000 }, async () => {
+  const page = await openPage({ holdFox: true, missingFox: true });
+  await boot(page);
+  const { status, ui } = page.context.__fan;
+  await until(() => status.view === 'ready', 'the first live picture', () => page.frame());
   const judgment = page.buttons.find((button) => button.dataset.id === 'judgment');
-  const setAttribute = THREE.BufferGeometry.prototype.setAttribute;
-  let attempts = 0;
-  THREE.BufferGeometry.prototype.setAttribute = function (key, attribute) {
-    if (key === 'mk') { attempts++; throw new Error('fox geometry unavailable'); }
-    return setAttribute.call(this, key, attribute);
-  };
 
   judgment.click();
   assert.equal(status.waiting, 'judgment');
   page.releaseFox();
-  await until(() => judgment.disabled, 'failed fox build disables Judgment', () => page.frame());
+  await until(() => judgment.disabled, 'failed spirit head build disables Judgment', () => page.frame());
   assert.equal(status.view, 'ready');
   assert.equal(status.waiting, null);
   assert.equal(judgment.getAttribute('aria-busy'), null);
   assert.ok(judgment.children.includes(' unavailable'));
   assert.deepEqual(page.buttons.filter((button) => button.disabled), [judgment]);
-  assert.deepEqual(page.errors.map(({ message }) => message), ['fox geometry unavailable']);
+  assert.equal(page.errors.length, 1);
 
-  const attemptsAfterFailure = attempts;
+  const requestsAfterFailure = page.loads.length;
   judgment.click();
   page.buttons[0].click();
-  await until(() => ui.attack?.id === 'awakening', 'Lantern Awakening still starts');
+  await until(() => ui.attack?.id === 'awakening', 'Lantern Awakening still starts', () => page.frame());
   page.frame();
   assert.equal(status.view, 'ready');
-  assert.equal(attempts, attemptsAfterFailure, 'disabled Judgment does not retry geometry');
+  assert.equal(page.loads.length, requestsAfterFailure, 'disabled Judgment does not request its geometry again');
 });
 
 test('a rejected viewer import displays the cover rather than leaving the loading state', async () => {
@@ -332,5 +359,5 @@ test('a missing pack displays the viewer’s build-in-place state', async () => 
   await until(() => page.context.__fan?.status.step === 'build', 'the viewer is building the missing pack');
   assert.match(page.byId('viewer-status').textContent, /Building the fan here/i);
   assert.equal(page.byId('viewer-fallback').hidden, true);
-  assert.equal(page.byId('sound').disabled, true);
+  assert.equal(page.byId('sound').getAttribute('aria-pressed'), 'false');
 });

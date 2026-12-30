@@ -1,18 +1,19 @@
 Nine Soul Lanterns — credits and licenses
 
 Scene and textures
-  The fan, fox and stage use original geometry, shaders and procedural textures.
+  The fan, spirit fox head and stage use original geometry, shaders and procedural textures.
   The geometry packs carry these textures in phone and desktop resolutions:
-  fan.silk.map: Red silk colour
-  fan.silk.orm: Silk roughness and weave
   fan.mask: Porcelain fox mask paint
-  fan.craze.map: Porcelain glaze cracks
+  fan.paper: Lantern paper
   fan.craze.fine: Glaze grain and pinholes
   fan.broken: Fractured porcelain
   fan.tail.map: Painted flame blades
   fan.tail.orm: Flame blade roughness and metalness
-  fan.paper: Lantern paper
-  fox.flow: Spirit fox flame flow
+  fan.silk.map: Red silk colour
+  fan.craze.map: Porcelain glaze cracks
+  fan.silk.orm: Silk roughness and weave
+  fox.marks: Spirit head facial markings
+  fox.coat: Spirit head coat texture
   Other surface details and effects are drawn procedurally at runtime.
 
 Software

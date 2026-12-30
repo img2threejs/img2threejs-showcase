@@ -5,8 +5,6 @@ const fallback = $('#viewer-fallback');
 const sound = $('#sound');
 const soundStatus = $('#sound-status');
 const attackList = $('#attacks');
-const waitingNote = $('#attack-waiting');
-let waitingButton = null;
 const messages = {
   unsupported: 'This browser needs WebGL 2 to show the fan. Turn on hardware acceleration or try another browser.',
   failed: 'The 3D viewer stopped. Retry or return to the showcases.',
@@ -30,7 +28,8 @@ function renderStatus(fan) {
   if (fan.view === 'loading') {
     const text = fan.step === 'build'
       ? 'The scene files didn’t load. Building the fan here may take a moment…'
-      : slow ? 'Still preparing the 3D scene. This may take a moment.'
+      : fan.step === 'paint' ? 'This browser can’t read the fan’s textures. The viewer is painting them instead.'
+        : slow ? 'Still preparing the 3D scene. This may take a moment.'
         : 'Loading Nine Soul Lanterns in 3D…' + (fan.progress > 0 && fan.progress < 1 ? ` ${Math.round(fan.progress * 100)}%` : '');
     if (status.textContent !== text) status.textContent = text;
     return;
@@ -38,23 +37,11 @@ function renderStatus(fan) {
 
   clearTimeout(loadNotice);
   const ready = fan.view === 'ready';
+  window.__fanStartup?.finish();
+  window.__fanStartup?.showWaiting(ready ? fan.waiting : null);
   state.hidden = ready;
   attackList.hidden = $('#transport').hidden = !ready;
-  const next = ready && fan.waiting ? attackList.querySelector(`[data-id=${fan.waiting}]`) : null;
-  if (next !== waitingButton) {
-    if (waitingButton) {
-      waitingButton.removeAttribute('aria-busy');
-      waitingButton.removeAttribute('aria-describedby');
-    }
-    waitingButton = next;
-    waitingNote.hidden = !next;
-    if (next) {
-      next.append(waitingNote);
-      next.setAttribute('aria-busy', 'true');
-      next.setAttribute('aria-describedby', waitingNote.id);
-    }
-  }
-  sound.disabled = !ready;
+  sound.disabled = $('#fold').disabled = $('#idle').disabled = !ready;
   const audio = ready ? soundMessages[fan.sound] ?? '' : '';
   if (soundStatus.textContent !== audio) soundStatus.textContent = audio;
   if (ready) return;
@@ -110,7 +97,9 @@ if (document.fullscreenEnabled && document.documentElement.requestFullscreen && 
   });
 }
 
-import('./viewer.js').then(() => {
+window.__mute ??= true;
+window.__fanTier ??= matchMedia('(pointer: coarse), (max-width: 699px)').matches || Math.min(screen.width, screen.height) < 700 ? 'phone' : 'desktop';
+import('./viewer.js?v=2').then(() => {
   if (window.__fan?.status) renderStatus(window.__fan.status);
 }).catch((error) => {
   console.error(error);
